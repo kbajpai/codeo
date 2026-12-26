@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 74
+# codeo-template: 75
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -54,8 +54,10 @@ DESCRIPTION
   Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
   sshd sets when this script is the forced command of a key, and never from the arguments. It is
   split on spaces only and must be one of:
-    start <N> <branch> [<project>]           start the dev container of issue N on <branch>
-    start-worktree <N> <branch> [<project>]  start a native git worktree of issue N on <branch>
+    start <N> <branch> [<project>] [--engine claude|agy] [--verbose]
+                                             start the dev container of issue N on <branch>
+    start-worktree <N> <branch> [<project>] [--engine claude|agy] [--verbose]
+                                             start a native git worktree of issue N on <branch>
     status <N> [<project>]                   report the dev container or worktree of issue N
     info                                     report read-only host status (docker, containers, platform, codeo)
     ping                                     answer "serve: ok"
@@ -543,8 +545,10 @@ do_start() {
     # redirect the build or the tracking is dropped.
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
-    # shellcheck disable=SC2086 # the optional word is one validated word
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
+    # shellcheck disable=SC2086 # the optional words are validated tokens
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE \
+        ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
+        CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
         bash "$conf_container_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
     tail -n +1 -f "$log" 2>/dev/null &
@@ -661,9 +665,10 @@ do_start_worktree() {
     trap cleanup_exit EXIT
     trap '' HUP PIPE
     set +e
-    # shellcheck disable=SC2086 # optional validated env word
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER \
-        ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_PROJECT_CODENAME="$req_codename" \
+    # shellcheck disable=SC2086 # optional validated env words
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE \
+        ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
+        CODEO_PROJECT_CODENAME="$req_codename" \
         CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
         bash "$wt_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1
     rc=$?
@@ -787,6 +792,44 @@ do_info() {
         "$docker_st" "$c_run" "$c_stop" "$plat" "$cver"
 }
 
+# parse_start_request <verb> <N> <branch> [<project>] [--engine claude|agy] [--verbose]: validate a start or
+# start-worktree request and set req_proj, req_engine and req_verbose. Refuses any unknown, repeated or bad word.
+req_proj=""
+req_engine=""
+req_verbose=""
+parse_start_request() {
+    local verb=$1
+    shift
+    req_proj="" req_engine="" req_verbose=""
+    (($# >= 2)) || refuse "usage: $verb <N> <branch> [<project>] [--engine claude|agy] [--verbose]"
+    valid_number "$1" || refuse "bad issue number"
+    valid_branch "$2" || refuse "bad branch name"
+    shift 2
+    if (($# > 0)) && [[ "$1" != -* ]]; then
+        valid_codename "$1" || refuse "bad project codename"
+        req_proj=$1
+        shift
+    fi
+    while (($# > 0)); do
+        case "$1" in
+            --engine)
+                (($# >= 2)) && [[ -z "$req_engine" ]] || refuse "usage: $verb <N> <branch> [<project>] [--engine claude|agy] [--verbose]"
+                [[ "$2" == claude || "$2" == agy ]] || refuse "bad engine"
+                req_engine=$2
+                shift 2
+                ;;
+            --verbose)
+                [[ -z "$req_verbose" ]] || refuse "usage: $verb <N> <branch> [<project>] [--engine claude|agy] [--verbose]"
+                req_verbose=1
+                shift
+                ;;
+            *)
+                refuse "usage: $verb <N> <branch> [<project>] [--engine claude|agy] [--verbose]"
+                ;;
+        esac
+    done
+}
+
 # request: read the request from SSH_ORIGINAL_COMMAND, validate it and run the one fixed operation it names.
 request() {
     local cmd=${SSH_ORIGINAL_COMMAND:-}
@@ -815,26 +858,12 @@ request() {
             fi
             ;;
         start)
-            ((${#words[@]} == 3 || ${#words[@]} == 4)) || refuse "usage: start <N> <branch> [<project>]"
-            valid_number "${words[1]}" || refuse "bad issue number"
-            valid_branch "${words[2]}" || refuse "bad branch name"
-            if ((${#words[@]} == 4)); then
-                valid_codename "${words[3]}" || refuse "bad project codename"
-                do_start "${words[1]}" "${words[2]}" "${words[3]}"
-            else
-                do_start "${words[1]}" "${words[2]}"
-            fi
+            parse_start_request "${words[@]}"
+            do_start "${words[1]}" "${words[2]}" "$req_proj"
             ;;
         start-worktree)
-            ((${#words[@]} == 3 || ${#words[@]} == 4)) || refuse "usage: start-worktree <N> <branch> [<project>]"
-            valid_number "${words[1]}" || refuse "bad issue number"
-            valid_branch "${words[2]}" || refuse "bad branch name"
-            if ((${#words[@]} == 4)); then
-                valid_codename "${words[3]}" || refuse "bad project codename"
-                do_start_worktree "${words[1]}" "${words[2]}" "${words[3]}"
-            else
-                do_start_worktree "${words[1]}" "${words[2]}"
-            fi
+            parse_start_request "${words[@]}"
+            do_start_worktree "${words[1]}" "${words[2]}" "$req_proj"
             ;;
         *) refuse "unknown request" ;;
     esac

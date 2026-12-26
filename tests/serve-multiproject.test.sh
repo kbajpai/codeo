@@ -101,7 +101,7 @@ t_serve_project_scoped_start_and_holds() {
     mkdir -p "$cxdg_data/backend"
     cat >"$cxdg_data/backend/codeo-container.sh" <<'STUB'
 #!/bin/bash
-echo "backend-container repo=$CODEO_REPO_URL args=$*" >>"$CDIR/calls"
+echo "backend-container repo=$CODEO_REPO_URL mode=${CODEO_HOST_MODE-unset} verbose=${CODEO_VERBOSE-unset} args=$*" >>"$CDIR/calls"
 exit 0
 STUB
     chmod +x "$cxdg_data/backend/codeo-container.sh"
@@ -143,8 +143,20 @@ STUB
         bash "$serve" request 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-12"* ]] ||
         fail "backend start: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
-    grep -qF 'backend-container repo=https://github.com/acme/backend.git args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
+    grep -qF 'backend-container repo=https://github.com/acme/backend.git mode=unset verbose=unset args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
         fail "wrong container call: $(cat "$cdir/calls")"
+
+    # Start for backend with --engine agy --verbose forwards CODEO_HOST_MODE=agy and CODEO_VERBOSE=1
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
+        CODEO_SERVE_LOCK_TRIES=1 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$cbin:$PATH" SSH_ORIGINAL_COMMAND="start 12 feat/12-api backend --engine agy --verbose" \
+        bash "$serve" request 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-12"* ]] ||
+        fail "backend start engine+verbose: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
+    grep -qF 'backend-container repo=https://github.com/acme/backend.git mode=agy verbose=1 args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
+        fail "wrong container call with engine+verbose: $(cat "$cdir/calls")"
 
     # holds 12 backend finds backend-tester-12; holds 12 (codeo) prints none
     out=$(CDIR="$cdir" HOME="$cdir/h" CODEO_SERVE_HOME="$chome" PATH="$cbin:$PATH" bash "$serve" holds 12 backend 2>&1)
@@ -289,6 +301,15 @@ STUB
         fail "pool start: rc=$rc out='$out'"
     grep -qF 'status 12 backend' "$cdir/calls" || fail "pool status lacked project: $(cat "$cdir/calls")"
     grep -qF 'start 12 feat/12-api backend' "$cdir/calls" || fail "pool start lacked project: $(cat "$cdir/calls")"
+
+    # Pool mode forwards project + --engine agy + --verbose together
+    : >"$cdir/calls"
+    out=$(CDIR="$cdir" CODEO_SERVE_DIR="$sdir" CODEO_POOL_STATE="$cdir/pool-state" \
+        PATH="$cbin:$PATH" bash "$launch" start 12 feat/12-api --engine agy --verbose 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"home-launch: started on spark"* ]] ||
+        fail "pool start engine+verbose: rc=$rc out='$out'"
+    grep -qF 'start 12 feat/12-api backend --engine agy --verbose' "$cdir/calls" ||
+        fail "pool start lacked project+engine+verbose: $(cat "$cdir/calls")"
 }
 
 t_pool_list_forwards_project_and_sync_updates_secondary_volumes() {

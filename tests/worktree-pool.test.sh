@@ -354,8 +354,14 @@ CONF
 
     local out rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_GH_AUTH=1 \
-        SSH_ORIGINAL_COMMAND="start-worktree 42 feat/42-ios" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
+        SSH_ORIGINAL_COMMAND="start-worktree 42 feat/42-ios --engine agy --verbose" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == *"serve: started codeo-42"* ]] || fail "start-worktree failed: rc=$rc out=$out"
+
+    # Disallowed flag on start-worktree is refused with exit 2.
+    rc=0
+    out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_GH_AUTH=1 \
+        SSH_ORIGINAL_COMMAND="start-worktree 43 feat/43-sibling --allow-privileged" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
+    [[ $rc -eq 2 && "$out" == *"serve: refused:"* ]] || fail "start-worktree --allow-privileged not refused: rc=$rc out=$out"
 
     rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" \
@@ -756,6 +762,79 @@ STUB
         fail "both-present rm --container deleted the worktree!"
 }
 
+t_pool_issue_start_forwards_all_four_flags_and_handles_older_host() {
+    local d="$work/pool-flags" cbin="$work/pool-flags/cbin" chome="$work/pool-flags/chome"
+    local ssh_log="$work/pool-flags/ssh.log" trk="$work/pool-flags/track.sh" trk_log="$work/pool-flags/track.log"
+    mkdir -p "$d" "$cbin" "$chome"
+    make_origin_repo "$d"
+    make_stub_bin "$cbin"
+    make_stub_tracker "$trk" "$trk_log"
+
+    cp "$repo/.devcontainer/codeo-pool.sh" "$chome/codeo-pool.sh"
+    cp "$repo/.devcontainer/codeo-container.sh" "$chome/codeo-container.sh"
+    cp "$repo/.devcontainer/codeo-worktree.sh" "$chome/codeo-worktree.sh"
+    cp "$repo/.devcontainer/codeo-host.sh" "$chome/codeo-host.sh"
+    cp "$repo/.devcontainer/codeo-track.sh" "$chome/codeo-track.sh"
+    printf 'role=controller\nuser=alice\nport=22\nowner=alice\n' >"$chome/serve.conf"
+    printf 'spark alice spark.lan 22 caps=linux,docker\n' >"$chome/pool.conf"
+
+    cat >"$cbin/docker" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+    ps) exit 0 ;;
+esac
+exit 0
+STUB
+    cat >"$cbin/ssh" <<STUB
+#!/usr/bin/env bash
+remote_cmd=""
+for a in "\$@"; do remote_cmd=\$a; done
+printf '%s\n' "\$remote_cmd" >>"$ssh_log"
+case "\$remote_cmd" in
+    *'codeo serve holds'*) echo "serve: none"; exit 0 ;;
+    *'codeo serve env'*) exit 0 ;;
+    *'codeo issue'*)
+        if [[ "\${STUB_OLDER_HOST:-0}" == 1 ]]; then
+            echo "usage: codeo issue <N> [<branch>]" >&2
+            exit 2
+        fi
+        exit 0
+        ;;
+esac
+exit 1
+STUB
+    chmod +x "$cbin/docker" "$cbin/ssh"
+
+    local ctrl_env=(env PATH="$cbin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$chome" CODEO_SERVE_HOME="$chome"
+        CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1)
+    local out rc=0
+
+    # 1. Explicit --engine, --rebuild, --allow-privileged, and --verbose all reach spark over SSH.
+    : >"$ssh_log"
+    out=$("${ctrl_env[@]}" bash "$repo/.devcontainer/codeo" issue 42 feat/42-ios --host spark --container --engine agy --rebuild --allow-privileged --verbose 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "issue with all 4 flags failed: rc=$rc out=$out"
+    grep -qF "codeo issue 42 feat/42-ios --container --yes --engine agy --rebuild --allow-privileged --verbose" "$ssh_log" ||
+        fail "remote ssh command lacked flags: $(cat "$ssh_log")"
+
+    # 2. Effective engine (saved in $CODEO_HOME/engine) and CODEO_VERBOSE=1 reach spark via --caps too.
+    printf 'agy\n' >"$chome/engine"
+    : >"$ssh_log"
+    rc=0
+    out=$("${ctrl_env[@]}" CODEO_VERBOSE=1 bash "$repo/.devcontainer/codeo" issue 42 feat/42-ios --caps linux,docker --container 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "issue with saved engine + CODEO_VERBOSE failed: rc=$rc out=$out"
+    grep -qF "codeo issue 42 feat/42-ios --container --yes --engine agy --verbose" "$ssh_log" ||
+        fail "effective engine/CODEO_VERBOSE not forwarded: $(cat "$ssh_log")"
+    rm -f "$chome/engine"
+
+    # 3. Older pool host rejecting flags (exit 2) fails clearly naming spark.
+    : >"$ssh_log"
+    rc=0
+    out=$("${ctrl_env[@]}" STUB_OLDER_HOST=1 bash "$repo/.devcontainer/codeo" issue 42 feat/42-ios --host spark --container --engine agy --rebuild 2>&1) || rc=$?
+    [[ $rc -eq 1 ]] || fail "older host expected exit 1: rc=$rc out=$out"
+    [[ "$out" == *"pool: spark rejected the start command"* && "$out" == *"older codeo"* && "$out" == *"codeo update on spark"* ]] ||
+        fail "older host message unclear: $out"
+}
+
 run_case t_workspace_config_validation
 run_case t_pool_caps_hosts_and_pick
 run_case t_home_launch_capability_and_host_routing
@@ -764,6 +843,7 @@ run_case t_serve_start_worktree_without_docker
 run_case t_remote_worktree_open_ssh
 run_case t_pool_explicit_container_flag_honored_over_worktree_holder
 run_case t_pool_end_to_end_rm_container_vs_worktree_on_worker
+run_case t_pool_issue_start_forwards_all_four_flags_and_handles_older_host
 
 if [[ $failed -ne 0 ]]; then
     exit 1

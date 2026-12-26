@@ -455,7 +455,11 @@ STUB
 #!/bin/bash
 d=${PWD%/clone}
 echo "home-launch.sh $* pwd=$(pwd)" >>"$d/calls"
-if [[ "$1" == ping ]]; then exit "$(cat "$d/ping_rc" 2>/dev/null || echo 0)"; fi
+if [[ "$1" == ping ]]; then
+    [[ ! -e "$d/ping_out" ]] || cat "$d/ping_out"
+    [[ ! -e "$d/ping_err" ]] || cat "$d/ping_err" >&2
+    exit "$(cat "$d/ping_rc" 2>/dev/null || echo 0)"
+fi
 [[ ! -e "$d/hl_err" ]] || cat "$d/hl_err" >&2
 [[ ! -e "$d/hl_lock" ]] || echo 36 >"$d/security_status"
 if [[ -e "$d/hl_rc" ]]; then exit "$(cat "$d/hl_rc")"; fi
@@ -504,7 +508,7 @@ t_go_runs_the_steps_in_order() {
 board.sh status 5 pwd=$cm_dir/clone
 intake.sh lease list --tsv pwd=$cm_dir/clone
 claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash pwd=$cm_dir/clone
-home-launch.sh start 5 feat/5-x pwd=$cm_dir/clone"
+home-launch.sh start 5 feat/5-x --engine claude pwd=$cm_dir/clone"
     [[ "$(go_calls)" == "$want" ]] || fail "calls: $(go_calls)"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
@@ -1137,7 +1141,7 @@ t_go_with_the_current_directory_as_the_home() {
     [[ -z "$(done_execs)" ]] || fail "used the container: $(done_execs)"
     expect_call "board.sh status 5 pwd=$cm_dir/clone"
     expect_call "claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash pwd=$cm_dir/clone"
-    expect_call "home-launch.sh start 5 feat/5-x pwd=$cm_dir/clone"
+    expect_call "home-launch.sh start 5 feat/5-x --engine claude pwd=$cm_dir/clone"
 }
 
 t_go_uses_the_claude_in_the_home_not_the_host() {
@@ -1167,7 +1171,7 @@ t_go_starts_the_container_through_home_launch() {
     go_setup "$current"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "home-launch.sh start 5 feat/5-x pwd=$cm_dir/clone"
+    expect_call "home-launch.sh start 5 feat/5-x --engine claude pwd=$cm_dir/clone"
     ! grep -q '^codeo-container.sh issue' "$cm_dir/calls" || fail "codeo issue ran"
     [[ "$(tail -n 1 <<<"$cm_out")" == "host: pool2" ]] || fail "stdout: $cm_out"
 }
@@ -1259,7 +1263,7 @@ bash $root/scripts/board.sh status 5
 bash $root/scripts/config.sh get .board.statuses.ready // \"Ready\"
 bash $root/scripts/intake.sh lease list --tsv
 env CODEO_LAUNCH=caller claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash
-bash .devcontainer/scripts/home-launch.sh start 5 feat/5-x"
+bash .devcontainer/scripts/home-launch.sh start 5 feat/5-x --engine claude"
     [[ "$got" == "$want" ]] || fail "exec calls: $got"
     [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
@@ -2193,6 +2197,48 @@ wait $!'
     [[ "$st" -eq 143 ]] || fail "exit status $st, want 143"
 }
 
+t_go_forwards_engine_and_verbose_to_home_launch() {
+    go_agy_setup "$current"
+    done_run go 5 --engine agy --verbose
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "home-launch.sh start 5 feat/5-x --engine agy --verbose pwd=$cm_dir/clone"
+
+    # Older host refusal from home-launch.sh surfaces clearly at the container step.
+    go_agy_setup "$current-older"
+    echo 1 >"$cm_dir/hl_rc"
+    echo "home-launch: refused: pool2 rejected the start flags (it may be running an older codeo; run codeo update on pool2)" >"$cm_dir/hl_err"
+    done_run go 5 --engine agy
+    [[ "$cm_status" -eq 1 ]] || fail "older host rc=$cm_status err=$cm_err"
+    grep -qF "codeo: go: container: home-launch: refused: pool2 rejected the start flags (it may be running an older codeo; run codeo update on pool2)" "$cm_dir/err" ||
+        fail "older host err: $cm_err"
+}
+
+t_go_allow_privileged_refused_on_host_service_and_works_on_fallback() {
+    go_setup "$current-pool"
+    printf 'local: serve: ok\nworker1: serve: ok\n' >"$cm_dir/ping_out"
+    echo 0 >"$cm_dir/ping_rc"
+    done_run go 5 --allow-privileged
+    [[ "$cm_status" -eq 1 ]] || fail "pool allow-priv expected exit 1: $cm_status err=$cm_err"
+    grep -qF "codeo: go: container: --allow-privileged cannot be sent through the host service (local, worker1)" "$cm_dir/err" ||
+        fail "pool allow-priv err: $cm_err"
+    ! grep -q '^home-launch.sh start' "$cm_dir/calls" || fail "home-launch start ran despite --allow-privileged"
+    ! grep -q '^codeo-container.sh issue' "$cm_dir/calls" || fail "local issue ran despite active host service"
+
+    go_setup "$current-host"
+    printf 'worker1: serve: ok\n' >"$cm_dir/ping_out"
+    echo 0 >"$cm_dir/ping_rc"
+    done_run go 5 --host worker1 --allow-privileged
+    [[ "$cm_status" -eq 1 ]] || fail "explicit host allow-priv expected exit 1: $cm_status err=$cm_err"
+    grep -qF "codeo: go: container: --allow-privileged cannot be sent through the host service to worker1" "$cm_dir/err" ||
+        fail "explicit host allow-priv err: $cm_err"
+
+    go_setup "$current-fallback"
+    echo 3 >"$cm_dir/ping_rc"
+    done_run go 5 --allow-privileged
+    [[ "$cm_status" -eq 0 ]] || fail "fallback allow-priv failed: $cm_status err=$cm_err"
+    expect_call "codeo-container.sh issue 5 feat/5-x --allow-privileged pwd=$cm_home"
+}
+
 cases=(
     t_waitfor_waits_for_a_frame_and_reports_a_missing_one
     t_go_keychain_locked_fallback_after_a_ping_refuses_naming_docker
@@ -2342,6 +2388,8 @@ cases=(
     t_go_agy_in_a_home_checkout_is_refused
     t_go_agy_sandbox_is_refused
     t_go_retry_hint_keeps_a_one_run_engine
+    t_go_forwards_engine_and_verbose_to_home_launch
+    t_go_allow_privileged_refused_on_host_service_and_works_on_fallback
 )
 
 for current in "${cases[@]}"; do
