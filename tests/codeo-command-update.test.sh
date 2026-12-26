@@ -132,7 +132,7 @@ t_update_quiet() {
         grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "$a: codeo not replaced"
         update_setup "$current-nosums-$a"
         echo 404 >"$cm_dir/status_SHA256SUMS"
-        cm_run update "$a"
+        cm_run update --version v1.0.9 "$a"
         [[ "$cm_status" -eq 0 && -z "$cm_out" && -z "$cm_err" ]] || fail "$a no sums: $cm_status $cm_out / $cm_err"
     done
     update_setup "$current-bad"
@@ -635,9 +635,10 @@ t_update_private_sums_404_refuses() {
 }
 
 t_update_no_gh_auth_goes_on_without_sums() {
+    # Pre-v1.0.12 release without SHA256SUMS goes on unverified under CODEO_NO_GH_AUTH=1 without sending any token.
     update_setup "$current"
     echo 404 >"$cm_dir/status_SHA256SUMS"
-    GH_TOKEN=tok_secret123 GITHUB_TOKEN=tok_other456 STUB_GH_TOKEN=tok_gh789 CODEO_NO_GH_AUTH=1 cm_run update
+    GH_TOKEN=tok_secret123 GITHUB_TOKEN=tok_other456 STUB_GH_TOKEN=tok_gh789 CODEO_NO_GH_AUTH=1 cm_run update --version v1.0.9
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$cm_err" == *"this release publishes no SHA256SUMS; the downloads were not verified"* ]] || fail "stderr: $cm_err"
     ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call: $(cat "$cm_dir/calls")"

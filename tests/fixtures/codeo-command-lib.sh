@@ -560,7 +560,7 @@ body() {
     else printf '#!/bin/bash\n# new %s\n' "$1"; fi
 }
 for key in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
-    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh; do
     if [[ "$(cat "$d/status_${key##*/}" 2>/dev/null || true)" == 404 || "$(cat "$d/raw_status_${key##*/}" 2>/dev/null || true)" == 404 ]]; then continue; fi
     if command -v sha256sum >/dev/null 2>&1; then h=$(body "${key##*/}" | sha256sum) # gnu-free: ok
     else h=$(body "${key##*/}" | shasum -a 256); fi
