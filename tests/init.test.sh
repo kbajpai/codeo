@@ -549,6 +549,18 @@ the_wizard_installs_the_plugins_only() {
     grep -q '^init: ok install: plugins (project)' "$work/out" || fail "no install line: $(grep '^init: .*install' "$work/out")"
 }
 
+the_wizard_github_flag_installs_portable_templates() {
+    local d
+    d=$(new_clone ghinit git@github.com:acme-co/ghinit.git)
+    (cd "$d" && bash "$init" --yes --skip-install --github --version v9.9.9 >"$work/out" 2>&1) || true
+    grep -q '^init: ok github: 8 written, 0 kept$' "$work/out" || fail "github step: $(cat "$work/out")"
+    [[ -f $d/.github/workflows/ci.yml && -f $d/.github/workflows/qc-verdict.yml && -f $d/.github/CODEOWNERS && -f $d/.github/actions-policies/qc-verdict.json && -f $d/.github/rulesets/default-branch.json ]] || fail "github templates missing"
+    [[ $(jq -r '.gate.mode + " " + (.qc.requireDossier | tostring)' "$d/.codeo/config.json") == "github true" ]] || fail "multi-dev defaults missing"
+    # Rerunning keeps all 8 files without overwriting
+    (cd "$d" && bash "$init" --yes --skip-install --github --version v9.9.9 >"$work/out2" 2>&1) || true
+    grep -q '^init: skip github: 8 kept, none written$' "$work/out2" || fail "github rerun step: $(cat "$work/out2")"
+}
+
 the_wizard_pins_plugin_for_env_none() {
     local d; d=$(new_clone envnonepin git@github.com:acme-co/shop.git)
     (cd "$d" && bash "$init" --yes --skip-install --env none >"$work/out" 2>&1) || true
@@ -570,7 +582,7 @@ for c in the_wizard_installs_the_plugins_only the_wizard_pins_plugin_for_env_non
     a_kept_config_without_a_codename_gets_the_answer_written_into_it a_kept_config_without_a_codename_and_an_underivable_name_fails_before_writing \
     a_failed_suite_write_is_reported_and_the_next_suite_is_tried the_wizard_fills_only_the_missing_plugin_key init_pins_plugin_sha_beside_the_ref the_wizard_notes_kept_seeds_once the_wizard_takes_the_ref_from_the_forks_repository_and_refuses_invalid_json \
     a_flag_codename_that_the_config_overrules_is_called_the_answer a_version_that_is_not_a_release_tag_is_a_usage_error a_private_repository_gets_a_note_and_the_wizard_goes_on the_wizard_accepts_engine_and_handles_agy_scope the_wizard_stops_on_a_todo_base_branch_before_any_write the_wizard_stops_on_a_bad_base_branch_before_any_write \
-    a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none an_interactive_rerun_defaults_to_the_kept_codename an_invalid_flag_codename_does_not_stop_a_rerun_with_a_kept_one the_wizard_stops_on_a_bad_codename_before_any_write; do
+    a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none an_interactive_rerun_defaults_to_the_kept_codename an_invalid_flag_codename_does_not_stop_a_rerun_with_a_kept_one the_wizard_stops_on_a_bad_codename_before_any_write the_wizard_github_flag_installs_portable_templates; do
     "$c"
 done
 echo "all cases passed"

@@ -1,0 +1,7 @@
+# Paths that decide what ships or what is trusted need a code owner's review (default-branch ruleset).
+# For multi-developer teams, replace @{{OWNER}} with a GitHub team handle (for example @org/maintainers).
+/.github/ @{{OWNER}}
+/.codeo/config.json @{{OWNER}}
+/.codeo/overlays/ @{{OWNER}}
+/.devcontainer/ @{{OWNER}}
+/.claude/settings.json @{{OWNER}}
