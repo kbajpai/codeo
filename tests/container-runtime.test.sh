@@ -393,7 +393,69 @@ STUB
         fail "compose down not run on rm: $(cat "$cdir/calls")"
     [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] || fail "cached compose file not removed"
 
-    # Even if .compose-codeo-tester-10.yml is missing, codeo rm tears down sidecars when ps lists codeo-tester-10-*
+    # Even if .compose-codeo-tester-10.yml is missing, codeo rm tears down Compose v1 and custom-named sidecars
+    # by Compose project label (never assuming Compose v2 ^<name>- naming).
+    : >"$cdir/calls"
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    ps)
+        if [[ "$*" == *"label=com.docker.compose.project=codeo-tester-10"* ]]; then
+            if grep -q '^docker compose -p codeo-tester-10 down' "$CDIR/calls"; then
+                echo "leftover-v1-cid"
+            else
+                printf 'cid-v1\ncid-custom\n'
+            fi
+            exit 0
+        fi
+        printf 'codeo-tester-10\ncodeo-tester-10_postgres_1\ncustom-redis\n'
+        exit 0
+        ;;
+    network)
+        if [[ "$2" == ls && "$*" == *"label=com.docker.compose.project=codeo-tester-10"* ]]; then
+            echo "net-v1-id"
+        fi
+        exit 0
+        ;;
+    inspect)
+        case "$*" in
+            *codeo.owner*) echo "tester" ;;
+            *codeo.repo*) echo "kbajpai/codeo" ;;
+            *Mounts*) echo "volume codeo-tester-10" ;;
+            *) echo "true" ;;
+        esac
+        exit 0
+        ;;
+    volume)
+        if [[ "$2" == inspect ]]; then
+            case "$*" in
+                *codeo.owner*) echo "tester" ;;
+                *codeo.repo*) echo "kbajpai/codeo" ;;
+                *) echo "codeo-tester-10" ;;
+            esac
+            exit 0
+        fi
+        exit 0
+        ;;
+    compose | rm | rmi | exec | stop | restart) exit 0 ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_NO_MAN_PAGE=1 CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$codeo_sh" rm 10 --container --force 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "codeo rm without compose file (v1/custom sidecar) failed: rc=$rc out='$out'"
+    grep -qF "docker compose -p codeo-tester-10 down -v --remove-orphans" "$cdir/calls" ||
+        fail "compose down without compose file did not run for v1/custom sidecars: $(cat "$cdir/calls")"
+    grep -qF "docker rm -f leftover-v1-cid" "$cdir/calls" ||
+        fail "fallback container rm did not run: $(cat "$cdir/calls")"
+    grep -qF "docker network rm net-v1-id" "$cdir/calls" ||
+        fail "fallback network rm did not run: $(cat "$cdir/calls")"
+
+    # An unlabelled container merely sharing the <name>- prefix must NOT trigger compose down.
     : >"$cdir/calls"
     cat >"$cbin/docker" <<'STUB'
 #!/bin/bash
@@ -401,7 +463,7 @@ echo "docker $*" >>"$CDIR/calls"
 case "$1" in
     ps)
         if [[ "$*" == *"label=com.docker.compose.project="* ]]; then exit 0; fi
-        printf 'codeo-tester-10\ncodeo-tester-10-postgres-1\n'
+        printf 'codeo-tester-10\ncodeo-tester-10-unrelated\n'
         exit 0
         ;;
     inspect)
@@ -433,9 +495,263 @@ STUB
     out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CODEO_NO_MAN_PAGE=1 CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
         bash "$codeo_sh" rm 10 --container --force 2>&1) || rc=$?
-    [[ $rc -eq 0 ]] || fail "codeo rm without compose file failed: rc=$rc out='$out'"
-    grep -qF "docker compose -p codeo-tester-10 down -v --remove-orphans" "$cdir/calls" ||
-        fail "compose down without compose file did not run: $(cat "$cdir/calls")"
+    [[ $rc -eq 0 ]] || fail "codeo rm with unrelated prefixed container failed: rc=$rc out='$out'"
+    ! grep -q '^docker compose ' "$cdir/calls" ||
+        fail "unlabelled <name>-unrelated container falsely triggered compose down: $(cat "$cdir/calls")"
+}
+
+t_failed_clone_tears_down_started_compose_sidecars() {
+    setup_runtime_case "$current" '{
+        "schema": 1,
+        "repo": {"owner": "kbajpai", "name": "codeo"},
+        "baseBranch": "main",
+        "container": {
+            "composeFile": ".devcontainer/compose.yml"
+        }
+    }' $'services:\n  postgres:\n    image: postgres:16\n'
+
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    info) exit 0 ;;
+    inspect)
+        if [[ "${STUB_EXISTING:-0}" == 1 ]]; then
+            case "$*" in
+                *State.Running*) echo "true" ;;
+                *codeo.owner*) echo "tester" ;;
+                *codeo.repo*) echo "kbajpai/codeo" ;;
+                *) echo "" ;;
+            esac
+            exit 0
+        fi
+        exit 1
+        ;;
+    ps)
+        if [[ "$*" == *"label=com.docker.compose.project=codeo-tester-10"* ]]; then
+            echo "stray-sidecar-1"
+            exit 0
+        fi
+        if [[ "${STUB_EXISTING:-0}" == 1 ]]; then echo "codeo-tester-10"; fi
+        exit 0
+        ;;
+    network)
+        if [[ "$2" == ls && "$*" == *"label=com.docker.compose.project=codeo-tester-10"* ]]; then
+            echo "stray-net-1"
+        fi
+        exit 0
+        ;;
+    image)
+        if [[ "$2" == inspect ]]; then
+            if [[ "$*" == *"codeo.owner"* ]]; then echo "tester"; exit 0; fi
+            if [[ "$*" == *"codeo.repo"* ]]; then echo "kbajpai/codeo"; exit 0; fi
+            if [[ "$*" == *"codeo.dockerfile.sha256"* ]]; then echo "abc123"; exit 0; fi
+            if [[ "$*" == *"codeo.ref"* ]]; then echo "deadbeef"; exit 0; fi
+            exit 0
+        fi
+        exit 0
+        ;;
+    volume)
+        if [[ "$2" == inspect ]]; then
+            if [[ "${STUB_EXISTING:-0}" == 1 ]]; then
+                sep=$'\001'
+                echo "tester${sep}kbajpai/codeo${sep}feat/10-work"
+                exit 0
+            fi
+            exit 1
+        fi
+        exit 0
+        ;;
+    exec)
+        if [[ "$*" == *"test -d /workspaces/"*"/.git"* ]]; then
+            [[ "${STUB_HAS_CLONE:-0}" == 1 ]] && exit 0
+            exit 1
+        fi
+        if [[ "$*" == *"branch --show-current"* ]]; then
+            echo "${STUB_CLONE_BRANCH:-feat/other}"
+            exit 0
+        fi
+        if [[ "$*" == *"git"*"clone"* ]]; then
+            echo "fatal: remote branch not found" >&2
+            exit 128
+        fi
+        exit 0
+        ;;
+    compose | run | rm | rmi | stop) exit 0 ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+
+    # 1. Failed git clone (no-token path): removes container before compose down, cleans stray sidecars/networks & cache file.
+    local rc=0 out="" rm_line="" down_line=""
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -ne 0 && "$out" == *"could not clone"* ]] || fail "no-token clone fail: rc=$rc out='$out'"
+    rm_line=$(grep -n '^docker rm -f codeo-tester-10$' "$cdir/calls" | head -n 1 | cut -d: -f1 || true)
+    down_line=$(grep -n "^docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans$" "$cdir/calls" | head -n 1 | cut -d: -f1 || true)
+    [[ -n "$rm_line" && -n "$down_line" && "$rm_line" -lt "$down_line" ]] ||
+        fail "failed clone did not remove container before compose down: $(cat "$cdir/calls")"
+    grep -qF 'docker rm -f stray-sidecar-1' "$cdir/calls" ||
+        fail "failed clone did not remove stray sidecar container: $(cat "$cdir/calls")"
+    grep -qF 'docker network rm stray-net-1' "$cdir/calls" ||
+        fail "failed clone did not remove stray compose network: $(cat "$cdir/calls")"
+    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] ||
+        fail "failed clone left cached compose file behind"
+
+    # 2. Failed git clone (host-token fallback path): tears down sidecars and network too.
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" GH_TOKEN="ghp_testtoken123456" PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -ne 0 && "$out" == *"could not clone"* ]] || fail "token-fallback clone fail: rc=$rc out='$out'"
+    grep -qF 'docker rm -f codeo-tester-10' "$cdir/calls" ||
+        fail "token-fallback failed clone did not remove container: $(cat "$cdir/calls")"
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
+        fail "token-fallback failed clone did not tear down compose sidecars: $(cat "$cdir/calls")"
+    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] ||
+        fail "token-fallback failed clone left cached compose file behind"
+
+    # 3. Branch mismatch during --rebuild after sidecars started: tears down newly started sidecars & network.
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_EXISTING=1 STUB_HAS_CLONE=1 STUB_CLONE_BRANCH=feat/other \
+        HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --rebuild --yes 2>&1) || rc=$?
+    [[ $rc -ne 0 && "$out" == *"is on 'feat/other', not 'feat/10-work'"* ]] ||
+        fail "branch mismatch: rc=$rc out='$out'"
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
+        fail "branch mismatch did not tear down newly started compose sidecars: $(cat "$cdir/calls")"
+    grep -qF 'docker network rm stray-net-1' "$cdir/calls" ||
+        fail "branch mismatch did not clean compose network: $(cat "$cdir/calls")"
+    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] ||
+        fail "branch mismatch left cached compose file behind"
+}
+
+t_rebuild_override_reuses_overridden_owners_cache_volume() {
+    setup_runtime_case "$current" '{
+        "schema": 1,
+        "repo": {"owner": "kbajpai", "name": "codeo"},
+        "baseBranch": "main",
+        "container": {
+            "cacheVolumes": [
+                {"name": "nuget", "target": "/home/dev/.nuget/packages"}
+            ]
+        }
+    }'
+
+    # Caller is bob overriding alice's existing container codeo-bob-10.
+    cat >"$cbin/gh" <<'STUB'
+#!/bin/bash
+if [[ "$1" == api && "$2" == user ]]; then echo "bob"; exit 0; fi
+exit 1
+STUB
+    chmod +x "$cbin/gh"
+
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    info) exit 0 ;;
+    ps) echo "codeo-bob-10"; exit 0 ;;
+    inspect)
+        case "$*" in
+            *State.Running*) echo "true" ;;
+            *codeo.owner*) echo "alice" ;;
+            *codeo.repo*) echo "kbajpai/codeo" ;;
+            *) echo "" ;;
+        esac
+        exit 0
+        ;;
+    image)
+        if [[ "$2" == inspect ]]; then
+            if [[ "$*" == *"codeo.owner"* ]]; then echo "alice"; exit 0; fi
+            if [[ "$*" == *"codeo.repo"* ]]; then echo "kbajpai/codeo"; exit 0; fi
+            if [[ "$*" == *"codeo.dockerfile.sha256"* ]]; then echo "abc123"; exit 0; fi
+            if [[ "$*" == *"codeo.ref"* ]]; then echo "deadbeef"; exit 0; fi
+            exit 0
+        fi
+        exit 0
+        ;;
+    volume)
+        if [[ "$2" == inspect ]]; then
+            last=""
+            for last in "$@"; do :; done
+            if [[ "$last" == codeo-bob-10 ]]; then
+                sep=$'\001'
+                echo "alice${sep}kbajpai/codeo${sep}feat/10-work"
+                exit 0
+            fi
+            if [[ "$last" == codeo-cache-nuget-alice ]]; then
+                case "$*" in
+                    *codeo.owner*) echo "${STUB_CACHE_OWNER:-Alice}" ;;
+                    *codeo.repo*) echo "${STUB_CACHE_REPO:-kbajpai/codeo}" ;;
+                    *) echo "codeo-cache-nuget-alice" ;;
+                esac
+                exit 0
+            fi
+            exit 1
+        fi
+        exit 0
+        ;;
+    exec)
+        if [[ "$*" == *"test -d /workspaces/"*"/.git"* ]]; then exit 1; fi
+        exit 0
+        ;;
+    build | run | rm | rmi | stop) exit 0 ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+
+    # 1. --rebuild --override reuses alice's existing cache volume (case-insensitive owner match) without recreating it.
+    local rc=0 out="" run_line=""
+    out=$(CDIR="$cdir" STUB_CACHE_OWNER="Alice" STUB_CACHE_REPO="kbajpai/codeo" \
+        HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --rebuild --override "alice is out" --yes 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "override rebuild failed: rc=$rc out='$out'"
+    run_line=$(grep '^docker run ' "$cdir/calls") || fail "no docker run: $(cat "$cdir/calls")"
+    [[ "$run_line" == *"-v codeo-cache-nuget-alice:/home/dev/.nuget/packages"* ]] ||
+        fail "did not mount alice's cache volume: $run_line"
+    ! grep -q '^docker volume create .*codeo-cache-nuget-alice' "$cdir/calls" ||
+        fail "recreated existing cache volume instead of reusing it: $(cat "$cdir/calls")"
+
+    # 2. A cache volume labelled for a third owner (charlie) is still refused.
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_CACHE_OWNER="charlie" STUB_CACHE_REPO="kbajpai/codeo" \
+        HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --rebuild --override "alice is out" --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"belongs to charlie"* && "$out" == *"not reused"* ]] ||
+        fail "third-owner cache volume not refused: rc=$rc out='$out'"
+    ! grep -q '^docker run ' "$cdir/calls" || fail "docker run executed despite third-owner cache refusal"
+
+    # 3. A cache volume labelled for the caller (bob) on alice's slug is refused (no cross-owner cache mixing).
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_CACHE_OWNER="bob" STUB_CACHE_REPO="kbajpai/codeo" \
+        HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --rebuild --override "alice is out" --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"belongs to bob"* && "$out" == *"not reused"* ]] ||
+        fail "caller-owned cache volume on overridden slug not refused: rc=$rc out='$out'"
+    ! grep -q '^docker run ' "$cdir/calls" || fail "docker run executed despite caller-owned cache refusal"
+
+    # 4. A cache volume labelled for another repository is still refused.
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_CACHE_OWNER="alice" STUB_CACHE_REPO="other/repo" \
+        HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --rebuild --override "alice is out" --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"other/repo"* && "$out" == *"not reused"* ]] ||
+        fail "wrong-repo cache volume not refused: rc=$rc out='$out'"
+    ! grep -q '^docker run ' "$cdir/calls" || fail "docker run executed despite wrong-repo cache refusal"
 }
 
 t_failed_start_removes_container_and_tears_down_compose() {
@@ -505,6 +821,8 @@ cases=(
     t_privileged_options_require_host_opt_in_and_gcp_guard
     t_envfile_rejects_symlinks_and_tracked_files
     t_compose_sidecars_start_on_issue_and_teardown_on_rm
+    t_failed_clone_tears_down_started_compose_sidecars
+    t_rebuild_override_reuses_overridden_owners_cache_volume
     t_failed_start_removes_container_and_tears_down_compose
     t_codeo_cli_allow_privileged_forwarding_and_sandbox_refusal
     t_backward_compat_without_container_section_needs_no_jq

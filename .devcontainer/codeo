@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 261
+# codeo-template: 262
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4452,11 +4452,12 @@ rm_volume_gate() {
 # container is checked for unsaved work first; --force skips the refusal and removes even when the check cannot
 # run. A container of another owner is removed only with --override, which is recorded first; --force never replaces
 # it.
-# rm_compose_sidecars <name> <sidecar-hint>: tear down per-issue Compose sidecars and networks after removing the
-# issue container whenever a cached compose file exists (in home_dir or serve_home) OR sidecar containers for <name>
-# were present in the container listing. Non-fatal on failure.
+# rm_compose_sidecars <name> <has-other-containers>: tear down per-issue Compose sidecars and networks after
+# removing the issue container whenever a cached compose file exists (in home_dir or serve_home) OR another
+# container labelled com.docker.compose.project=<name> exists. Never assumes Compose container naming.
+# Non-fatal on failure.
 rm_compose_sidecars() {
-    local name=$1 hint=${2:-0} hdir="" shome="" cfile="" cid nid
+    local name=$1 has_other=${2:-0} hdir="" shome="" cfile="" cids="" cid nid
     hdir=$(home_dir 2>/dev/null) || hdir=""
     shome=$(serve_home 2>/dev/null) || shome=""
     if [[ -n "$hdir" && -f "$hdir/.compose-$name.yml" ]]; then
@@ -4464,13 +4465,16 @@ rm_compose_sidecars() {
     elif [[ -n "$shome" && -f "$shome/.compose-$name.yml" ]]; then
         cfile="$shome/.compose-$name.yml"
     fi
-    [[ -n "$cfile" || "$hint" == 1 ]] || return 0
     if [[ -n "$cfile" ]]; then
         docker compose -p "$name" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
             docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
         rm -f "$cfile"
-    else
+    elif [[ "$has_other" == 1 ]]; then
+        cids=$(docker ps -aq --filter "label=com.docker.compose.project=$name" 2>/dev/null </dev/null || true)
+        [[ -n "$cids" ]] || return 0
         docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+    else
+        return 0
     fi
     # Fallback cleanup for any remaining sidecar containers or networks labelled with this Compose project.
     while IFS= read -r cid; do
@@ -4484,7 +4488,7 @@ rm_compose_sidecars() {
 }
 
 cmd_rm() {
-    local n="" force="" gated="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image="" compose_hint=0
+    local n="" force="" gated="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image="" other_containers=0 ps_line=""
     local -a went=()
     while [[ $# -gt 0 ]]; do
         a=$1
@@ -4567,9 +4571,12 @@ cmd_rm() {
     fi
     resolve_name "$n"
     name=$resolved_name
-    if [[ -n "$resolve_ps_out" ]] && grep -q "^${name}-" <<<"$resolve_ps_out"; then
-        compose_hint=1
-    fi
+    while IFS= read -r ps_line; do
+        if [[ -n "$ps_line" && "$ps_line" != "$name" ]]; then
+            other_containers=1
+            break
+        fi
+    done <<<"$resolve_ps_out"
     # Whose it is is read before anything else touches the container (with none listed, its volume);
     # --force never lifts the refusal. An override is on the issue before anything is touched.
     if [[ "$resolved_missing" == 1 ]]; then
@@ -4661,7 +4668,7 @@ cmd_rm() {
         listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || die "could not remove container $name"
         ! grep -qxF "$name" <<<"$listing" || die "could not remove container $name"
     fi
-    rm_compose_sidecars "$name" "$compose_hint"
+    rm_compose_sidecars "$name" "$other_containers"
     if [[ -n "$keep_volume" ]]; then
         # A bind-mounted container usually has no volume of its name: say nothing then.
         if docker volume inspect "$name" >/dev/null 2>&1 </dev/null; then
