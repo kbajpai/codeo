@@ -20,6 +20,8 @@ source "$plugin_root/lib/env.sh"
 source "$plugin_root/lib/version.sh"
 # shellcheck source=../lib/ui.sh
 source "$plugin_root/lib/ui.sh"
+# shellcheck source=../lib/gate-bypass.sh
+source "$plugin_root/lib/gate-bypass.sh"
 
 version_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
 date_re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
@@ -297,6 +299,37 @@ confirm_interactive() {
 warn_override() {
     local name=$1 val=$2
     echo "codeo release: warning: $name is set ($val); it replaces the default command" >&2
+}
+
+# require_bypass <root> <owner/repo> <base> <pr> <head_sha> <gate_mode>: GitHub applies an admin's bypass to the
+# REST merge by itself, so this is the only limit there (issue #677). Dies unless the merge needs no bypass or the
+# solo bypass holds; sets GATE_BYPASS and GATE_BYPASS_USER. The config and ruleset are read from origin/<base>.
+require_bypass() {
+    local root=$1 full_repo=$2 base=$3 pr=$4 head=$5 mode=$6
+    local cfg=$rel_tmp/base-config.json rules=.github/rulesets/default-branch.json
+    local require_approval="" require_gate=true entry="" body=""
+    # An unreadable config leaves no file, which gate_bypass_eval refuses when a review is required.
+    git -C "$root" show "origin/$base:.codeo/config.json" >"$cfg" 2>/dev/null || rm -f "$cfg"
+    # requireApproval as gate_settings_load in scripts/gate.sh reads it; anything unreadable counts as true.
+    require_approval=$(jq -r 'if (.gate | type) == "object" and (.gate | has("requireApproval")) and .gate.requireApproval != null
+        then (if (.gate.requireApproval | type) == "boolean" then (.gate.requireApproval | tostring) else "true" end)
+        else "" end' "$cfg" 2>/dev/null) || require_approval=true
+    if [[ -z $require_approval ]]; then
+        require_approval=false
+        if ! entry=$(git -C "$root" ls-tree --full-tree "origin/$base" -- "$rules" 2>/dev/null); then
+            require_approval=true
+        elif [[ $entry == 100* ]]; then
+            body=$(git -C "$root" show "origin/$base:$rules" 2>/dev/null) || require_approval=true
+            if jq -e '([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1 and ((.bypass_actors // []) | length) == 0' \
+                <<<"$body" >/dev/null 2>&1; then
+                require_approval=true
+            fi
+        fi
+    fi
+    # In github mode codeo/gate is disabled; an unreadable mode keeps the requirement.
+    [[ $mode != github ]] || require_gate=false
+    gate_bypass_eval "$full_repo" "$base" "$pr" "$head" "$cfg" "$require_approval" "$require_gate" ||
+        die "PR #$pr needs a review the release cannot bypass: $GATE_BYPASS_REASON"
 }
 
 # merge_release_pr <root> <owner> <repo> <base> <branch> <pr_num> <base_sha> <pr_head> <tag> <pr_url>
@@ -652,6 +685,18 @@ main() {
         fi
     fi
 
+    # A merge the guard would refuse stops here, before the long gate run; it is checked again after approval.
+    local eff_gate_mode="" bypass_user=""
+    if ((!dry_run && !prepare_only)); then
+        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+            eff_gate_mode=$(cd "$root" && "$CODEO_RELEASE_GATE_CMD" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
+        else
+            eff_gate_mode=$(cd "$root" && bash "$plugin_root/scripts/gate.sh" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
+        fi
+        require_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode"
+        ((!GATE_BYPASS)) || bypass_user=$GATE_BYPASS_USER
+    fi
+
     # Step 5: Full gate validation (--no-merge) & verified trial-merge tree
     ui_step_start "[5/$tot] gate" "running full gate validation..."
     local gate_log=$rel_tmp/gate.log verified_tree="" gate_summary=""
@@ -754,6 +799,7 @@ main() {
     echo "Tree:     $verified_tree"
     echo "Pins:     $pins_summary"
     echo "Docs:     $( ((skip_docs)) && echo skipped || echo checked )"
+    [[ -z $bypass_user ]] || echo "Review:   required; will be bypassed (solo repository: $bypass_user)"
     echo ""
     echo "--- Gate Results ---"
     if [[ -n $gate_summary ]]; then
@@ -824,12 +870,7 @@ main() {
     [[ $cur_head == "$pr_head" ]] ||
         die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} since gate validation; re-run 'codeo release $tag'"
 
-    local eff_gate_mode=""
-    if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-        eff_gate_mode=$(cd "$root" && "$CODEO_RELEASE_GATE_CMD" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
-    else
-        eff_gate_mode=$(cd "$root" && bash "$plugin_root/scripts/gate.sh" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
-    fi
+    require_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode"
     if [[ $eff_gate_mode == local ]]; then
         gh api -X POST "repos/$owner/$repo_name/statuses/$pr_head" \
             -f state=success \
