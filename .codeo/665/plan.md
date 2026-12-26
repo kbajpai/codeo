@@ -8,9 +8,8 @@
 
 ## Where this stands
 
-Q1 is answered and the draft plan is written. It waits at the review gate for the engineer's
-approve, change or reject: `.codeo/665/plan-draft.md` (uncommitted, a working file). On approval it
-becomes `docs/plans/2026-12-26-close-docs-leftovers-665.md`.
+Planned and approved; the `skill:docs` lease is held. Next: `/codeo:implement`, once the plan is
+committed.
 
 ## Questions
 
@@ -40,6 +39,23 @@ delete), with its header, tests and the skill's wording, or only prints one more
 - `engineering:system-design` and `engineering:architecture` were not needed: no new component and
   no technology choice.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-26-close-docs-leftovers-665.md`, approved 2026-12-26. Shape: an
+implementation plan under `docs/plans`, with no separate reference doc, since no architectural
+choice is made.
+
+**Decisions.**
+- F14: the pushed branch is reported with its delete command and never deleted (Q1). Rejected:
+  ask then delete; delete automatically.
+- F12: wiki step 0 runs first after a docs branch push; the wiki is advised only when in scope with
+  publishing on. Rule docs-07's text is unchanged.
+- F13: `open` refuses an existing stamped branch, and cleans up after a failed `git worktree add`.
+- F15: the skill states exit 1 for a refusing commit hook, pinned by a test.
+
+**Documentation pages the plan changes:** `docs/wiki.md`, `docs/skills.md`, `docs/handoff.md`,
+`docs/home-checkout.md`, `docs/clock.md`, and `changelog.d/665.md`.
+
 ### Footprint
 
 ```
@@ -49,10 +65,7 @@ exclusive:  skill:docs
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-26 — Q1 raised and answered at the question prompt; draft at the review gate · cost: codeo 1.12.0 · 6m · fable-5-2 133k in + 1.4M cached / 25k out · time: model 4m15s · tools 0m06s · network 0m00s · engineer 1m35s · idle 0m00s · wall 5m56s · on linux-x86_64
+- 2026-12-26 — planned: docs/plans/2026-12-26-close-docs-leftovers-665.md · cost: codeo 1.12.0 · 11m · fable-5-2 147k in + 1.7M cached / 27k out · sonnet-5-6 139k in + 333k cached / 3k out · time: model 4m39s · tools 0m08s · network 0m11s · engineer 6m21s · idle 0m00s · wall 11m19s · on linux-x86_64
