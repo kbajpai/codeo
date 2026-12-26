@@ -913,10 +913,113 @@ t_start_older_host_exit_2_fails_clearly_naming_host() {
         fail "older host err: $err"
 }
 
+t_legacy_serve_volume_fallback_in_hosts_sync_and_add_and_refuses_foreign() {
+    reset
+    local ldir="$scratch/legacy-pool-case"
+    local lbin="$ldir/bin" lssh="$ldir/ssh" lcalls="$ldir/calls"
+    rm -rf "$ldir"
+    mkdir -p "$lbin" "$lssh"
+    local hvol="codeo-serve-tester-9bba5c53$vsuf"
+    local lvol="codeo-serve-tester$vsuf"
+    local my_pub="ssh-ed25519 $pubkey_blob"
+    local other_pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOTHERPOOLKEY999"
+
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash /opt/codeo-serve.sh request" %s codeo-serve\n' "$home" "$my_pub" >"$lssh/authorized_keys"
+    chmod 600 "$lssh/authorized_keys"
+
+    cat >"$lbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$LCALLS"
+case "$1" in
+    info) exit 0 ;;
+    image) exit 0 ;;
+    volume)
+        case "$2" in
+            inspect)
+                vol="${*: -1}"
+                if [[ "$*" == *"--format"* ]]; then
+                    exit 0
+                fi
+                if [[ "$vol" == "$LVOL" ]]; then exit 0; fi
+                exit 1
+                ;;
+        esac
+        ;;
+    run)
+        case "$*" in
+            *"--entrypoint cat"*"/d/id_ed25519.pub"*)
+                if [[ "$*" == *"-v $LVOL:/d:ro"* ]]; then
+                    cat "$LDIR/lvol_pub"
+                    exit 0
+                fi
+                exit 1
+                ;;
+            *"-v $LVOL:/d:ro"*)
+                cat >/dev/null
+                printf 'local\tup\tok\t0\tlinux/amd64\t1.11.0\t0\t8\t0.10\t0.01\n'
+                exit 0
+                ;;
+            *"-v $LVOL:/d "*)
+                cat >/dev/null
+                exit 0
+                ;;
+        esac
+        cat >/dev/null
+        exit 1
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$lbin/docker"
+
+    # 1. Verified legacy volume: hosts probes cleanly via $lvol.
+    printf '%s\n' "$my_pub" >"$ldir/lvol_pub"
+    : >"$lcalls"
+    local lrc=0 lout="" lerr=""
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$home" CODEO_SSH_DIR="$lssh" CODEO_TRACK="$scratch/track" \
+        PATH="$lbin:$scratch/bin:$PATH" "$bash_abs" "$pool" hosts 2>"$ldir/err") || lrc=$?
+    lerr=$(<"$ldir/err")
+    [[ "$lrc" == 0 && "$lerr" != *"is missing"* && "$lout" == *"local"* && "$lout" == *"up"* ]] ||
+        fail "legacy hosts failed: rc=$lrc out=$lout err=$lerr"
+    grep -qF -- "-v $lvol:/d:ro" "$lcalls" || fail "legacy hosts did not mount $lvol: $(<"$lcalls")"
+
+    # 2. Verified legacy volume: sync writes to $lvol.
+    : >"$lcalls"
+    lrc=0
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$home" CODEO_SSH_DIR="$lssh" CODEO_TRACK="$scratch/track" \
+        PATH="$lbin:$scratch/bin:$PATH" "$bash_abs" "$pool" sync 2>&1) || lrc=$?
+    [[ "$lrc" == 0 ]] || fail "legacy sync failed: rc=$lrc out=$lout"
+    grep -qF -- "-v $lvol:/d " "$lcalls" || fail "legacy sync did not write $lvol: $(<"$lcalls")"
+
+    # 3. Verified legacy volume: add reads public key from $lvol and syncs $lvol.
+    : >"$lcalls"
+    lrc=0
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$home" CODEO_SSH_DIR="$lssh" CODEO_TRACK="$scratch/track" \
+        PATH="$lbin:$scratch/bin:$PATH" "$bash_abs" "$pool" add b eng@10.0.0.9 2>&1) || lrc=$?
+    [[ "$lrc" == 0 ]] || fail "legacy add failed: rc=$lrc out=$lout"
+    grep -qF -- "-v $lvol:/d:ro --entrypoint cat" "$lcalls" || fail "legacy add did not read pubkey from $lvol: $(<"$lcalls")"
+    grep -qF -- "-v $lvol:/d " "$lcalls" || fail "legacy add did not sync $lvol: $(<"$lcalls")"
+
+    # 4. Foreign/colliding legacy volume (key mismatch): hosts refuses to adopt it.
+    printf '%s\n' "$other_pub" >"$ldir/lvol_pub"
+    : >"$lcalls"
+    lrc=0
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$home" CODEO_SSH_DIR="$lssh" CODEO_TRACK="$scratch/track" \
+        PATH="$lbin:$scratch/bin:$PATH" "$bash_abs" "$pool" hosts 2>"$ldir/err") || lrc=$?
+    lerr=$(<"$ldir/err")
+    [[ "$lerr" == *"pool: could not probe hosts: serve volume $hvol is missing"* ]] ||
+        fail "foreign legacy hosts not refused: rc=$lrc err=$lerr out=$lout"
+}
+
 cases=(
     t_start_forwards_engine_rebuild_allow_privileged_and_verbose
     t_start_rejects_bad_flags_and_worktree_container_only_flags
     t_start_older_host_exit_2_fails_clearly_naming_host
+    t_legacy_serve_volume_fallback_in_hosts_sync_and_add_and_refuses_foreign
     t_pool_list_queries_workers_and_handles_unreachable_and_hung
     t_an_install_from_before_kind_keeps_its_local_line
     t_add_compares_the_address_without_case

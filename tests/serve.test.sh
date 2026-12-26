@@ -2864,6 +2864,163 @@ WTSTUB
     grep -qx 'wt_host_mode=unset' "$calls" || fail "start-worktree: CODEO_HOST_MODE leaked: $(<"$calls")"
 }
 
+t_legacy_serve_volume_check_install_migration_and_collision_refusal() {
+    local ldir="$scratch/legacy-serve-case"
+    local lbin="$ldir/bin" lhome="$ldir/ihome" lssh="$ldir/ssh" lcalls="$ldir/calls"
+    rm -rf "$ldir"
+    mkdir -p "$lbin" "$lhome" "$lssh"
+    local lsuf
+    lsuf=-$(sha256_text "$lhome" | cut -c1-8)
+    local hvol="codeo-serve-tester-9bba5c53$lsuf"
+    local lvol="codeo-serve-tester$lsuf"
+    local my_pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMYLEGACYKEY123"
+    local other_pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOTHERUSERKEY999"
+
+    printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOSTKEY host\n' >"$ldir/hostkey.pub"
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" %s codeo-serve\n' "$lhome" "$serve" "$my_pub" >"$lssh/authorized_keys"
+    chmod 600 "$lssh/authorized_keys"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nuser=eng\nport=22\nname=local\nowner=tester\nrole=controller\npath=%s\n' "$scratch/home/codeo-container.sh" "$lbin" >"$lhome/serve.conf"
+    printf 'host.docker.internal ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOSTKEY\n' >"$lhome/serve.known_hosts"
+
+    cat >"$lbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$LCALLS"
+case "$1" in
+    info) echo "Ubuntu 24.04"; exit 0 ;;
+    inspect)
+        if [[ "${*: -1}" == "codeo-tester-home" ]]; then
+            echo "codeo-gh-tester $LVOL "
+            exit 0
+        fi
+        exit 1
+        ;;
+    image) exit 0 ;;
+    volume)
+        case "$2" in
+            inspect)
+                vol="${*: -1}"
+                if [[ "$*" == *"--format"* ]]; then
+                    if [[ "$vol" == "$LVOL" && -f "$LDIR/lvol_owner" ]]; then
+                        cat "$LDIR/lvol_owner"
+                    fi
+                    exit 0
+                fi
+                if [[ "$vol" == "$HVOL" ]]; then [[ -f "$LDIR/hvol" ]]; exit; fi
+                if [[ "$vol" == "$LVOL" ]]; then [[ -f "$LDIR/lvol" ]]; exit; fi
+                exit 1
+                ;;
+        esac
+        ;;
+    run)
+        case "$*" in
+            *"--entrypoint cat"*"/d/id_ed25519.pub"*)
+                if [[ "$*" == *"-v $LVOL:/d:ro"* && -f "$LDIR/lvol_pub" ]]; then
+                    cat "$LDIR/lvol_pub"
+                    exit 0
+                fi
+                exit 1
+                ;;
+            *"-v $LVOL:/d:ro"*"test -s /d/client.conf"*)
+                [[ -s "$LDIR/lvol" ]]
+                exit
+                ;;
+            *"-v $HVOL:/d:ro"*"test -s /d/client.conf"*)
+                [[ -s "$LDIR/hvol" ]]
+                exit
+                ;;
+            *"-v $LVOL:/src:ro -v backend-serve-tester-9bba5c53:/dst"*)
+                exit 0
+                ;;
+            *"-v $LVOL:/src:ro -v $HVOL:/dst"*)
+                cat >"$LDIR/migrate_stdin"
+                echo migrated >"$LDIR/hvol"
+                exit 0
+                ;;
+            *"/d/pool.conf"*)
+                cat >/dev/null
+                exit 0
+                ;;
+            *"--entrypoint id "*)
+                echo 1000
+                exit 0
+                ;;
+        esac
+        cat >/dev/null
+        echo fresh >"$LDIR/hvol"
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$lbin/docker"
+
+    # 1. Verified legacy volume: check succeeds and reports legacy volume + home container mount.
+    echo files >"$ldir/lvol"
+    printf '%s\n' "$my_pub" >"$ldir/lvol_pub"
+    : >"$lcalls"
+    local lrc=0 lout=""
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$lhome" CODEO_SSH_DIR="$lssh" CODEO_SSHD_KEY="$ldir/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$lbin:$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" check 2>&1) || lrc=$?
+    [[ "$lrc" == 0 ]] || fail "legacy check failed: rc=$lrc out=$lout"
+    [[ "$lout" == *"volume $lvol: present (legacy; run codeo serve install to migrate)"* ]] || fail "legacy check volume line: $lout"
+    [[ "$lout" == *"home container codeo-tester-home: mounts $lvol"* ]] || fail "legacy check mount line: $lout"
+
+    # 2. Foreign/colliding legacy volume (different key): check refuses to adopt it.
+    printf '%s\n' "$other_pub" >"$ldir/lvol_pub"
+    : >"$lcalls"
+    lrc=0
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$lhome" CODEO_SSH_DIR="$lssh" CODEO_SSHD_KEY="$ldir/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$lbin:$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" check 2>&1) || lrc=$?
+    [[ "$lrc" == 1 && "$lout" == *"volume $hvol: missing"* ]] || fail "foreign legacy check not refused: rc=$lrc out=$lout"
+
+    # 2b. Verified legacy volume: serve sync for a secondary project reads from $lvol into hashed backend volume.
+    printf '%s\n' "$my_pub" >"$ldir/lvol_pub"
+    rm -f "$ldir/hvol"
+    : >"$lcalls"
+    lrc=0
+    lout=$(env -u XDG_DATA_HOME HOME="$ldir/fakehome" LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$lhome" CODEO_SSH_DIR="$lssh" CODEO_SSHD_KEY="$ldir/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$lbin:$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" sync backend acme/backend main </dev/null 2>&1) || lrc=$?
+    [[ "$lrc" == 0 ]] || fail "legacy serve sync failed: rc=$lrc out=$lout"
+    grep -qF -- "-v $lvol:/src:ro -v backend-serve-tester-9bba5c53:/dst" "$lcalls" ||
+        fail "legacy serve sync did not copy from $lvol: $(<"$lcalls")"
+
+    # 3. Verified legacy volume: install migrates without rotating the SSH key or calling ssh-keygen.
+    printf '%s\n' "$my_pub" >"$ldir/lvol_pub"
+    rm -f "$ldir/hvol" "$ldir/migrate_stdin"
+    : >"$lcalls"
+    : >"$calls"
+    local ak_before
+    ak_before=$(<"$lssh/authorized_keys")
+    lrc=0
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$lhome" CODEO_SSH_DIR="$lssh" CODEO_SSHD_KEY="$ldir/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$lbin:$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" install 2>&1) || lrc=$?
+    [[ "$lrc" == 0 && "$lout" == *"serve: migrated $lvol to $hvol"* ]] || fail "legacy install migrate: rc=$lrc out=$lout"
+    [[ "$(<"$lssh/authorized_keys")" == "$ak_before" ]] || fail "legacy install rotated authorized_keys"
+    if grep -q '^ssh-keygen ' "$calls"; then fail "legacy install called ssh-keygen: $(<"$calls")"; fi
+    grep -qF -- "-v $lvol:/src:ro -v $hvol:/dst" "$lcalls" || fail "legacy install did not migrate volume: $(<"$lcalls")"
+    [[ "$(<"$ldir/migrate_stdin")" == "$my_pub" ]] || fail "migrate stdin missing pubkey: $(<"$ldir/migrate_stdin")"
+
+    # 4. Foreign/colliding legacy volume: install must NOT migrate it (does fresh install into $hvol instead).
+    printf '%s\n' "$other_pub" >"$ldir/lvol_pub"
+    rm -f "$ldir/hvol" "$ldir/migrate_stdin"
+    : >"$lcalls"
+    lrc=0
+    lout=$(LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$lhome" CODEO_SSH_DIR="$lssh" CODEO_SSHD_KEY="$ldir/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$lbin:$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" install 2>&1) || lrc=$?
+    [[ "$lrc" == 0 && "$lout" == *"serve: installed"* ]] || fail "foreign legacy install: rc=$lrc out=$lout"
+    if grep -qF -- "-v $lvol:/src:ro" "$lcalls"; then fail "foreign legacy volume was migrated: $(<"$lcalls")"; fi
+}
+
 cases=(
     t_start_accepts_engine_and_verbose_and_clears_inherited_env
     t_f27_install_uninstall_legacy_worker_reads_as_worker
@@ -3062,6 +3219,7 @@ cases=(
     t_check_reports_a_second_codeo_serve_line_on_a_controller
     t_serve_default_home_xdg_and_legacy_precedence
     t_start_drops_stray_host_mode
+    t_legacy_serve_volume_check_install_migration_and_collision_refusal
 )
 
 for current in "${cases[@]}"; do

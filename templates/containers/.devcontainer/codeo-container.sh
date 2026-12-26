@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 94
+# codeo-template: 98
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -265,6 +265,7 @@ ENVIRONMENT
                   from an unmerged issue branch instead of committed origin/<base>
   CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); read only for the option
                   codeo serve passes, which takes the login serve.conf records in place of gh's
+  CODEO_SSH_DIR   the directory of authorized_keys (default ~/.ssh), checked when verifying a legacy serve volume
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
   CODEO_VERBOSE   1 (or any value but 0): the raw docker build, clone and start output streams live instead of being
                   captured to a log that is shown when the run fails (not for a container a host service starts)
@@ -1289,6 +1290,76 @@ check_volume() {
         fi
         die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is not yours, so ask $v_owner before removing it"
     fi
+}
+
+# serve_util_image: minimal digest-pinned utility image used for verifying legacy serve volumes without touching
+# project-built images. Keep in step with codeo-serve.sh and codeo-pool.sh.
+serve_util_image="ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
+
+# has_serve_authorized_key [<ktype> <kblob>]: succeed when ${CODEO_SSH_DIR:-$HOME/.ssh}/authorized_keys holds a
+# codeo-serve forced-command line (and, when given, matches that exact public key). Pure bash: zero extra
+# subprocesses when no host service is installed.
+has_serve_authorized_key() {
+    local f="${CODEO_SSH_DIR:-$HOME/.ssh}/authorized_keys" line kt=${1:-} kb=${2:-}
+    [[ -r "$f" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == *' codeo-serve' && "$line" == *'command="'*'codeo-serve.sh request"'* ]] || continue
+        if [[ -z "$kt" || "$line" == *" $kt $kb codeo-serve" ]]; then
+            return 0
+        fi
+    done <"$f"
+    return 1
+}
+
+# legacy_serve_volume_owned <vol> <expected_owner> [<home_image>]: verify a pre-#611 unhashed serve volume exists,
+# has no conflicting serve.conf owner or codeo.owner label, and holds a public key matching the caller's
+# authorized_keys codeo-serve line (falling back to ssh-keygen -y in <home_image> for pre-id_ed25519.pub volumes).
+legacy_serve_volume_owned() {
+    local vol=$1 expected=$2 himg=${3:-} recorded="" vowner="" out="" kt="" kb="" _rest=""
+    [[ -n "$vol" ]] || return 1
+    docker volume inspect "$vol" >/dev/null 2>&1 </dev/null || return 1
+    recorded=$(conf_value owner 2>/dev/null) || recorded=""
+    recorded=${recorded//$'\r'/}
+    if [[ -n "$recorded" ]] && ! owner_matches "$recorded" "$expected"; then
+        return 1
+    fi
+    vowner=$(volume_label "$vol" codeo.owner 2>/dev/null) || vowner=""
+    vowner=${vowner//$'\r'/}
+    if [[ -n "$vowner" && "$vowner" != "<no value>" ]] && ! owner_matches "$vowner" "$expected"; then
+        return 1
+    fi
+    out=$(docker run --rm -v "$vol":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
+    read -r kt kb _rest <<<"$out" || true
+    if [[ ! "$kt" =~ ^[a-z0-9@.-]+$ || ! "$kb" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+        kt="" kb=""
+        if [[ -n "$himg" ]] && docker image inspect "$himg" >/dev/null 2>&1 </dev/null; then
+            out=$(docker run --rm -v "$vol":/d:ro --entrypoint ssh-keygen "$himg" -y -f /d/id_ed25519 </dev/null 2>/dev/null) || out=""
+            read -r kt kb _rest <<<"$out" || true
+        fi
+    fi
+    [[ "$kt" =~ ^[a-z0-9@.-]+$ && "$kb" =~ ^[A-Za-z0-9+/=]+$ ]] || return 1
+    has_serve_authorized_key "$kt" "$kb"
+}
+
+# resolve_home_serve_volume <owner> <slug> <sfx> [<home_image>]: print the serve volume for the home container —
+# the hashed volume by default, or a verified legacy unhashed serve volume when the hashed volume is absent (so
+# rebuilding home on an upgraded controller never auto-creates an empty hashed volume that shadows the existing key).
+resolve_home_serve_volume() {
+    local owner=$1 slug=$2 sfx=$3 himg=${4:-}
+    local vol="$proj_codename-serve-$slug$sfx" lslug="" lvol=""
+    if has_serve_authorized_key; then
+        if ! docker volume inspect "$vol" >/dev/null 2>&1 </dev/null; then
+            lslug=$(legacy_owner_slug "$owner" 2>/dev/null) || lslug=''
+            if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+                lvol="$proj_codename-serve-$lslug$sfx"
+                if legacy_serve_volume_owned "$lvol" "$owner" "$himg"; then
+                    printf '%s\n' "$lvol"
+                    return 0
+                fi
+            fi
+        fi
+    fi
+    printf '%s\n' "$vol"
 }
 
 # serve_suffix <serve home>: empty for a standard default home ($HOME/@CODENAME@ or $HOME/.local/share/@CODENAME@), else
@@ -2443,8 +2514,10 @@ ensure_container() {
     local gh_vol git_vol gemini_vol
     gh_vol="$proj_codename-gh-$slug"
     if [[ $kind == home ]]; then
+        local serve_vol
+        serve_vol=$(resolve_home_serve_volume "$owner" "$slug" "$sfx" "$proj_codename-dev:$name")
         extra[0]=-v
-        extra[1]=$proj_codename-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
+        extra[1]=$serve_vol:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
         git_vol="$proj_codename-home-git-$slug"
         gemini_vol="$proj_codename-home-gemini-$slug"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 85
+# codeo-template: 87
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -926,6 +926,9 @@ request() {
 # for dev UID when present), and the minimal digest-pinned utility image used for all serve SSH key volume writes,
 # checks, copies, and wipes so project-built images never touch the controller's private key.
 serve_volume=""
+legacy_serve_volume=""
+serve_owner=""
+serve_volume_is_legacy=0
 home_image=""
 legacy_slug_home_image=""
 legacy_home_image="@CODENAME@-dev:@CODENAME@-home"
@@ -955,14 +958,18 @@ serve_suffix() {
 init_names() {
     local slug lslug="" raw sfx
     raw=$(owner_raw) || exit 1
+    serve_owner=$raw
+    serve_volume_is_legacy=0
     slug=$(owner_slug "$raw") || exit 1
     lslug=$(legacy_owner_slug "$raw" 2>/dev/null) || lslug=""
     sfx=$(serve_suffix "$(serve_home)") || exit 1
     serve_volume="@CODENAME@-serve-$slug$sfx"
     home_image="@CODENAME@-dev:@CODENAME@-$slug-home"
     if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+        legacy_serve_volume="@CODENAME@-serve-$lslug$sfx"
         legacy_slug_home_image="@CODENAME@-dev:@CODENAME@-$lslug-home"
     else
+        legacy_serve_volume=""
         legacy_slug_home_image=""
     fi
 }
@@ -1133,9 +1140,84 @@ volume_exists() {
 # The fixed read-only check that the volume holds the files the home container needs. A constant.
 files_script='test -s /d/client.conf && test -s /d/id_ed25519'
 
+# The fixed script that migrates a verified legacy pre-#611 serve volume into the hashed serve volume while
+# preserving permissions, ownership, keypair, known_hosts, client.conf, and pool.conf. A constant.
+# shellcheck disable=SC2016 # the dollar signs are for the container's shell
+migrate_script='set -e; umask 077; IFS= read -r pubkey
+cp -a /src/. /dst/
+if [ -n "$pubkey" ] && [ ! -s /dst/id_ed25519.pub ]; then
+    printf "%s\n" "$pubkey" >/dst/id_ed25519.pub
+    chmod 600 /dst/id_ed25519.pub
+    u=$(ls -ln /dst/id_ed25519 2>/dev/null | awk "{print \$3}")
+    case "$u" in "" | *[!0-9]*) u=1000 ;; esac
+    chown "$u:$u" /dst/id_ed25519.pub
+fi'
+
+# volume_has_files <vol>: succeed when <vol> exists and holds client.conf and the private key.
+volume_has_files() {
+    docker volume inspect "$1" >/dev/null 2>&1 &&
+        docker run --rm -v "$1":/d:ro --entrypoint bash "$serve_util_image" -c "$files_script" </dev/null >/dev/null 2>&1
+}
+
 # has_volume: succeed when the serve volume exists and still holds client.conf and the private key.
 has_volume() {
-    volume_exists && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$serve_util_image" -c "$files_script" </dev/null >/dev/null 2>&1
+    volume_has_files "$serve_volume"
+}
+
+# volume_pubkey <vol>: set vol_pk_type and vol_pk_blob from /d/id_ed25519.pub on <vol> (falling back to
+# ssh-keygen -y in $home_image only for older volumes predating id_ed25519.pub).
+vol_pk_type="" vol_pk_blob=""
+volume_pubkey() {
+    local vol=$1 out="" _rest=""
+    vol_pk_type="" vol_pk_blob=""
+    out=$(docker run --rm -v "$vol":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
+    read -r vol_pk_type vol_pk_blob _rest <<<"$out" || true
+    if [[ ! "$vol_pk_type" =~ ^[a-z0-9@.-]+$ || ! "$vol_pk_blob" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+        vol_pk_type="" vol_pk_blob=""
+        if choose_image; then
+            out=$(docker run --rm -v "$vol":/d:ro --entrypoint ssh-keygen "$home_image" -y -f /d/id_ed25519 </dev/null 2>/dev/null) || out=""
+            read -r vol_pk_type vol_pk_blob _rest <<<"$out" || true
+        fi
+    fi
+    [[ "$vol_pk_type" =~ ^[a-z0-9@.-]+$ && "$vol_pk_blob" =~ ^[A-Za-z0-9+/=]+$ ]]
+}
+
+# legacy_volume_owned <vol> [<expected_owner>] [<prior_conf_owner>]: succeed only when <vol> exists, its optional
+# codeo.owner label and optional recorded serve.conf owner do not conflict with <expected_owner>, and its public key
+# matches our forced-command line in authorized_keys (preventing multi-user collision adoption).
+legacy_volume_owned() {
+    local vol=$1 expected=${2:-$serve_owner} recorded=${3:-} vowner="" exp_lc="" rec_lc="" vo_lc=""
+    [[ -n "$vol" ]] || return 1
+    docker volume inspect "$vol" >/dev/null 2>&1 || return 1
+    if [[ -n "$expected" ]]; then
+        exp_lc=$(printf '%s' "$expected" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        if [[ -n "$recorded" ]]; then
+            rec_lc=$(printf '%s' "$recorded" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+            [[ "$rec_lc" == "$exp_lc" ]] || return 1
+        fi
+        vowner=$(docker volume inspect --format '{{index .Labels "codeo.owner"}}' "$vol" 2>/dev/null) || vowner=""
+        vowner=${vowner//$'\r'/}
+        if [[ -n "$vowner" && "$vowner" != "<no value>" ]]; then
+            vo_lc=$(printf '%s' "$vowner" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+            [[ "$vo_lc" == "$exp_lc" ]] || return 1
+        fi
+    fi
+    volume_pubkey "$vol" || return 1
+    has_key_line "$vol_pk_type" "$vol_pk_blob"
+}
+
+# choose_serve_volume [<prior_conf_owner>]: keep $serve_volume when it holds valid files; else fall back to a
+# verified legacy unhashed serve volume ($legacy_serve_volume) and mark serve_volume_is_legacy=1.
+choose_serve_volume() {
+    local recorded=${1:-}
+    serve_volume_is_legacy=0
+    has_volume && return 0
+    if [[ -n "$legacy_serve_volume" ]] && legacy_volume_owned "$legacy_serve_volume" "$serve_owner" "$recorded" && volume_has_files "$legacy_serve_volume"; then
+        serve_volume=$legacy_serve_volume
+        serve_volume_is_legacy=1
+        return 0
+    fi
+    return 1
 }
 
 # resolve_link <path>: print the file a symlink chain ends at (the path itself when it is not a link). No readlink -f: it is
@@ -1355,9 +1437,18 @@ cmd_install() {
     # whose record was damaged, which the volume tells apart below.
     [[ "$role" != worker || -z "$(conf_value name)" ]] || die "this host is a worker ($(machine_name)) of another controller's pool: run codeo serve remove $(machine_name) on that controller, or codeo serve uninstall here, before codeo serve install"
     init_names
+    local prior_owner=""
+    prior_owner=$(conf_value owner)
+    prior_owner=${prior_owner//$'\r'/}
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
     if [[ "$role" == worker ]]; then
-        command -v docker >/dev/null 2>&1 && has_volume || die "this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install"
+        command -v docker >/dev/null 2>&1 && {
+            has_volume || {
+                [[ -n "$legacy_serve_volume" ]] &&
+                    legacy_volume_owned "$legacy_serve_volume" "$serve_owner" "$prior_owner" &&
+                    volume_has_files "$legacy_serve_volume"
+            }
+        } || die "this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install"
     else
         command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
     fi
@@ -1367,12 +1458,20 @@ cmd_install() {
     [[ "$port" == 22 ]] || hostspec="[host.docker.internal]:$port"
     home_d=$(serve_home)
     # serve.conf and serve.known_hosts come first: an install that stops half way is then a controller the next install completes.
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" controller
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$serve_owner" controller
     # The line install trusts for this host goes to serve.known_hosts (mode 0600); the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
     (umask 077 && printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts" && chmod 600 "$home_d/serve.known_hosts")
     if has_line && has_volume; then
         echo "serve: already installed"
+    elif has_line && [[ -n "$legacy_serve_volume" ]] && legacy_volume_owned "$legacy_serve_volume" "$serve_owner" "$prior_owner" && volume_has_files "$legacy_serve_volume"; then
+        # Migrate the verified legacy pre-#611 serve volume into the hashed serve volume without rotating the SSH
+        # keypair, so every enrolled pool worker remains authorized.
+        if ! printf '%s %s\n' "$vol_pk_type" "$vol_pk_blob" |
+            docker run --rm -i -u 0 -v "$legacy_serve_volume":/src:ro -v "$serve_volume":/dst --entrypoint bash "$serve_util_image" -c "$migrate_script" >/dev/null; then
+            die "could not migrate legacy serve volume $legacy_serve_volume to $serve_volume"
+        fi
+        echo "serve: migrated $legacy_serve_volume to $serve_volume"
     else
         # A line without its volume cannot be completed (the private key is gone): start over.
         drop_line
@@ -1520,13 +1619,16 @@ cmd_sync() {
     [[ "$role" == controller ]] || die "sync runs only on the controller (run codeo serve install first)"
     cmd_register "$cn" "$repo" "$base" >/dev/null
     init_names
-    slug=$(owner_slug "$(owner_raw)") || exit 1
-    src_vol=$serve_volume
+    local recorded_owner=""
+    recorded_owner=$(conf_value owner)
+    recorded_owner=${recorded_owner//$'\r'/}
+    slug=$(owner_slug "$serve_owner") || exit 1
     tsfx=$(serve_suffix_for "$cn" "$(default_home_for "$cn")") || exit 1
     target_vol="$cn-serve-$slug$tsfx"
     if [[ "$cn" != "@CODENAME@" ]]; then
         command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
-        has_volume || die "controller serve volume $src_vol is missing; run codeo serve install first"
+        choose_serve_volume "$recorded_owner" || die "controller serve volume $serve_volume is missing; run codeo serve install first"
+        src_vol=$serve_volume
         img_uid=""
         if choose_image; then
             img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=""
@@ -1976,7 +2078,16 @@ cmd_check() {
         fi
     fi
     if [[ "$role" == worker ]]; then return "$ok"; fi
-    if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
+    if command -v docker >/dev/null 2>&1 && choose_serve_volume "${recorded:-}"; then
+        if ((serve_volume_is_legacy == 1)); then
+            echo "volume $serve_volume: present (legacy; run @CODENAME@ serve install to migrate)"
+        else
+            echo "volume $serve_volume: present"
+        fi
+    else
+        echo "volume $serve_volume: missing"
+        ok=1
+    fi
     if command -v docker >/dev/null 2>&1; then
         local hname="" cand mounts cslug clslug=""
         cslug=$(owner_slug "$caller_login")
