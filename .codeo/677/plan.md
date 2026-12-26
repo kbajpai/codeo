@@ -34,6 +34,13 @@ release path bypasses the review rule with none of the conditions the gate enfor
 `release.sh` alone and document it · file it as its own issue through `/codeo:issue`.
 
 **Answer:**
+Same guard in `scripts/release.sh`, in this pull request, via shared `lib/gate-bypass.sh`. Both GraphQL `MergePullRequestInput` and REST `PUT /repos/{owner}/{repo}/pulls/<n>/merge` take no `admin` parameter, so GitHub applies the bypass automatically on REST calls; leaving `release.sh` unguarded would bypass the review rule without checking any conditions. In `release.sh`, run the guard twice on merging runs (skipped on `--dry-run` and `--prepare-only`): before Step 5's gate run (early refusal) and again after interactive approval right before posting `codeo/gate` `success` and calling `merge_release_pr`. Record the bypass in the release summary.
+
+Notes corrections to incorporate into the plan:
+1. **Other required checks:** `gh pr view --json statusCheckRollup` does not include `isRequired`, and a required check that has never reported on the PR head is absent from `statusCheckRollup` entirely. Read all required check contexts for the base branch from `GET /repos/{owner}/{repo}/rules/branches/{base}` (excluding `codeo/gate`) and require every one to be present and `SUCCESS` on `$PR_HEAD` (paginated check-runs + commit statuses), plus fail on any paginated GraphQL `isRequired(pullRequestNumber: $pr)` entry (excluding `codeo/gate`) that is not `SUCCESS`.
+2. **Live rulesets:** `GET /repos/{owner}/{repo}/rulesets` returns `current_user_can_bypass: null` and omits `rules`/`bypass_actors`. Resolve applicable ruleset IDs for `$gate_base_branch` via `GET /repos/{owner}/{repo}/rules/branches/{base}` and fetch each via `GET /repos/{owner}/{repo}/rulesets/{id}`: every active review ruleset on the base branch must have `current_user_can_bypass` in `("always", "pull_requests_only")`, at least one active ruleset on the base branch must require `codeo/gate`, and every such ruleset must have `bypass_actors == []` and `current_user_can_bypass == "never"`.
+3. **`codeo gate queue` vs Check #1:** Do not run the bypass/early-refusal check inside `cmd_queue` (only in merging `run` and `queued_pr`/`next`), and ensure `gate_run_mode=$mode` is set before `pr_trust` in `run_pr`.
+4. **Mid-run failure cleanup & `team` check:** At both Check #2 (post-`gate_reload_trusted_settings`, reading `team` and `requireApproval` from `$main_wt/.codeo/config.json`) and Check #3 (pre-`success`), post `codeo/gate` `error` naming the condition and clear `gate_status_sha` before exiting 2 (since `gate_cleanup` leaves `pending` on exit 2). Match `scripts/authz.sh` for `team` presence (`has("team") and .team != null`).
 
 ### Q2 — How does this fix's own pull request get merged, and is that the live proof of the first acceptance criterion?
 
@@ -53,6 +60,7 @@ GitHub; it needs a checkout of this branch on the host) · turn the review rule 
 installed gate, turn it back on · something else you have in mind.
 
 **Answer:**
+Run this branch's `scripts/gate.sh` from a temporary detached worktree of this branch on the host to merge #677's own PR (no ruleset toggle). Note the workflow timing: `/codeo:qc` grades against the stubbed tests (`tests/gate-solo.test.sh` and `tests/release-runner.test.sh`), and the host merge run happens at `/codeo:close` once QC passes and the PR is open, serving as the live GitHub proof of the first acceptance criterion.
 
 ### Q3 — Overlap with #665 on `glob:changelog.d/**`
 
@@ -68,6 +76,7 @@ entry, which `CONTRIBUTING.md` does not allow.
 conflict) · sequence after #665 · re-scope.
 
 **Answer:**
+Proceed and coordinate (`beside #665`). Each issue writes its own `changelog.d/<n>.md` file.
 
 ### Q4 — Overlap with #676 on `glob:changelog.d/**`
 
@@ -83,10 +92,13 @@ changelog entry.
 after #676 · re-scope.
 
 **Answer:**
+Proceed and coordinate (`beside #676`). Disjoint `changelog.d/<n>.md` files and no overlap with #676's other files.
 
 ## Notes
 
-Decisions I intend to make without asking; say so under any answer if one is wrong.
+Decisions I intend to make without asking; say so under any answer if one is wrong. Where Q1's corrections differ from a line below, Q1 wins.
+
+- 2026-12-26 — Q1-Q4 were answered in the conversation; the answers above are the engineer's words, transcribed.
 
 - **What counts as "the review rule blocks the merge":** the pull request's `reviewDecision` is
   `REVIEW_REQUIRED`. `APPROVED` or empty merges as today, without `--admin`. `CHANGES_REQUESTED`
