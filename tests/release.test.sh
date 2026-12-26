@@ -322,6 +322,8 @@ th_line() { grep '^\.TH CODEO' "$1"; }
 
 case_desc=prepare_moves_the_versions
 repo=$(new_release_repo)
+had_sha=$(cd "$repo" && jq -r '.plugin | has("sha")' .codeo/config.json)
+cfg_del=1; [[ $had_sha == true ]] && cfg_del=2
 rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc" 0 "$rc"
 assert_eq "plugin version" 99.0.0 "$(cd "$repo" && jq -r .version .claude-plugin/plugin.json)"
@@ -333,7 +335,7 @@ for f in "$tpl_dir/codeo.1" .devcontainer/codeo.1; do
     assert_eq ".TH in $f" '.TH CODEO 1 "2026-12-02" "codeo 99.0.0" "codeo manual"' "$(cd "$repo" && th_line "$f")"
 done
 assert_eq "numstat" "1	1	.claude-plugin/plugin.json
-1	1	.codeo/config.json
+1	${cfg_del}	.codeo/config.json
 3	3	$tpl_dir/codeo
 2	2	$tpl_dir/codeo.1" "$(cd "$repo" && git diff --numstat -- .claude-plugin/plugin.json .codeo/config.json "$tpl_dir")"
 assert_contains "manifest changed" " templates/containers.manifest" "$(cd "$repo" && git diff --stat -- templates/containers.manifest)"
@@ -1054,6 +1056,19 @@ out=$(cd "$repo" && PATH="$gh_dir:$PATH" CODEO_RELEASE_RAW_BASE="file://$scratch
 err=$(cat "$scratch_root/err")
 assert_eq "without flag runs tests" 1 "$rc"
 assert_contains "ran tests sentinel" "SHOULD NOT RUN TESTS" "$err"
+
+case_desc=publish_prints_pin_sha_and_pin_sha_records_tag_commit
+new_published_repo
+rr publish v99.0.0 --yes
+assert_eq "publish rc" 0 "$rc"
+assert_contains "publish prints pin-sha hint" "release: pin plugin.sha on main to $rel_sha with: bash tools/release.sh pin-sha v99.0.0" "$out"
+rr pin-sha v99.0.0
+assert_eq "pin-sha rc" 0 "$rc"
+assert_eq "plugin.sha written" "$rel_sha" "$(cd "$repo" && jq -r .plugin.sha .codeo/config.json)"
+assert_contains "pin-sha output" "release: pinned plugin.sha for v99.0.0 to $rel_sha" "$out"
+rr pin-sha v99.9.9
+assert_eq "wrong tag rc" 1 "$rc"
+assert_contains "wrong tag msg" "plugin.ref is v99.0.0, expected v99.9.9" "$err"
 
 case_desc=release_skill_lives_in_plugin_and_not_repo_local
 [[ ! -e "$plugin_root/.claude/skills/release/SKILL.md" ]] || fail "stale .claude/skills/release/SKILL.md still exists"

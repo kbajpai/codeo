@@ -266,7 +266,9 @@ row.
    out that commit and tags it).
 
    Then it tags the commit (a lightweight tag), pushes the tag and checks that `origin` lists it.
-   `plugin.sha` is optional: to pin the commit as well, add it in a later pull request, set to the commit `publish` tagged.
+   Because a release commit cannot contain its own SHA-1, `prepare` clears the old `plugin.sha` and
+   `publish` prints the command to pin the new tag's commit SHA in a small follow-up pull request:
+   `bash tools/release.sh pin-sha vX.Y.Z`.
 
 8. The same run creates the GitHub Release from the changelog section only (the lines between the
    `## vX.Y.Z` heading and the next version's heading, without the heading), with `SHA256SUMS`

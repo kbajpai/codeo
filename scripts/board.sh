@@ -187,6 +187,10 @@ if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
     esac
 fi
 
+if [[ $cmd == set ]]; then
+    bash "$CODEO_PLUGIN_ROOT/scripts/authz.sh" check board-set "$want_arg" || exit 1
+fi
+
 rows=$(lookup "$n")
 split_row "${rows%%$'\n'*}"
 if [[ -z ${url:-} ]]; then

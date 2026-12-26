@@ -25,13 +25,13 @@ doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent() {
     plugin_allow_origin_setup
     rm -rf "$work/gt"; mkdir -p "$work/gt"; : > "$tlog"
     ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/gtimeout"
-    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     PATH="$work/gt:$(path_without "$work/no-timeouts-pg" timeout gtimeout)"
     TIMEOUT_STUB_LOG=$tlog origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
     PATH=$saved
     origin_head_unset=""; base_json=""
     git remote remove origin
-    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin not asked with only gtimeout: $(plugin_allow_row)"
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "origin not asked with only gtimeout: $(plugin_allow_row)"
     grep -qxF 'gtimeout 20 git ls-remote --symref origin HEAD' "$tlog" || fail "plugin-allow did not use gtimeout: $(cat "$tlog")"
     ! grep -q '^timeout ' "$tlog" || fail "timeout was called: $(cat "$tlog")"
 }
@@ -70,7 +70,7 @@ doctor_bounds_prefer_timeout() {
     rm -rf "$work/gt"; mkdir -p "$work/gt"; : > "$tlog"
     ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/gtimeout"
     ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/timeout"
-    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"} | .wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"} | .wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
     PATH="$work/gt:$(path_without "$work/no-timeouts-pf" timeout gtimeout)"
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$wbare.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" TIMEOUT_STUB_LOG=$tlog origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
     PATH=$saved
@@ -277,6 +277,7 @@ doctor_help_prints_usage_and_exits_zero() {
         so=$(bash "$script" $a 2>"$work/stderr") && rc=0 || rc=$?
         [[ $rc -eq 0 ]] || fail "$a: expected exit 0, got $rc"
         [[ $so == *"usage: doctor.sh [--markdown]"* ]] || fail "$a: no usage on stdout"
+        [[ $so == *"--team"* ]] || fail "$a: --team missing from help"
         [[ ! -s $work/stderr ]] || fail "$a: stderr not empty"
     done
     out=$so

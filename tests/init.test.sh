@@ -553,12 +553,12 @@ the_wizard_github_flag_installs_portable_templates() {
     local d
     d=$(new_clone ghinit git@github.com:acme-co/ghinit.git)
     (cd "$d" && bash "$init" --yes --skip-install --github --version v9.9.9 >"$work/out" 2>&1) || true
-    grep -q '^init: ok github: 8 written, 0 kept$' "$work/out" || fail "github step: $(cat "$work/out")"
-    [[ -f $d/.github/workflows/ci.yml && -f $d/.github/workflows/qc-verdict.yml && -f $d/.github/CODEOWNERS && -f $d/.github/actions-policies/qc-verdict.json && -f $d/.github/rulesets/default-branch.json ]] || fail "github templates missing"
+    grep -q '^init: ok github: 10 written, 0 kept$' "$work/out" || fail "github step: $(cat "$work/out")"
+    [[ -f $d/.github/workflows/ci.yml && -f $d/.github/workflows/qc-verdict.yml && -f $d/.github/CODEOWNERS && -f $d/.github/actions-policies/qc-verdict.json && -f $d/.github/rulesets/default-branch.json && -f $d/.github/ISSUE_TEMPLATE/bug.yml && -f $d/.github/ISSUE_TEMPLATE/feature.yml ]] || fail "github templates missing"
     [[ $(jq -r '.gate.mode + " " + (.qc.requireDossier | tostring)' "$d/.codeo/config.json") == "github true" ]] || fail "multi-dev defaults missing"
-    # Rerunning keeps all 8 files without overwriting
+    # Rerunning keeps all 10 files without overwriting
     (cd "$d" && bash "$init" --yes --skip-install --github --version v9.9.9 >"$work/out2" 2>&1) || true
-    grep -q '^init: skip github: 8 kept, none written$' "$work/out2" || fail "github rerun step: $(cat "$work/out2")"
+    grep -q '^init: skip github: 10 kept, none written$' "$work/out2" || fail "github rerun step: $(cat "$work/out2")"
 }
 
 the_wizard_pins_plugin_for_env_none() {

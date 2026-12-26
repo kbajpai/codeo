@@ -1,0 +1,90 @@
+name: Bug report
+description: Report a reproducible bug using codeo's structured issue format
+title: "fix: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to file a structured bug report without needing git push access.
+        Once filed, an engineer or owner can review it in `/codeo:triage` and start work with `/codeo:init`.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: State the problem clearly, including steps to reproduce and observed vs. expected behavior.
+      placeholder: |
+        Steps to reproduce:
+        1. ...
+        2. ...
+
+        Observed: ...
+        Expected: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation / Context
+      description: Environment details, affected users, impact, or links to logs/screenshots.
+      placeholder: Browser/OS/environment, frequency, or customer impact...
+    validations:
+      required: false
+
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Key Requirements
+      description: Constraints or invariants that the fix must satisfy (what and why, not implementation design).
+      placeholder: |
+        - Must preserve ...
+        - Must fail closed when ...
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Concrete, checkable outcomes that prove the bug is resolved.
+      value: |
+        - [ ] Reproducing steps above now produce the expected behavior.
+        - [ ] Regression test covers the failing scenario.
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of Scope
+      description: Related issues or refactors explicitly excluded from this ticket.
+      placeholder: Anything that should be tracked in a separate follow-up issue...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: Suggested priority (applies when the repository enables issue.priority labels).
+      options:
+        - "priority: medium"
+        - "priority: high"
+        - "priority: blocker"
+        - "priority: low"
+        - "none (project does not use priority labels)"
+      default: 0
+    validations:
+      required: false
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: Reference
+      description: Related issues, pull requests, docs, or file paths.
+      placeholder: "Related to #..., see docs/..."
+    validations:
+      required: false

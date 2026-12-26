@@ -17,8 +17,9 @@
 # those files. It ends by saying the home checkout is the clone whose folder is named <codename>-home, and whether
 # this folder is.
 # --github installs portable GitHub workflows (ci.yml, qc-verdict.yml), CODEOWNERS, Actions policy
-# (.github/actions-policies/qc-verdict.json), and starter rulesets (.github/rulesets/*.json) without
-# overwriting existing files, and fills a missing plugin pin. Works on a fresh repo or over an existing config.
+# (.github/actions-policies/qc-verdict.json), structured Issue Forms (.github/ISSUE_TEMPLATE/{bug,feature}.yml),
+# and starter rulesets (.github/rulesets/*.json) without overwriting existing files, and fills a missing plugin pin.
+# Works on a fresh repo or over an existing config.
 # The repository must already exist on GitHub with an origin remote: setup never creates one.
 # Refuses (exit 1) when .codeo/config.json already exists, unless --containers and/or --github are the only options besides --codename.
 set -euo pipefail
@@ -121,6 +122,8 @@ run_github() {
     write_github_seed .github/rulesets/main-checks.json templates/rulesets/main-checks.json 0
     write_github_seed .github/rulesets/issue-branches.json templates/rulesets/issue-branches.json 1
     write_github_seed .github/rulesets/codeo-gate.json templates/rulesets/codeo-gate.json 0
+    write_github_seed .github/ISSUE_TEMPLATE/bug.yml templates/issue-templates/bug.yml 0
+    write_github_seed .github/ISSUE_TEMPLATE/feature.yml templates/issue-templates/feature.yml 0
     echo "codeo: github: check rulesets with: bash \"$CODEO_PLUGIN_ROOT/scripts/rulesets.sh\" --check; apply with: bash \"$CODEO_PLUGIN_ROOT/scripts/rulesets.sh\" apply; enable the qc-verdict Actions policy with: gh api --method POST repos/$gh_owner/$gh_name/actions/policies --input .github/actions-policies/qc-verdict.json"
 }
 # --containers fills the codename and the plugin pin into the config where a key is absent or empty, so the config and

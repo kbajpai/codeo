@@ -19,16 +19,18 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Fetch pinned codeo plugin
         id: plugin
+        # Optional: set repository secret CODEO_PLUGIN_TOKEN if plugin.repo points to a private fork.
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref || '{{BASE_BRANCH}}' }}
+          CODEO_PLUGIN_TOKEN: ${{ secrets.CODEO_PLUGIN_TOKEN }}
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
@@ -40,17 +42,25 @@ jobs:
           fi
           repo=$(jq -er '.plugin.repo // empty' "$cfg") || { echo "ci: plugin.repo is required in .codeo/config.json" >&2; exit 1; }
           ref=$(jq -er '.plugin.ref // empty' "$cfg") || { echo "ci: plugin.ref is required in .codeo/config.json" >&2; exit 1; }
-          sha=$(jq -r '.plugin.sha // empty' "$cfg")
+          sha=$(jq -er '.plugin.sha // empty' "$cfg") || { echo "ci: plugin.sha is required in .codeo/config.json" >&2; exit 1; }
           [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "ci: invalid plugin.repo '$repo'" >&2; exit 1; }
           owner=${repo%/*}; name=${repo#*/}
           [[ $owner != . && $owner != .. && $name != . && $name != .. ]] || { echo "ci: invalid plugin.repo '$repo'" >&2; exit 1; }
-          [[ $ref =~ ^[A-Za-z0-9._/-]+$ && $ref != -* && $ref != *..* ]] || { echo "ci: invalid plugin.ref '$ref'" >&2; exit 1; }
+          [[ $ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "ci: invalid plugin.ref '$ref' (must be a vN.N.N tag)" >&2; exit 1; }
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "ci: invalid plugin.sha '$sha' (must be 40 lowercase hex chars)" >&2; exit 1; }
           dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/codeo-plugin.XXXXXX")
           git init -q "$dir"
           git -C "$dir" remote add origin "https://github.com/$repo.git"
-          git -C "$dir" fetch --depth 1 --no-tags origin "$ref"
+          if [[ -n ${CODEO_PLUGIN_TOKEN:-} ]]; then
+            GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+            GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$CODEO_PLUGIN_TOKEN" | base64 -w0)" \
+            git -C "$dir" fetch --depth 1 --no-tags origin "refs/tags/$ref"
+          else
+            git -C "$dir" fetch --depth 1 --no-tags origin "refs/tags/$ref"
+          fi
           got=$(git -C "$dir" rev-parse "FETCH_HEAD^{commit}")
-          if [[ -n $sha && $got != "$sha" ]]; then
+          if [[ $got != "$sha" ]]; then
             echo "ci: plugin.ref $ref resolved to $got, expected plugin.sha $sha" >&2
             exit 1
           fi

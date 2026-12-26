@@ -40,6 +40,8 @@ Never edit `CHANGELOG.md` by hand (always let `tools/release.sh prepare` assembl
 <!-- point: release/role-guard -->
 Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" release role-guard`. On exit 0 follow the printed text; when the check refuses, print its one line and stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2 or 4 report the one `codeo:` line and carry on unguarded.
 
+**Check team RBAC.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/authz.sh" check skill release` before doing anything else (exits 0 immediately when `.codeo/config.json` has no `team` block). On non-zero exit, report its `authz:` line and stop — nothing else is done; the engineer's words do not lift a team RBAC refusal.
+
 1. **Check environment (dev container vs. host home checkout) and preview pending fragments:**
    - Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/release.sh" --preview $ARGUMENTS` (passing any explicit `vX.Y.Z` or flags).
    - If the command exits non-zero (for example, not the `codeo` repo or empty `changelog.d/`), report its `codeo release:` line and stop cleanly.

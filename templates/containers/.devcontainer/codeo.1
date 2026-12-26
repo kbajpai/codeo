@@ -1,4 +1,4 @@
-.\" codeo-template: 128
+.\" codeo-template: 129
 .TH CODEO 1 "2026-12-26" "codeo 1.10.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -686,10 +686,11 @@ With \fB\-\-version\fR, a release without \fBcodeo\-serve.sh\fR,
 .IP
 Each download is checked against the \fBSHA256SUMS\fR published beside it:
 a hash that does not match, or a file the sums leave out, is refused.
-Only a 404 means that none is published:
-a release that publishes no \fBSHA256SUMS\fR prints one note
-and goes on unverified
-(a project that downloads from its base branch prints no note);
+For releases v1.0.12 and later, a 404 for \fBSHA256SUMS\fR is also refused with
+exit 1 and \fBnothing changed\fR
+(an adopted project downloading from its base branch has no \fBSHA256SUMS\fR
+and stays silent on 404; an explicit pre\-v1.0.12 release prints one note and
+goes on unverified);
 any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is
 refused,
 \fB\-\-check\fR included, with exit 1.
@@ -707,8 +708,8 @@ and \fBnothing changed\fR,
 because a token without access to the repository also gets 404;
 a base branch's 404 stays silent.
 With \fBCODEO_NO_GH_AUTH=1\fR set,
-that refusal gives way to the note that the release publishes no
-\fBSHA256SUMS\fR.
+the public URLs are used (releases v1.0.12 and later still require
+\fBSHA256SUMS\fR).
 A token GitHub rejects (HTTP 401 or 403) is skipped for that file
 and the public URL is tried once;
 a private repository then still fails, with a hint at the token.
@@ -1165,9 +1166,9 @@ take no token from \fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR
 or \fBgh auth token\fR for downloads and git
 (\fBgh\fR itself, which \fBcodeo gate\fR and the login lookup run,
 keeps using its own credentials),
-so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR
-prints the unverified note instead of a refusal.
-Use it to install or update to a release older than v1.1.0 while signed in to
+so the public URLs are used (releases v1.0.12 and later still require
+\fBSHA256SUMS\fR; pre\-v1.0.12 releases print the unverified note).
+Use it to reach public URLs while signed in to
 \fBgh\fR; a private repository then fails, since no token is sent.
 An environment variable only; there is no \fB.codeo/config.json\fR key.
 .TP

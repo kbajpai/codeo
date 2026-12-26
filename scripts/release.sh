@@ -463,6 +463,10 @@ main() {
     [[ -z $missing ]] || die "missing required tools:$missing"
     gh auth status >/dev/null 2>&1 || die "gh is not signed in (run: gh auth login)"
     git -C "$root" fetch -q origin "$base_branch" --tags || die "cannot fetch $base_branch and tags from origin"
+    local authz_err=""
+    if ! authz_err=$(cd "$root" && bash "$plugin_root/scripts/authz.sh" check release 2>&1); then
+        die "${authz_err#authz: }"
+    fi
     local cur_ver base_sha
     cur_ver=$(read_current_version "$root" "$base_branch")
     base_sha=$(git -C "$root" rev-parse "origin/$base_branch")
@@ -779,6 +783,11 @@ main() {
     fi
 
     if ((prepare_only)); then
+        local qa_roles_cfg=""
+        qa_roles_cfg=$(git -C "$root" show "origin/$base_branch:.codeo/config.json" 2>/dev/null | jq -r '.team.guards.qaSignoffRoles // [] | join(", ")' 2>/dev/null || true)
+        if [[ -n $qa_roles_cfg ]]; then
+            echo "codeo release: QA sign-off required from [$qa_roles_cfg] on PR #$pr_num before merging"
+        fi
         ui_step_start "[6/$tot] hand-off" "prepared and gated — awaiting interactive approval on host..."
         ui_step_done "[6/$tot] hand-off" "PR #$pr_num ready ($pr_url)"
         echo "codeo release: prepare-only complete for $tag (PR #$pr_num: $pr_url); main, tags, GitHub Releases, and wiki untouched"
@@ -787,6 +796,12 @@ main() {
         ui_done_summary "$((SECONDS - t0))"
         exit 0
     fi
+
+    local qa_out=""
+    if ! qa_out=$(cd "$root" && bash "$plugin_root/scripts/authz.sh" qa-signoff "$pr_num" 2>&1); then
+        die "${qa_out#authz: }"
+    fi
+    [[ -z $qa_out ]] || echo "$qa_out"
 
     local reply
     reply=$(confirm_interactive "codeo release: approve merge and publish of $tag (PR #$pr_num)? [y/N] ")

@@ -149,6 +149,14 @@ must_contain 'the template comments are not copied' 'comment lines are drafting 
 must_contain 'the report quotes the retry commands filled in' 'with `<N>` and the file paths filled in'
 doc_has 'the inventory states issue-11' docs/skills-inventory.md '[issue-11] Every issue the skill files gets the start section from issue-start.sh'
 
+# #620: no-git mode for stakeholder / triage users without git push permission.
+must_contain 'checks git-push permission via authz.sh' 'authz.sh" check git-push'
+must_contain 'documents no-git mode' '**no-git mode**'
+must_contain 'no-git mode skips intake.sh commit' 'never call `intake.sh draft-dir`,'
+must_contain 'no-git mode posts collapsed details Q&A comment' '<!-- codeo-intake-qa -->'
+must_contain 'no-git mode uses github.sh issue comment' 'github.sh" issue comment <N> <qa-file>'
+doc_has 'init adopts collapsed intake Q&A comment' skills/init/SKILL.md '<!-- codeo-intake-qa -->'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

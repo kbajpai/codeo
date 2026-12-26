@@ -937,6 +937,7 @@ t_rm_override_records_then_removes() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(grep -c '^override ' "$cm_dir/track")" -eq 1 ]] || fail "not one record: $(cat "$cm_dir/track")"
     grep -qx 'override 5 bob bob is out' "$cm_dir/track" || fail "record: $(cat "$cm_dir/track")"
+    grep -q 'api -X POST repos/kbajpai/codeo/issues/5/comments' "$cm_dir/gh_calls" || fail "no standalone audit comment POST: $(cat "$cm_dir/gh_calls")"
     expect_call "docker rm -f codeo-alice-2bd806c9-5"
     # a failed record touches nothing and exits 1, with or without --force
     local force

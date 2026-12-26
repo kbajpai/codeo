@@ -1120,6 +1120,9 @@ stole_lease() {
         echo "intake: could not re-read $branch from origin after the hooks — $resource is reported as stolen from the last read" >&2
     fi
     echo "intake: #$issue stole $resource from $steal_from — recorded in $steal_record"
+    if ! bash "$CODEO_PLUGIN_ROOT/scripts/authz.sh" audit lease-steal "$issue" "$who_login" "resource=$resource checkout=$who_checkout stolen-from=${steal_from:-previous holder} record=${steal_record:-codeo/intake}" "${reason:-}"; then
+        echo "intake: warning: could not post GitHub audit comment for lease steal on #$issue" >&2
+    fi
     lease_changed
 }
 
@@ -1150,6 +1153,9 @@ lease() {
             [[ $issue =~ ^[0-9]+$ ]] || die "issue must be a number, got $issue"
             path=$base/leases/$(lease_file "$resource").md
             waiting=$base/leases/waiting/$(lease_file "$resource")-$issue.md
+            if [[ $op == take || $op == steal ]]; then
+                bash "$CODEO_PLUGIN_ROOT/scripts/authz.sh" check lease "$resource" || exit 1
+            fi
             lease_who
             # Unconditionally verify the caller owns this issue so no one can pass another issue's
             # number to jump queues, release another issue's lease, or steal on its behalf.

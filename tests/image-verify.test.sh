@@ -65,13 +65,31 @@ claude_verified() {
         { echo 'the second check does not echo "${sum}  ... readlink -f "$(command -v claude)""'; return 1; }
 }
 
-# 0 when agy's SHA512 is checked before the archive is unpacked and before the binary is installed; else 1.
+# 0 when agy's SHA512 is checked before the archive is unpacked and before the binary is installed,
+# and the installed binary on PATH is re-checked against its unpacked SHA512 after agy install; else 1.
 agy_verified() {
-    local t=$1 c tar inst
-    c=$(pos "$t" 'sha512sum -c -')
+    local t=$1 c1 tar bsum inst agy_inst c2 ver between saved_check=$CHECK
+    c1=$(pos "$t" 'sha512sum -c -')
     tar=$(pos "$t" 'tar -xzf')
+    bsum=$(pos "$t" 'bin_sum="$(sha512sum /tmp/antigravity')
     inst=$(pos "$t" 'install -D')
-    ((c >= 0 && tar >= 0 && inst >= 0 && c < tar && tar < inst)) || { echo "sha512sum -c - is not before tar -xzf, then install -D"; return 1; }
+    agy_inst=$(pos "$t" 'agy install')
+    ver=$(pos "$t" 'agy --version')
+    ((c1 >= 0 && tar >= 0 && inst >= 0 && c1 < tar && tar < inst)) || { echo "sha512sum -c - is not before tar -xzf, then install -D"; return 1; }
+    ((bsum > tar && bsum < inst)) || { echo "bin_sum is not computed from unpacked /tmp/antigravity before install -D"; return 1; }
+    ((agy_inst > inst && ver > agy_inst)) || { echo "agy install / agy --version missing or out of order"; return 1; }
+    c2=$(pos "$t" 'sha512sum -c -' $((agy_inst + 1)))
+    ((c2 > agy_inst && c2 < ver)) || { echo "no post-install sha512sum -c - between agy install and agy --version"; return 1; }
+    between=${t:agy_inst:c2-agy_inst}
+    [[ $between == *'"${bin_sum}  '* && $between == *'readlink -f "$(command -v agy)"'* ]] ||
+        { echo 'post-install check does not echo "${bin_sum}  ... readlink -f "$(command -v agy)""'; return 1; }
+    CHECK='sha512sum -c -'
+    if ! cannot_fail "$t" "$c2"; then
+        CHECK=$saved_check
+        echo "post-install sha512sum -c - cannot fail the build (a ||, |, ; or & follows it, or ! negates it)"
+        return 1
+    fi
+    CHECK=$saved_check
 }
 
 # $1 with its first $2 cut out.
@@ -121,12 +139,21 @@ claude_verified_fails_when_the_checksum_is_dropped() {
 }
 
 agy_run_checks_before_it_unpacks_or_installs() {
-    local t s out
+    local t s s2 out
     t=$(instructions "$1" | grep -F 'sha512sum -c -' | grep -F '/tmp/agy.tar.gz' || true)
     out=$(agy_verified "$t") || { fail "$1: $out"; return 0; }
     s='&& echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - '
+    s2='&& echo "${bin_sum}  $(readlink -f "$(command -v agy)")" | sha512sum -c - '
     [[ $t == *"$s"* ]] || { fail "$1: the agy check segment is not '$s'"; return 0; }
-    if agy_verified "$(cut_out "$t" "$s")" >/dev/null; then fail "$1: agy_verified passes with the check removed"; fi
+    [[ $t == *"$s2"* ]] || { fail "$1: the agy post-install check segment is not '$s2'"; return 0; }
+    if agy_verified "$(cut_out "$t" "$s")" >/dev/null; then fail "$1: agy_verified passes with the archive check removed"; fi
+    if agy_verified "$(cut_out "$t" "$s2")" >/dev/null; then fail "$1: agy_verified passes with the post-install check removed"; fi
+    if agy_verified "${t//"$s2"/'&& echo "${bin_sum}  $(readlink -f "$(command -v agy)")" | sha512sum -c - || true '}" >/dev/null; then
+        fail "$1: agy_verified passes with post-install check || true"
+    fi
+    if agy_verified "${t//"$s2"/'&& echo "${bin_sum}  $(readlink -f "$(command -v agy)")" | sha512sum -c - ; true '}" >/dev/null; then
+        fail "$1: agy_verified passes with post-install check ; true"
+    fi
     local m=${t%%"$s"*}
     m=$m${t#*"$s"}
     local tarseg='&& tar -xzf /tmp/agy.tar.gz -C /tmp antigravity '

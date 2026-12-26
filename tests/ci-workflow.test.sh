@@ -213,6 +213,25 @@ STUB
     rm -rf "$d"
 }
 
+every_workflow_action_is_sha_pinned() {
+    local wf line ref
+    for wf in "$repo/.github/workflows/ci.yml" "$repo/.github/workflows/qc-verdict.yml" \
+        "$repo/templates/workflows/ci.yml" "$repo/templates/workflows/qc-verdict.yml"; do
+        [[ -f $wf ]] || { fail "missing workflow $wf"; continue; }
+        while IFS= read -r line; do
+            [[ $line =~ ^[[:space:]]*# ]] && continue
+            if [[ $line =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.+)$ ]]; then
+                ref=${BASH_REMATCH[2]}
+                ref=${ref%%#*}
+                ref=${ref#"${ref%%[![:space:]]*}"}
+                ref=${ref%"${ref##*[![:space:]]}"}
+                [[ $ref == ./* ]] && continue
+                [[ $ref =~ ^[^@[:space:]]+@[0-9a-f]{40}$ ]] || fail "$wf has unpinned uses: $ref"
+            fi
+        done <"$wf"
+    done
+}
+
 cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_result_to_be_success
     containers_job_checks_the_rendered_files shard_job_is_a_six_way_matrix_of_run_sh
     shard_job_installs_mandoc
@@ -220,7 +239,8 @@ cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_resu
     shellcheck_job_runs_the_pinned_release_with_a_checksum ruleset_requires_no_new_check
     macos_job_is_outside_the_aggregator mac_check_patterns_each_select_a_test_file
     mac_check_runs_every_pattern_in_one_call mac_check_checks_host_scripts_with_bin_bash_first
-    mac_check_runs_every_codeo_command_suite mac_check_suites_get_default_int_and_quit)
+    mac_check_runs_every_codeo_command_suite mac_check_suites_get_default_int_and_quit
+    every_workflow_action_is_sha_pinned)
 for c in "${cases[@]}"; do
     current=$c
     "$c"

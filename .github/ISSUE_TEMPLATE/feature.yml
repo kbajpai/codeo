@@ -1,0 +1,84 @@
+name: Feature request
+description: Propose a feature or enhancement using codeo's structured issue format
+title: "feat: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to propose a structured feature or enhancement without needing git push access.
+        Focus on the what and why; technical design happens later during `/codeo:plan`.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Describe the problem to solve or capability to add.
+      placeholder: What should users or the system be able to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation / Context
+      description: Why this matters, who benefits, current workarounds, or supporting context.
+      placeholder: User impact, workflow friction, or links to design notes...
+    validations:
+      required: false
+
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Key Requirements
+      description: Functional and non-functional requirements (auth, performance, compatibility) — what must be true, not how to code it.
+      placeholder: |
+        - ...
+        - ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Concrete, checkable outcomes that define "done".
+      value: |
+        - [ ] ...
+        - [ ] Tests and documentation cover the new behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of Scope
+      description: Explicit non-goals or deferred follow-ups.
+      placeholder: What this issue intentionally does not cover...
+    validations:
+      required: false
+
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: Suggested priority (applies when the repository enables issue.priority labels).
+      options:
+        - "priority: medium"
+        - "priority: high"
+        - "priority: blocker"
+        - "priority: low"
+        - "none (project does not use priority labels)"
+      default: 0
+    validations:
+      required: false
+
+  - type: textarea
+    id: reference
+    attributes:
+      label: Reference
+      description: Related issues, docs, mocks, or external links.
+      placeholder: "Related to #..., see docs/..."
+    validations:
+      required: false

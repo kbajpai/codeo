@@ -507,7 +507,7 @@ doctor_containers_newer_and_missing_names_the_plain_run() {
 }
 
 doctor_plugin_pin_ok_when_the_pin_is_this_plugin() {
-    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -q '^ok plugin-pin: ' <<<"$out" || fail "no ok plugin-pin line: $out"
@@ -528,7 +528,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
         else
             [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
-            [[ $line == *"the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$plugin_version; when plugin.sha is set, set it to the commit v$plugin_version points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$plugin_version; commit (see docs/updating.md, Moving a project's pin)" ]] || fail "behind message differs: $line"
+            [[ $line == *"the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$plugin_version and set plugin.sha to the commit v$plugin_version points at (not to the tag); set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$plugin_version; commit (see docs/updating.md, Moving a project's pin)" ]] || fail "behind message differs: $line"
         fi
         [[ $(wc -l <<<"$out") -eq 23 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
@@ -604,7 +604,7 @@ doctor_plugin_pin_prefers_this_projects_entry() {
 
 doctor_plugin_pin_falls_back_to_the_running_tree() {
     local want got
-    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     run
     want=$(grep '^[a-z]* plugin-pin: ' <<<"$out") || fail "no plugin-pin row: $out"
     rm -f "$work/plugins.json"
@@ -706,7 +706,8 @@ doctor_plugin_allow_is_ok_when_not_pinned() {
 doctor_plugin_allow_is_ok_for_an_allowed_pin() {
     jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
     run
-    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "plain pin: $out"
+    [[ $rc -ne 0 ]] || fail "missing plugin.sha should fail"
+    grep -qx 'fail plugin-allow: plugin.sha is required when plugin.ref is set; set plugin.sha to the 40-char commit SHA of v1.0.0' <<<"$out" || fail "missing sha: $(plugin_allow_row)"
     jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     run
     grep -qx 'ok plugin-allow: o/codeo@v1.0.0, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "with sha: $out"
@@ -726,7 +727,7 @@ doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to() {
     jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     CODEO_PLUGIN_URL="$work/tagged" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    grep -qxF "fail plugin-allow: plugin.sha does not match the tag v1.0.0 (it resolves to $tag_sha); set plugin.sha to it or remove plugin.sha" <<<"$out" || fail "mismatch: $(plugin_allow_row)"
+    grep -qxF "fail plugin-allow: plugin.sha does not match the tag v1.0.0 (it resolves to $tag_sha); set plugin.sha to it" <<<"$out" || fail "mismatch: $(plugin_allow_row)"
     jq --arg s "$tag_sha" '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: $s}' <<<"$healthy" > .codeo/config.json
     CODEO_PLUGIN_URL="$work/tagged" run
     grep -qxF 'ok plugin-allow: o/codeo@v1.0.0, plugin.sha set' <<<"$out" || fail "matching sha: $(plugin_allow_row)"
@@ -773,11 +774,11 @@ doctor_plugin_allow_asks_origin_when_origin_head_is_unset() {
     git -C "$work/origin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
     git clone -q --bare "$work/origin-seed" "$work/origin.git"
     git remote add origin "$work/origin.git"
-    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
     origin_head_unset=""; base_json=""
     git remote remove origin
-    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin asked: $(plugin_allow_row)"
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "origin asked: $(plugin_allow_row)"
 }
 
 # Stock macOS has no `timeout`: the ls-remote fallback runs without it, as scripts/live.sh does.
@@ -791,11 +792,11 @@ doctor_plugin_allow_asks_origin_without_timeout() {
     git -C "$work/origin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
     git clone -q --bare "$work/origin-seed" "$work/origin.git"
     git remote add origin "$work/origin.git"
-    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     PATH="$nobin" origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
     origin_head_unset=""; base_json=""
     git remote remove origin
-    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin not asked without timeout: $(plugin_allow_row)"
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "origin not asked without timeout: $(plugin_allow_row)"
 }
 
 helpers=(
