@@ -1217,6 +1217,56 @@ assert_eq "exit code" 1 "$rc"
 assert_contains "usage on stderr" "usage: github.sh" "$(cat "$err_file")"
 assert_contains "usage names pr get" "view|get|files|reviews" "$(cat "$err_file")"
 
+case_desc="malformed numeric issue and PR IDs are rejected before calling gh"
+for bad_id in "../pulls/1" "12/comments" "abc" "#12" "12?foo=1"; do
+    for cmd_args in "issue view $bad_id" "issue comments $bad_id" "issue assignee-add $bad_id alice" \
+        "issue assignee-remove $bad_id alice" "issue comment $bad_id $scratch_dir/body.txt" \
+        "pr view $bad_id" "pr get $bad_id" "pr files $bad_id" "pr reviews $bad_id" \
+        "pr comments $bad_id" "pr review-comments $bad_id" "pr checks $bad_id" \
+        "pr gate-status $bad_id" "pr comment $bad_id $scratch_dir/body.txt"; do
+        reset_case
+        # shellcheck disable=SC2086
+        if out=$(bash "$script" $cmd_args 2>"$err_file"); then rc=0; else rc=$?; fi
+        assert_eq "$cmd_args rc" 1 "$rc"
+        assert_eq "$cmd_args stdout empty" "" "$out"
+        assert_contains "$cmd_args stderr" "expected numeric ID" "$(cat "$err_file")"
+        assert_eq "$cmd_args no gh call" "" "$(cat "$calls_log")"
+    done
+done
+
+case_desc="malformed workflow filenames are rejected before calling gh"
+for bad_wf in "../evil.yml" "a/b.yml" ".." "." "wf.yml?x=1"; do
+    reset_case
+    if out=$(bash "$script" run list "$bad_wf" abc123 2>"$err_file"); then rc=0; else rc=$?; fi
+    assert_eq "run list $bad_wf rc" 1 "$rc"
+    assert_contains "run list $bad_wf stderr" "invalid workflow file" "$(cat "$err_file")"
+    assert_eq "run list $bad_wf no gh call" "" "$(cat "$calls_log")"
+
+    reset_case
+    if out=$(bash "$script" workflow dispatch "$bad_wf" main 2>"$err_file"); then rc=0; else rc=$?; fi
+    assert_eq "workflow dispatch $bad_wf rc" 1 "$rc"
+    assert_contains "workflow dispatch $bad_wf stderr" "invalid workflow file" "$(cat "$err_file")"
+    assert_eq "workflow dispatch $bad_wf no gh call" "" "$(cat "$calls_log")"
+done
+
+case_desc="invalid repo.owner and repo.name are rejected before calling gh"
+for bad in "." ".." "acme/evil" "bad name"; do
+    reset_case
+    jq -nc --arg o "$bad" '{schema:1,repo:{owner:$o,name:"widgets"},baseBranch:"main"}' >"$project_dir/repo/.codeo/config.json"
+    if out=$(bash "$script" issue list 2>"$err_file"); then rc=0; else rc=$?; fi
+    assert_eq "bad owner $bad rc" 1 "$rc"
+    assert_contains "bad owner $bad stderr" "invalid repo.owner" "$(cat "$err_file")"
+    assert_eq "bad owner $bad no gh call" "" "$(cat "$calls_log")"
+
+    reset_case
+    jq -nc --arg n "$bad" '{schema:1,repo:{owner:"acme",name:$n},baseBranch:"main"}' >"$project_dir/repo/.codeo/config.json"
+    if out=$(bash "$script" issue list 2>"$err_file"); then rc=0; else rc=$?; fi
+    assert_eq "bad name $bad rc" 1 "$rc"
+    assert_contains "bad name $bad stderr" "invalid repo.name" "$(cat "$err_file")"
+    assert_eq "bad name $bad no gh call" "" "$(cat "$calls_log")"
+done
+printf '%s\n' '{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main"}' > "$project_dir/repo/.codeo/config.json"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

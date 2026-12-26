@@ -152,6 +152,12 @@ stacks.[]
 ci
 ci.requiredChecks
 ci.requiredChecks.[]
+qc
+qc.requireDossier
+qc.exemptActors
+qc.exemptActors.[]
+qc.exemptGlobs
+qc.exemptGlobs.[]
 clock
 clock.chat
 clock.comment

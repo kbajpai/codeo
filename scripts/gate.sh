@@ -1414,7 +1414,7 @@ run_gates() {
 
     # 1. Always run qc-verdict from the installed plugin root (never from the PR tree).
     rc=0
-    gate_exec qc-verdict "$trial_wt" env -u CODEO_PROJECT_ROOT bash "$GATE_ROOT/scripts/qc-verdict.sh" \
+    gate_exec qc-verdict "$trial_wt" env -u CODEO_PROJECT_ROOT CODEO_PR_AUTHOR="$PR_AUTHOR" bash "$GATE_ROOT/scripts/qc-verdict.sh" \
         "$BASE_SHA" "$PR_HEAD" || rc=$?
     if ((rc != 0)); then
         for idx in "${local_indices[@]}"; do

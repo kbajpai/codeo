@@ -16,14 +16,25 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 die() { echo "branch-name: $*" >&2; exit 1; }
 
 n=${1:?usage: branch-name.sh <issue>}
+[[ $n =~ ^[0-9]+$ ]] || die "invalid issue number: $n (expected numeric ID)"
 here=$(dirname "${BASH_SOURCE[0]}")
 stop=(a an the and or of to for in on with from through into as is are be by)
 
 # label -> type. The config's labelTypes replaces the defaults whole when present, so a project can
-# drop a mapping as well as add one. An absent key is codeo_cfg's quiet exit 1, not an error.
+# drop a mapping as well as add one. Every configured value must match ^[a-z][a-z0-9-]*$. An absent
+# key is codeo_cfg's quiet exit 1, not an error.
 declare -A types=()
-if mapped=$(codeo_cfg '(.labelTypes // empty) | to_entries[] | "\(.key)\t\(.value)"'); then
-    while IFS=$'\t' read -r key value; do types[$key]=$value; done <<<"$mapped"
+if lt_type=$(codeo_cfg '.labelTypes | type'); then
+    [[ $lt_type == object ]] || die "labelTypes must be an object, got $lt_type"
+    if mapped=$(codeo_cfg '(.labelTypes // empty) | to_entries[] | "\(.key)\t\(.value | if type == "string" then . else tojson end)"'); then
+        while IFS=$'\t' read -r key value; do
+            codeo_valid_label_type "$value" \
+                || die "invalid labelTypes value for \"$key\": \"$value\" (must match ^[a-z][a-z0-9-]*$)"
+            types[$key]=$value
+        done <<<"$mapped"
+    else
+        types=([enhancement]=feat [bug]=fix [documentation]=docs)
+    fi
 else
     types=([enhancement]=feat [bug]=fix [documentation]=docs)
 fi

@@ -20,6 +20,8 @@
 #   codeo_base_branch             baseBranch (required)
 #   codeo_docs_dir                docsDir, or "docs" when the key is absent
 #   codeo_plans_dir               plansDir, or "docs/plans" when the key is absent
+#   codeo_valid_slug <value>      status 0 when <value> matches ^[A-Za-z0-9._-]+$ and is not "." or ".."
+#   codeo_valid_label_type <val>  status 0 when <val> matches ^[a-z][a-z0-9-]*$
 #   codeo_timeout_bin             prints timeout when it is on the PATH, else gtimeout (Homebrew's GNU coreutils), else nothing; always exits 0
 #   codeo_run_bounded <sec> <cmd> [args...]
 #                                 run <cmd> bounded by <sec> seconds (5 s grace before KILL), using
@@ -100,6 +102,12 @@
 #   plugin{repo,ref,sha,allow[]}  optional; the codeo plugin this project pins: repo (owner/name), ref (a vN.N.N tag), sha (40 hex: the commit the tag must resolve to) and allow[] (repos the default branch permits, default just its own plugin.repo); read by the dev container's plugins.sh
 #   stacks[]                optional; names recorded by setup.sh --stack (informational only)
 #   ci{requiredChecks[]}    optional; checks the project's CI requires before a merge
+#   qc{requireDossier,exemptActors[],exemptGlobs[]}  optional; read by scripts/qc-verdict.sh from the committed
+#                           base branch only (never from the PR head) and validated by /codeo:doctor:
+#                           requireDossier (bool, default false: true fails closed when a non-exempt PR lacks
+#                           an archived .codeo/done/<N>/qc.md), exemptActors[] (GitHub logins exempt from
+#                           requireDossier, e.g. dependabot[bot]), exemptGlobs[] (repo-relative path globs;
+#                           PRs changing only matching paths are exempt from requireDossier).
 #   clock{chat,comment,stepTokens}  optional; read only by scripts/clock.sh. chat: off, summary (default) or step, what the clock prints in chat;
 #                           comment: off or summary (default), whether /codeo:close posts the workflow total on the issue;
 #                           stepTokens: a bool, default false, true adds the per-model Tokens table to the step table
@@ -165,6 +173,16 @@ codeo_docs_dir() {
 
 codeo_plans_dir() {
     codeo_cfg .plansDir || echo docs/plans
+}
+
+codeo_valid_slug() {
+    local v=${1:-}
+    [[ $v =~ ^[A-Za-z0-9._-]+$ && $v != . && $v != .. ]]
+}
+
+codeo_valid_label_type() {
+    local v=${1:-}
+    [[ $v =~ ^[a-z][a-z0-9-]*$ ]]
 }
 
 codeo_timeout_bin() {
