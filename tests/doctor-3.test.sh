@@ -726,6 +726,39 @@ doctor_gate_local_verifies_all_rulesets_and_codeo_gate_check() {
     [[ $rc -eq 1 ]] || fail "expected exit 1 for unpinned appId: $out"
 }
 
+doctor_ruleset_review_solo_local() {
+    local solo='[{"login":"a","permissions":{"push":true}},{"login":"r","permissions":{"push":false}}]'
+    local none='requires 0 approving review(s); none needed: one collaborator has push access (gate.mode local)'
+    local page='[{"login":"a","permissions":{"push":true}}]'
+    gate_cfg '{"mode":"local"}'
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_CODE_OWNER=false GH_COLLABORATORS=$solo run
+    grep -qxF "ok ruleset-review: main $none" <<<"$out" || fail "solo not exempt: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0 for solo, got $rc: $out"
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS=$solo run
+    grep -qxF "ok ruleset-review: main $none; warning: code-owner review is on and still blocks a merge of owned files" <<<"$out" || fail "no code-owner warning: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0 with code-owner on, got $rc: $out"
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 run
+    grep -q '^fail ruleset-review: ' <<<"$out" || fail "two writers exempted: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 for two writers, got $rc: $out"
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS_ERR='HTTP 403' run
+    grep -qxF 'fail ruleset-review: main requires 0 approving review(s), code-owner review on; could not count collaborators: HTTP 403' <<<"$out" || fail "403 not named: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 for 403, got $rc: $out"
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS='{"message":"x"}' run
+    grep -q '^fail ruleset-review: .*could not count collaborators: ' <<<"$out" || fail "unparseable read not failed: $out"
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS='[]' run
+    grep -qxF 'fail ruleset-review: main requires 0 approving review(s), code-owner review on' <<<"$out" || fail "no writers exempted: $out"
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS="$page"$'\n'"$page" run
+    grep -q '^fail ruleset-review: ' <<<"$out" || fail "a writer on a second page was not counted: $out"
+    gate_cfg '{"mode":"local","requireApproval":true}'
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS=$solo run
+    grep -q '^fail ruleset-review: ' <<<"$out" || fail "requireApproval exempted: $out"
+    gate_cfg '{"mode":"github"}'
+    : > "$work/gh.log"
+    GH_LOG="$work/gh.log" GH_CHECKS="tests qc-verdict" GH_APPROVALS=0 GH_COLLABORATORS=$solo run
+    grep -q '^fail ruleset-review: ' <<<"$out" || fail "github mode exempted: $out"
+    ! grep -q collaborators "$work/gh.log" || fail "github mode counted collaborators: $(cat "$work/gh.log")"
+}
+
 doctor_gate_local_fails_ruleset_claims_when_a_ruleset_blocks_them() {
     gate_cfg '{"mode":"local"}'
     GH_CHECKS="codeo/gate" GH_PREFIXES="refs/heads/**" run
@@ -1316,6 +1349,7 @@ cases=(
     doctor_skill_is_cheap_and_names_no_row_counts
     doctor_docs_describe_the_new_rows
     doctor_gate_local_verifies_all_rulesets_and_codeo_gate_check
+    doctor_ruleset_review_solo_local
     doctor_gate_local_fails_ruleset_claims_when_a_ruleset_blocks_them
     doctor_gate_local_claims_fails_when_the_rulesets_cannot_be_read
     doctor_gate_local_claims_is_ok_when_rulesets_are_unavailable_on_the_plan

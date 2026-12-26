@@ -1101,7 +1101,30 @@ else
                 fi
             fi
         else
-            report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
+            review_msg="$base requires $approvals approving review(s), code-owner review $owner"
+            # A repository with one writer has nobody to give an approval, so under the local gate 0 is right there.
+            # Collaborators are counted only when the row would otherwise fail; any doubt keeps the failure.
+            writers="" writers_err=""
+            if [[ $gate_repo_mode == local && $approvals -eq 0 && $(cfg '.gate.requireApproval == true') != true ]]; then
+                fetch_start collaborators gh api --paginate "repos/$repo/collaborators?affiliation=all"
+                fetch_get collaborators
+                if [[ $fetch_rc -ne 0 ]] || ! writers=$(jq -se 'if length > 0 and all(type == "array") then add | [.[] | select(.permissions.push == true)] | length else error("not a list") end' <<<"$fetch_out" 2>/dev/null); then
+                    writers="" writers_err=$(printf '%s' "$fetch_out" | head -n 1)
+                    [[ -n $writers_err ]] || writers_err="empty answer"
+                fi
+            fi
+            if [[ -n $writers_err ]]; then
+                report fail ruleset-review "$review_msg; could not count collaborators: $writers_err"
+            elif [[ $writers == 1 ]]; then
+                solo_msg="$base requires 0 approving review(s); none needed: one collaborator has push access (gate.mode local)"
+                if [[ $owner == on ]]; then
+                    report unverified ruleset-review "$solo_msg; warning: code-owner review is on and still blocks a merge of owned files"
+                else
+                    report ok ruleset-review "$solo_msg"
+                fi
+            else
+                report fail ruleset-review "$review_msg"
+            fi
         fi
     else
         if [[ $gate_repo_mode == local && $rules == *"HTTP 403"* && $rules == *"Upgrade to GitHub Pro or make this repository public to enable this feature"* ]]; then
