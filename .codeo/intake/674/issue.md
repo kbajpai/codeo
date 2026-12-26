@@ -1,8 +1,8 @@
-# Issue draft — issue
+# Issue #674 — issue
 
 ## Where this stands
 
-Drafted, waiting for the engineer's approval. No open questions: the request named the change and the commit.
+Filed as approved by the engineer. No open questions: the request named the change and the commit.
 
 ## Notes
 
