@@ -159,10 +159,11 @@ RUN case "$(dpkg --print-architecture)" in \
 
 # agy (the Antigravity CLI) is optional: it is the second reviewer /codeo:qc, plan, issue and triage can use. The image installs
 # it so an engineer can sign in later; signing in is never required, and codeo reviews with Claude alone without it. It lands in
-# dev's ~/.local/bin, on PATH above. The download is checked against its recorded SHA512 before it is unpacked; `agy install` is
-# the last step of antigravity.google/cli/install.sh as it stood on 2026-12-11. The final agy --version fails the build if
-# nothing was installed. `agy install || true` is kept because agy is optional and the vendor's own installer ignores a failure of
-# that step the same way; the agy --version on the last line fails the build when no usable binary exists.
+# dev's ~/.local/bin, on PATH above. The download is checked against its recorded SHA512 before it is unpacked, and the installed
+# binary on PATH is re-checked against the unpacked binary's SHA512 after `agy install` runs; `agy install` is the last step of
+# antigravity.google/cli/install.sh as it stood on 2026-12-11. The final agy --version fails the build if nothing was installed.
+# `agy install || true` is kept because agy is optional and the vendor's own installer ignores a failure of that step the same way;
+# the post-install sha512sum check and agy --version fail the build when the binary was tampered with or missing.
 ARG AGY_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-x64/cli_linux_x64.tar.gz
 ARG AGY_SHA512_AMD64=ec5844c3130cd78b9ccdb10ec9bf6f6ec960933b4cc3efe7c23c6a80b4635591d2a4b3cc9d8e25c5afe0b60adddca3452cbea67112bade42f09240ad5e1d3272
 ARG AGY_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.4-4620199824064512/linux-arm/cli_linux_arm64.tar.gz
@@ -175,8 +176,10 @@ RUN case "$(dpkg --print-architecture)" in \
     && curl -fsSL "${url}" -o /tmp/agy.tar.gz \
     && echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - \
     && tar -xzf /tmp/agy.tar.gz -C /tmp antigravity \
+    && bin_sum="$(sha512sum /tmp/antigravity | awk '{print $1}')" \
     && install -D -m 0755 /tmp/antigravity "/home/${USERNAME}/.local/bin/agy" \
     && rm -f /tmp/agy.tar.gz /tmp/antigravity \
     && { agy install || true; } \
+    && echo "${bin_sum}  $(readlink -f "$(command -v agy)")" | sha512sum -c - \
     && find "/home/${USERNAME}/.gemini" -mindepth 1 -maxdepth 1 -exec rm -rf {} + \
     && agy --version

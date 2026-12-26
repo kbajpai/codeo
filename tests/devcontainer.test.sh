@@ -331,6 +331,11 @@ pl_root=""
 cleanup() { rm -rf "$iso_dir"; [[ -z $pl_root ]] || rm -rf "$pl_root"; }
 trap cleanup EXIT
 
+pl_sp_tag=v7.1.0
+pl_sp_sha=522986dabe61efd8bee711a6ffe30df679cf6195
+pl_sha_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pl_sha_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
 # pl_setup <name> <config-plugin-json|none>: a scratch git repo holding plugins.sh and a config, with stub
 # claude and git first on PATH. Sets pl_dir. State lives in $pl_dir/stub: `installed` (one name per line),
 # `calls` (one line per claude call) and the marketplace file under $pl_dir/claude/plugins.
@@ -366,6 +371,7 @@ echo "$*" >> "$STUB_DIR/calls"
 echo "claude $*" >> "$STUB_DIR/order"
 echo "$PWD" >> "$STUB_DIR/pwds"
 market="$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json"
+[[ -f $market ]] || echo '{}' > "$market"
 case "$1 $2 ${3:-}" in
     "plugin list "*)
         cat "$STUB_DIR/installed"
@@ -374,14 +380,24 @@ case "$1 $2 ${3:-}" in
         fi ;;
     "plugin marketplace add")
         if [[ $4 == *@* ]]; then
-            jq -n --arg p "${4%@*}" --arg r "${4#*@}" '{codeo: {source: {repo: $p, ref: $r}}}' > "$market"
+            repo_part=${4%@*}
+            ref_part=${4#*@}
+            key=codeo
+            if [[ $repo_part == obra/superpowers ]]; then key=superpowers-dev; fi
+            mp_dir="$CLAUDE_CONFIG_DIR/plugins/marketplaces/$key"
+            mkdir -p "$mp_dir"
+            jq --arg k "$key" --arg p "$repo_part" --arg r "$ref_part" --arg loc "$mp_dir" \
+                '.[$k] = {source: {repo: $p, ref: $r}, installLocation: $loc}' "$market" > "$market.new"
+            mv "$market.new" "$market"
         fi ;;
     "plugin marketplace remove")
         # The real CLI rewrites the project's settings when run inside a repository.
         if top=$(git rev-parse --show-toplevel 2>/dev/null) && [[ -f $top/.claude/settings.json ]]; then
             echo '{"enabledPlugins": {}}' > "$top/.claude/settings.json"
         fi
-        rm -f "$market"
+        jq --arg k "$4" 'del(.[$k])' "$market" > "$market.new"
+        mv "$market.new" "$market"
+        rm -rf "$CLAUDE_CONFIG_DIR/plugins/marketplaces/$4"
         grep -v "@$4\$" "$STUB_DIR/installed" > "$STUB_DIR/installed.new" || true
         mv "$STUB_DIR/installed.new" "$STUB_DIR/installed" ;;
     "plugin install "*) echo "$3" >> "$STUB_DIR/installed" ;;
@@ -392,26 +408,45 @@ STUB
     # $pl_dir/stub/base_config (or removes it: unreadable), writes $pl_dir/stub/tags (ls-remote tag lines)
     # and sets STUB_NO_ORIGIN_HEAD=1 to make symbolic-ref fail so the ls-remote --symref answer is used.
     cp "$pl_dir/repo/.codeo/config.json" "$pl_dir/stub/base_config"
-    : > "$pl_dir/stub/tags"
+    printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_a" > "$pl_dir/stub/tags"
     cat > "$pl_dir/bin/git" <<STUB
 #!/usr/bin/env bash
-orig=("\$@"); [[ \${1:-} != -C ]] || shift 2
+orig=("\$@"); dir=""; [[ \${1:-} != -C ]] || { dir=\$2; shift 2; }
 case "\${1:-}" in fetch|ls-remote|clone) echo "git \$*" >> "\$STUB_DIR/order" ;; esac
 case "\${1:-}" in
     clone)
-        # A clone is a folder holding a codeo plugin.json at the --branch version; its HEAD is STUB_HEAD.
+        # A clone is a folder holding a plugin.json at the --branch version; its HEAD is STUB_HEAD (or STUB_SP_HEAD for superpowers).
         [[ \${STUB_CLONE_RC:-0} == 0 ]] || exit "\$STUB_CLONE_RC"
-        ref= prev=
-        for a in "\$@"; do [[ \$prev != --branch ]] || ref=\$a; prev=\$a; done
+        ref= prev= url=
+        for a in "\$@"; do
+            [[ \$prev != --branch ]] || ref=\$a
+            [[ \$a != https://* ]] || url=\$a
+            prev=\$a
+        done
         mkdir -p "\${!#}"
-        printf '{"name":"codeo","version":"%s"}\n' "\${ref#v}" > "\${!#}/plugin.json"
+        if [[ \$url == *"/obra/superpowers" ]]; then
+            printf '{"name":"superpowers","version":"%s"}\n' "\${ref#v}" > "\${!#}/plugin.json"
+        else
+            printf '{"name":"codeo","version":"%s"}\n' "\${ref#v}" > "\${!#}/plugin.json"
+        fi
         exit 0 ;;
     rev-parse)
-        if [[ \$* == 'rev-parse HEAD' ]]; then echo "\${STUB_HEAD:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}"; exit 0; fi
+        if [[ \$* == 'rev-parse HEAD' ]]; then
+            if [[ \$dir == */marketplaces/superpowers-dev || \$dir == */superpowers ]]; then
+                echo "\${STUB_SP_HEAD:-$pl_sp_sha}"; exit 0
+            fi
+            if [[ \$dir == */marketplaces/codeo ]]; then
+                echo "\${STUB_MP_HEAD:-\${STUB_HEAD:-$pl_sha_a}}"; exit 0
+            fi
+            echo "\${STUB_HEAD:-$pl_sha_a}"; exit 0
+        fi
         # The clone's tag: at HEAD unless STUB_TAG_HEAD says otherwise; "none" means the clone has no such tag.
         if [[ \$* == 'rev-parse --verify -q refs/tags/'*'^{commit}' ]]; then
+            if [[ \$dir == */superpowers ]]; then
+                echo "\${STUB_SP_TAG_HEAD:-\${STUB_SP_HEAD:-$pl_sp_sha}}"; exit 0
+            fi
             [[ \${STUB_TAG_HEAD:-} != none ]] || exit 1
-            echo "\${STUB_TAG_HEAD:-\${STUB_HEAD:-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}}"; exit 0
+            echo "\${STUB_TAG_HEAD:-\${STUB_HEAD:-$pl_sha_a}}"; exit 0
         fi ;;
     symbolic-ref)
         [[ -z \${STUB_NO_ORIGIN_HEAD:-} ]] || exit 1
@@ -423,6 +458,11 @@ case "\${1:-}" in
     ls-remote)
         if [[ \${2:-} == --symref ]]; then
             printf 'ref: refs/heads/%s\tHEAD\n0000000000000000000000000000000000000001\tHEAD\n' "\${STUB_BASE:-main}"; exit 0
+        fi
+        if [[ \${2:-} == "https://github.com/obra/superpowers" ]]; then
+            [[ \${STUB_SP_LS_REMOTE_RC:-0} == 0 ]] || exit "\$STUB_SP_LS_REMOTE_RC"
+            printf '%s\trefs/tags/%s^{}\n' "\${STUB_SP_LS_SHA:-$pl_sp_sha}" "$pl_sp_tag"
+            exit 0
         fi
         [[ \${STUB_LS_REMOTE_RC:-0} == 0 ]] || exit "\$STUB_LS_REMOTE_RC"
         # Like real git: only the refs whose name is one of the patterns given (the peeled ^{} line only when asked for).
@@ -465,17 +505,19 @@ pl_calls_have() { grep -qxF -- "$1" "$pl_dir/stub/calls"; }
 # pl_installed_codeo_at <ref> [repo]: codeo is installed with its marketplace pinned to the ref, from the repo.
 pl_installed_codeo_at() {
     echo 'codeo@codeo' >> "$pl_dir/stub/installed"
-    jq -n --arg r "$1" --arg p "${2:-kbajpai/codeo}" '{codeo: {source: {repo: $p, ref: $r}}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
+    mkdir -p "$pl_dir/claude/plugins/marketplaces/codeo"
+    jq -n --arg r "$1" --arg p "${2:-kbajpai/codeo}" --arg loc "$pl_dir/claude/plugins/marketplaces/codeo" \
+        '{codeo: {source: {repo: $p, ref: $r}, installLocation: $loc}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
 }
 
-pl_pin='{"repo":"kbajpai/codeo","ref":"v1.0.3"}'
+pl_pin='{"repo":"kbajpai/codeo","ref":"v1.0.3","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}'
 
 plugins_fresh_machine_installs_both() {
     pl_setup fresh "$pl_pin" || return 0
     pl_run
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
-    pl_calls_have 'plugin marketplace add obra/superpowers-marketplace' || fail 'no marketplace add for superpowers'
-    pl_calls_have 'plugin install superpowers@superpowers-marketplace --scope user' || fail 'no install of superpowers'
+    pl_calls_have "plugin marketplace add obra/superpowers@$pl_sp_tag" || fail 'no pinned marketplace add for superpowers'
+    pl_calls_have 'plugin install superpowers@superpowers-dev --scope user' || fail 'no install of superpowers'
     pl_calls_have 'plugin marketplace add kbajpai/codeo@v1.0.3' || fail 'no marketplace add for codeo at the pin'
     pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'no install of codeo'
 }
@@ -532,8 +574,9 @@ plugins_repo_change_reinstalls_codeo() {
 plugins_record_without_a_repo_is_not_reinstalled() {
     local extra
     pl_setup norepo "$pl_pin" || return 0
-    printf '%s\n' 'superpowers@superpowers-marketplace' 'codeo@codeo' > "$pl_dir/stub/installed"
-    jq -n '{codeo: {source: {ref: "v1.0.3"}}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
+    printf '%s\n' 'superpowers@superpowers-dev' 'codeo@codeo' > "$pl_dir/stub/installed"
+    mkdir -p "$pl_dir/claude/plugins/marketplaces/codeo"
+    jq -n --arg loc "$pl_dir/claude/plugins/marketplaces/codeo" '{codeo: {source: {ref: "v1.0.3"}, installLocation: $loc}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
     pl_run
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
     extra=$(grep -vxF 'plugin list' "$pl_dir/stub/calls" || true)
@@ -558,10 +601,11 @@ plugins_matches_whole_plugin_names() {
     pl_setup wholenames "$pl_pin" || return 0
     printf '%s\n' 'xcodeo@codeo-fork' 'superpowers-extra@superpowers-marketplace-x' > "$pl_dir/stub/installed"
     # The marketplace is already at the pin, so only the installed-plugin check decides.
-    jq -n '{codeo: {source: {ref: "v1.0.3"}}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
+    mkdir -p "$pl_dir/claude/plugins/marketplaces/codeo"
+    jq -n --arg loc "$pl_dir/claude/plugins/marketplaces/codeo" '{codeo: {source: {ref: "v1.0.3"}, installLocation: $loc}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
     pl_run
     pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'codeo@codeo-fork counted as codeo@codeo'
-    pl_calls_have 'plugin install superpowers@superpowers-marketplace --scope user' \
+    pl_calls_have 'plugin install superpowers@superpowers-dev --scope user' \
         || fail 'a longer plugin name counted as superpowers'
 }
 
@@ -589,8 +633,9 @@ plugins_no_pin_fails() {
 
 plugins_large_plugin_list_does_not_break_the_pipe() {
     pl_setup big "$pl_pin" || return 0
-    printf '%s\n' 'superpowers@superpowers-marketplace' 'codeo@codeo' > "$pl_dir/stub/installed"
-    jq -n '{codeo: {source: {ref: "v1.0.3"}}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
+    printf '%s\n' 'superpowers@superpowers-dev' 'codeo@codeo' > "$pl_dir/stub/installed"
+    mkdir -p "$pl_dir/claude/plugins/marketplaces/codeo"
+    jq -n --arg loc "$pl_dir/claude/plugins/marketplaces/codeo" '{codeo: {source: {ref: "v1.0.3"}, installLocation: $loc}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
     STUB_BIG_LIST=1 pl_run
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
     if grep -q 'marketplace add' "$pl_dir/stub/calls"; then
@@ -598,37 +643,41 @@ plugins_large_plugin_list_does_not_break_the_pipe() {
     fi
 }
 
-pl_sha_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-pl_sha_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-
 # pl_refused <repo@ref> <reason-fragment>: the run exited 1 with the refusal line, codeo was not touched and
 # superpowers was installed.
 pl_refused() {
     ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1, stderr: $pl_err"
-    grep -qF "plugins: refusing $1: " <<<"$pl_err" || fail "no refusal line for $1: $pl_err"
+    if [[ -n $1 ]]; then
+        grep -qF "plugins: refusing $1: " <<<"$pl_err" || fail "no refusal line for $1: $pl_err"
+    else
+        grep -qF "plugins: refusing: " <<<"$pl_err" || fail "no refusal line: $pl_err"
+    fi
     grep -qF -- "$2" <<<"$pl_err" || fail "refusal does not say '$2': $pl_err"
     ! pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'codeo was installed'
     ! grep -q 'marketplace remove' "$pl_dir/stub/calls" || fail 'codeo was removed'
 }
 
 plugins_refuses_a_repo_the_base_does_not_allow() {
-    pl_setup notallowed '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
-    echo '{"plugin":{"repo":"kbajpai/codeo","ref":"v1.0.3"}}' > "$pl_dir/stub/base_config"
+    pl_setup notallowed "{\"repo\":\"evil/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    echo "{\"plugin\":{\"repo\":\"evil/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\",\"allow\":[\"kbajpai/codeo\"]}}" > "$pl_dir/stub/base_config"
     pl_run
     pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
 }
 
 plugins_refuses_a_repo_the_branch_added_to_its_own_allow_list() {
-    pl_setup selfallow '{"repo":"evil/codeo","ref":"v1.0.3","allow":["evil/codeo"]}' || return 0
-    echo '{"plugin":{"repo":"kbajpai/codeo","allow":["kbajpai/codeo"]}}' > "$pl_dir/stub/base_config"
+    # Working-tree .codeo/config.json is ignored completely: origin/<base>:.codeo/config.json governs the pin.
+    pl_setup selfallow "{\"repo\":\"evil/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_b\",\"allow\":[\"evil/codeo\"]}" || return 0
+    echo "{\"plugin\":{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\",\"allow\":[\"kbajpai/codeo\"]}}" > "$pl_dir/stub/base_config"
     pl_run
-    pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
+    ((pl_rc == 0)) || fail "expected base-branch pin to install: exit $pl_rc, stderr: $pl_err"
+    pl_calls_have 'plugin marketplace add kbajpai/codeo@v1.0.3' || fail "did not install base pin: $(cat "$pl_dir/stub/calls")"
+    ! grep -q 'evil/codeo' "$pl_dir/stub/calls" || fail "working-tree evil/codeo leaked into claude calls"
 }
 
 plugins_refuses_a_ref_that_is_not_a_tag() {
     local r
     for r in main v1.0 v1.0.3-rc1 abc123 "${pl_sha_a:0:39}" "${pl_sha_a}a"; do
-        pl_setup badref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$r\"}" || return 0
+        pl_setup badref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$r\",\"sha\":\"$pl_sha_a\"}" || return 0
         pl_run
         pl_refused "kbajpai/codeo@$r" 'plugin.ref must be a vN.N.N tag'
     done
@@ -638,11 +687,11 @@ plugins_refuses_when_the_base_config_is_unreadable() {
     pl_setup unreadable "$pl_pin" || return 0
     rm "$pl_dir/stub/base_config"
     pl_run
-    pl_refused 'kbajpai/codeo@v1.0.3' 'could not be read'
+    pl_refused '' 'could not be read'
     pl_setup badjson "$pl_pin" || return 0
     echo 'not json' > "$pl_dir/stub/base_config"
     pl_run
-    pl_refused 'kbajpai/codeo@v1.0.3' 'could not be read'
+    pl_refused '' 'could not be read'
 }
 
 plugins_refuses_a_tag_that_moved_off_plugin_sha() {
@@ -651,6 +700,7 @@ plugins_refuses_a_tag_that_moved_off_plugin_sha() {
     pl_run
     pl_refused 'kbajpai/codeo@v1.0.3' 'plugin.sha'
     pl_setup untagged "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    : > "$pl_dir/stub/tags"
     pl_run
     pl_refused 'kbajpai/codeo@v1.0.3' 'plugin.sha'
 }
@@ -669,15 +719,15 @@ plugins_pins_an_annotated_tag_by_its_commit() {
 }
 
 plugins_says_so_when_the_tag_cannot_be_looked_up() {
-    pl_setup offline "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    pl_setup offline_lookup "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
     STUB_LS_REMOTE_RC=2 pl_run
     pl_refused 'kbajpai/codeo@v1.0.3' 'could not be looked up'
 }
 
 plugins_refuses_a_commit_ref() {
-    pl_setup hexref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\"}" || return 0
-    echo '{"plugin":{"repo":"other/x","allow":["kbajpai/codeo"]}}' > "$pl_dir/stub/base_config"
-    echo 'superpowers@superpowers-marketplace' >> "$pl_dir/stub/installed"
+    pl_setup hexref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\",\"sha\":\"$pl_sha_a\"}" || return 0
+    echo "{\"plugin\":{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\",\"sha\":\"$pl_sha_a\",\"allow\":[\"kbajpai/codeo\"]}}" > "$pl_dir/stub/base_config"
+    echo 'superpowers@superpowers-dev' >> "$pl_dir/stub/installed"
     pl_installed_codeo_at v1.0.2
     STUB_LS_REMOTE_RC=2 pl_run
     pl_refused "kbajpai/codeo@$pl_sha_a" 'plugin.ref must be a vN.N.N tag'
@@ -754,13 +804,28 @@ plugins_accepts_the_allowed_pin_and_a_matching_sha() {
 # The rule plugins.sh applies is written a second time in scripts/doctor.sh (plugin-allow); tests/doctor-3.test.sh runs
 # every row of this same table against doctor, so the two cannot drift.
 plugins_gives_the_verdicts_in_the_shared_table() {
-    local prepo ref base verdict n=0
+    local prepo ref base verdict rsha base_built n=0
     while IFS=$'\t' read -r prepo ref base verdict rsha; do
         [[ -n $prepo && $prepo != '#'* ]] || continue
         n=$((n + 1))
-        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '{repo: $r, ref: $f} + (if $s == "" then {} elif $s == "\"\"" then {sha: ""} else {sha: $s} end)')" || return 0
-        printf '%s\n' "$base" > "$pl_dir/stub/base_config"
-        pl_run
+        pl_setup "row$n" "$pl_pin" || return 0
+        if jq -e 'type == "object" and (.plugin | type == "object")' <<<"$base" >/dev/null 2>&1; then
+            base_built=$(jq -c --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '
+                .plugin |= (
+                    (if (has("allow") | not) and has("repo") and .repo != $r then .allow = [.repo] else . end)
+                    | .repo = $r | .ref = $f
+                    | (if $s == "" then del(.sha) elif $s == "\"\"" then .sha = "" else .sha = $s end)
+                )' <<<"$base")
+        else
+            base_built=$base
+        fi
+        printf '%s\n' "$base_built" > "$pl_dir/stub/base_config"
+        if [[ -n ${rsha:-} && $rsha != '""' ]]; then
+            printf '%s\trefs/tags/%s\n' "$rsha" "$ref" > "$pl_dir/stub/tags"
+        else
+            : > "$pl_dir/stub/tags"
+        fi
+        STUB_HEAD="${rsha:-$pl_sha_a}" pl_run
         if [[ $verdict == ok ]]; then
             ((pl_rc == 0)) || fail "row '$prepo $ref $base' should install: exit $pl_rc, $pl_err"
         else
@@ -772,8 +837,8 @@ plugins_gives_the_verdicts_in_the_shared_table() {
 }
 
 plugins_refuses_a_repo_with_an_embedded_newline() {
-    pl_setup newline '{"repo":"a/b\nc/d","ref":"v1.0.3"}' || return 0
-    echo '{"plugin":{"repo":"a/b","allow":["a/b","c/d"]}}' > "$pl_dir/stub/base_config"
+    pl_setup newline "{\"repo\":\"a/b\nc/d\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    echo "{\"plugin\":{\"repo\":\"a/b\nc/d\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\",\"allow\":[\"a/b\",\"c/d\"]}}" > "$pl_dir/stub/base_config"
     pl_run
     pl_refused 'a/b?c/d@v1.0.3' 'plugin.repo must be owner/name'
 }
@@ -781,8 +846,8 @@ plugins_refuses_a_repo_with_an_embedded_newline() {
 plugins_refuses_a_repo_that_is_not_owner_slash_name() {
     local r
     for r in 'kbajpai' 'a/b/c' 'a b/c' '../x' 'a/b;x'; do
-        pl_setup badrepo "{\"repo\":\"$r\",\"ref\":\"v1.0.3\"}" || return 0
-        echo "{\"plugin\":{\"repo\":\"$r\"}}" > "$pl_dir/stub/base_config"
+        pl_setup badrepo "{\"repo\":\"$r\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+        echo "{\"plugin\":{\"repo\":\"$r\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}}" > "$pl_dir/stub/base_config"
         pl_run
         pl_refused "$r@v1.0.3" 'plugin.repo must be owner/name'
     done
@@ -791,15 +856,43 @@ plugins_refuses_a_repo_that_is_not_owner_slash_name() {
 plugins_refuses_when_the_fetch_fails() {
     pl_setup fetchfails "$pl_pin" || return 0
     STUB_FETCH_RC=1 pl_run
-    pl_refused 'kbajpai/codeo@v1.0.3' 'the default branch could not be fetched'
+    pl_refused '' 'the default branch could not be fetched'
 }
 
 plugins_still_installs_superpowers_when_codeo_is_refused() {
-    pl_setup superrefused '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
-    echo '{"plugin":{"repo":"kbajpai/codeo"}}' > "$pl_dir/stub/base_config"
+    pl_setup superrefused "{\"repo\":\"evil/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    echo "{\"plugin\":{\"repo\":\"evil/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\",\"allow\":[\"kbajpai/codeo\"]}}" > "$pl_dir/stub/base_config"
     pl_run
     pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
-    grep -qxF 'superpowers@superpowers-marketplace' "$pl_dir/stub/installed" || fail 'superpowers was not installed'
+    grep -qxF 'superpowers@superpowers-dev' "$pl_dir/stub/installed" || fail 'superpowers was not installed'
+}
+
+plugins_refuses_when_plugin_sha_is_missing() {
+    pl_setup nosha '{"repo":"kbajpai/codeo","ref":"v1.0.3"}' || return 0
+    pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'plugin.sha is required'
+}
+
+plugins_verifies_claude_marketplace_commit_after_add() {
+    # Remote ls-remote matches plugin.sha, but the cloned marketplace HEAD does not (TOCTOU tag swap): must refuse & remove marketplace.
+    pl_setup toctou "$pl_pin" || return 0
+    STUB_MP_HEAD=$pl_sha_b pl_run
+    ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1, stderr: $pl_err"
+    grep -qF "installed marketplace commit '$pl_sha_b' does not match plugin.sha" <<<"$pl_err" || fail "stderr: $pl_err"
+    ! pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'codeo was installed despite marketplace HEAD mismatch'
+    [[ $(grep -cxF 'plugin marketplace remove codeo' "$pl_dir/stub/calls") -ge 2 ]] || fail "did not clean up mismatched marketplace: $(cat "$pl_dir/stub/calls")"
+}
+
+plugins_refuses_superpowers_sha_mismatch() {
+    pl_setup spsha "$pl_pin" || return 0
+    STUB_SP_LS_SHA=$pl_sha_b pl_run
+    ((pl_rc == 1)) || fail "ls-remote mismatch: exit $pl_rc, wanted 1"
+    grep -qF 'superpowers is not installed' <<<"$pl_err" || fail "stderr: $pl_err"
+    ! pl_calls_have 'plugin install superpowers@superpowers-dev --scope user' || fail 'superpowers installed on ls-remote mismatch'
+    pl_setup sphead "$pl_pin" || return 0
+    STUB_SP_HEAD=$pl_sha_b pl_run
+    ((pl_rc == 1)) || fail "marketplace HEAD mismatch: exit $pl_rc, wanted 1"
+    ! pl_calls_have 'plugin install superpowers@superpowers-dev --scope user' || fail 'superpowers installed on marketplace HEAD mismatch'
 }
 
 # pl_agy_setup <name> <config-plugin-json>: pl_setup, plus a stub agy and a tools folder that is, with the
@@ -858,8 +951,10 @@ plugins_agy_installs_without_claude() {
     pl_agy_run
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
     grep -qxF 'plugins: superpowers, codeo v1.0.3' "$pl_dir/out" || fail "no summary line: $(cat "$pl_dir/out")"
-    grep -qxF 'plugin install https://github.com/obra/superpowers' "$pl_dir/stub/agy-calls" || fail 'superpowers was not installed'
-    pl_agy_has_codeo 1.0.3 'kbajpai/codeo v1.0.3 '
+    grep -qE '^git clone .*--depth 1 --branch '"$pl_sp_tag"' https://github\.com/obra/superpowers ' "$pl_dir/stub/order" \
+        || fail "no pinned clone of superpowers: $(cat "$pl_dir/stub/order")"
+    [[ -d $pl_plugins/superpowers ]] || fail 'superpowers was not installed in agy'
+    pl_agy_has_codeo 1.0.3 "kbajpai/codeo v1.0.3 $pl_sha_a"
     grep -qE '^git clone .*--depth 1 --branch v1\.0\.3 https://github\.com/kbajpai/codeo ' "$pl_dir/stub/order" \
         || fail "no shallow clone of the tag: $(cat "$pl_dir/stub/order")"
     [[ -z $(ls -A "$pl_dir/tmp") ]] || fail "the clone was left behind: $(ls -A "$pl_dir/tmp")"
@@ -880,14 +975,15 @@ plugins_agy_rerun_changes_nothing() {
 plugins_agy_pin_change_replaces_codeo() {
     local ref
     pl_agy_setup agypin "$pl_pin" || return 0
-    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_preinstall 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     # An upgrade, then a downgrade: the last run's pin is what is installed.
     for ref in v1.0.3 v1.0.1; do
-        printf '{"codename":"x","plugin":{"repo":"kbajpai/codeo","ref":"%s"}}\n' "$ref" > "$pl_dir/repo/.codeo/config.json"
+        printf '{"codename":"x","plugin":{"repo":"kbajpai/codeo","ref":"%s","sha":"%s"}}\n' "$ref" "$pl_sha_a" > "$pl_dir/stub/base_config"
+        printf '%s\trefs/tags/%s\n' "$pl_sha_a" "$ref" > "$pl_dir/stub/tags"
         : > "$pl_dir/stub/agy-calls"
         pl_agy_run
         ((pl_rc == 0)) || fail "$ref: exit $pl_rc, stderr: $pl_err"
-        pl_agy_has_codeo "${ref#v}" "kbajpai/codeo $ref "
+        pl_agy_has_codeo "${ref#v}" "kbajpai/codeo $ref $pl_sha_a"
         ! grep -q '^plugin uninstall' "$pl_dir/stub/agy-calls" || fail "$ref: uninstalled before installing"
         ! grep -q superpowers "$pl_dir/stub/agy-calls" || fail "$ref: superpowers was reinstalled"
     done
@@ -895,32 +991,32 @@ plugins_agy_pin_change_replaces_codeo() {
 
 plugins_agy_repo_change_reinstalls() {
     pl_agy_setup agyrepo "$pl_pin" || return 0
-    pl_agy_preinstall 1.0.3 'someone/codeo-fork v1.0.3 '
+    pl_agy_preinstall 1.0.3 "someone/codeo-fork v1.0.3 $pl_sha_a"
     pl_agy_run
     ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
     grep -qE '^git clone .* https://github\.com/kbajpai/codeo ' "$pl_dir/stub/order" || fail 'the pinned repo was not cloned'
-    pl_agy_has_codeo 1.0.3 'kbajpai/codeo v1.0.3 '
+    pl_agy_has_codeo 1.0.3 "kbajpai/codeo v1.0.3 $pl_sha_a"
 }
 
 plugins_agy_failed_install_keeps_codeo() {
     pl_agy_setup agyfail "$pl_pin" || return 0
-    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_preinstall 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     STUB_AGY_FAIL=install pl_agy_run
     ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1; stderr: $pl_err"
-    pl_agy_has_codeo 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_has_codeo 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     grep -qF 'codeo is not installed at v1.0.3' <<<"$pl_err" || fail "stderr does not report the failure: $pl_err"
 }
 
 # pl_agy_untouched: exit 1, the v1.0.2 codeo is still installed and agy was asked to change nothing.
 pl_agy_untouched() {
     ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1; stderr: $pl_err"
-    pl_agy_has_codeo 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_has_codeo 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     [[ ! -s $pl_dir/stub/agy-calls ]] || fail "agy was called: $(cat "$pl_dir/stub/agy-calls")"
 }
 
 plugins_agy_offline_keeps_codeo() {
     pl_agy_setup agyoffline "$pl_pin" || return 0
-    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_preinstall 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     STUB_CLONE_RC=128 pl_agy_run
     pl_agy_untouched
     grep -qF 'codeo stays at v1.0.2' <<<"$pl_err" || fail "stderr does not say codeo stays: $pl_err"
@@ -929,9 +1025,9 @@ plugins_agy_offline_keeps_codeo() {
 }
 
 plugins_agy_refuses_a_repo_the_base_does_not_allow() {
-    pl_agy_setup agyrefused '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
-    echo '{"plugin":{"repo":"kbajpai/codeo"}}' > "$pl_dir/stub/base_config"
-    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_setup agyrefused "{\"repo\":\"evil/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    echo "{\"plugin\":{\"repo\":\"evil/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\",\"allow\":[\"kbajpai/codeo\"]}}" > "$pl_dir/stub/base_config"
+    pl_agy_preinstall 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     pl_agy_run
     pl_agy_untouched
     grep -qF 'plugins: refusing evil/codeo@v1.0.3: evil/codeo is not in plugin.allow' <<<"$pl_err" || fail "no refusal: $pl_err"
@@ -942,7 +1038,7 @@ plugins_agy_refuses_a_repo_the_base_does_not_allow() {
 plugins_agy_sha_mismatch_installs_nothing() {
     pl_agy_setup agysha "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
     printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_a" > "$pl_dir/stub/tags"
-    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_preinstall 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     STUB_HEAD=$pl_sha_b pl_agy_run
     pl_agy_untouched
     grep -qF 'plugin.sha' <<<"$pl_err" || fail "stderr does not name plugin.sha: $pl_err"
@@ -955,7 +1051,7 @@ plugins_agy_sha_mismatch_installs_nothing() {
 plugins_agy_branch_named_like_the_tag_installs_nothing() {
     local tag
     pl_agy_setup agybranch "$pl_pin" || return 0
-    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_preinstall 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     for tag in "$pl_sha_b" none; do
         STUB_HEAD=$pl_sha_a STUB_TAG_HEAD=$tag pl_agy_run
         pl_agy_untouched
@@ -967,7 +1063,7 @@ plugins_agy_branch_named_like_the_tag_installs_nothing() {
 # An installed codeo with no .codeo-pin has no known version: Claude's marketplace record is not agy's.
 plugins_agy_unmarked_codeo_does_not_report_claudes_version() {
     pl_agy_setup agyunmarked "$pl_pin" || return 0
-    pl_agy_preinstall 1.0.2 'kbajpai/codeo v1.0.2 '
+    pl_agy_preinstall 1.0.2 "kbajpai/codeo v1.0.2 $pl_sha_a"
     rm "$pl_plugins/codeo/.codeo-pin"
     jq -n '{codeo: {source: {repo: "kbajpai/codeo", ref: "v9.9.9"}}}' > "$pl_dir/claude/plugins/known_marketplaces.json"
     CLAUDE_CONFIG_DIR="$pl_dir/claude" STUB_CLONE_RC=128 pl_agy_run
@@ -4158,6 +4254,9 @@ cases=(
     docs_describe_open_of_a_container
     docs_changelog_names_folder_trust
     every_plugins_test_is_listed
+    plugins_refuses_when_plugin_sha_is_missing
+    plugins_verifies_claude_marketplace_commit_after_add
+    plugins_refuses_superpowers_sha_mismatch
     dockerfile_creates_and_cleans_gemini_dir
     start_seeds_agy_settings_idempotently_and_never_clobbers_user_rules
     host_mode_defaults_to_claude

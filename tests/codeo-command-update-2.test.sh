@@ -368,11 +368,20 @@ t_update_sums_missing_a_file_refused() {
 }
 
 t_update_no_sums_is_one_note() {
+    # Releases >= v1.0.12 fail closed on SHA256SUMS HTTP 404.
+    local before
     update_setup "$current"
     echo 404 >"$cm_dir/status_SHA256SUMS"
+    before=$(update_snapshot)
     cm_run update
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "stderr: $cm_err"
+    expect_update_untouched "$before" "HTTP 404"
+    [[ "$cm_err" == "codeo: could not fetch SHA256SUMS: HTTP 404 (v1.0.14 requires SHA256SUMS); nothing changed" ]] || fail "v1.0.14 404 stderr: $cm_err"
+    # Pre-v1.0.12 explicit --version still allows missing SHA256SUMS with a note.
+    update_setup "$current-old"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
+    cm_run update --version v1.0.9
+    [[ "$cm_status" -eq 0 ]] || fail "v1.0.9 exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "v1.0.9 stderr: $cm_err"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
     [[ -e "$(update_man)" ]] || fail "man page not installed"
@@ -454,8 +463,8 @@ t_update_shasum_fallback() {
     update_setup "$current-neither-nosums"
     echo 404 >"$cm_dir/status_SHA256SUMS"
     rm -f "$cm_dir/sys/sha256sum" "$cm_dir/sys/shasum"
-    cm_run update
-    [[ "$cm_status" -eq 0 ]] || fail "no sums, no hash tool: exit $cm_status: $cm_err"
+    cm_run update --version v1.0.9
+    [[ "$cm_status" -eq 0 ]] || fail "no sums, no hash tool (v1.0.9): exit $cm_status: $cm_err"
     [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "stderr: $cm_err"
 }
 
@@ -705,6 +714,42 @@ t_update_version_invalid_token_note_shown() {
     GH_TOKEN='bad token' cm_run update --version v1.0.14
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF 'codeo: GH_TOKEN is not a valid token and is ignored' <<<"$cm_err" || fail "invalid token note lost on --version: $cm_err"
+}
+
+t_update_sync_plugin_refuses_unlisted_or_mismatched_install_sh() {
+    # When install.sh is omitted from SHA256SUMS during upd_sync_plugin, fail closed and never execute install.sh.
+    update_setup "$current-unlisted"
+    rm -f "$cm_dir/bin/jq"
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/plug/.claude-plugin/plugin.json"
+    printf '#!/bin/bash\necho "install.sh $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/body_install.sh"
+    update_sums
+    grep -v '  install\.sh$' "$cm_dir/body_SHA256SUMS" >"$cm_dir/s" && mv "$cm_dir/s" "$cm_dir/body_SHA256SUMS"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "unlisted install.sh exit $cm_status, want 1 (err: $cm_err)"
+    ! grep -q '^install.sh ' "$cm_dir/calls" || fail "unlisted install.sh was executed: $(cat "$cm_dir/calls")"
+    grep -qF 'install.sh is not listed in SHA256SUMS' <<<"$cm_err" || fail "unlisted stderr: $cm_err"
+
+    # Mismatched install.sh hash also fails closed and never executes install.sh.
+    update_setup "$current-mismatch"
+    rm -f "$cm_dir/bin/jq"
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/plug/.claude-plugin/plugin.json"
+    printf '#!/bin/bash\necho "install.sh $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/body_install.sh"
+    update_sums
+    edit_in_place "/  install\.sh\$/ s/^[0-9a-f]\{64\}/$(printf 'e%.0s' {1..64})/" "$cm_dir/body_SHA256SUMS"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "mismatched install.sh exit $cm_status, want 1 (err: $cm_err)"
+    ! grep -q '^install.sh ' "$cm_dir/calls" || fail "mismatched install.sh was executed: $(cat "$cm_dir/calls")"
+    grep -qF 'install.sh does not match SHA256SUMS' <<<"$cm_err" || fail "mismatched stderr: $cm_err"
 }
 
 t_update_syncs_host_plugin_and_honours_cli_only() {
@@ -1033,6 +1078,7 @@ t_update_passes_the_agy_engine_to_the_home_container_sync() {
 
 cases=(
     t_update_passes_the_agy_engine_to_the_home_container_sync
+    t_update_sync_plugin_refuses_unlisted_or_mismatched_install_sh
     t_update_syncs_host_plugin_and_honours_cli_only
     t_update_syncs_an_agy_only_install
     t_update_does_not_claim_an_agy_update_that_did_not_happen

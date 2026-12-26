@@ -163,7 +163,33 @@ STUB
 [[ ! -f "\$STUB_DIR/drain" ]] || cat >/dev/null
 echo "\$*" >>"\$STUB_DIR/git-calls"
 { echo "--- \$*"; env | grep -E '^(GIT_CONFIG_|GH_TOKEN=)' || true; } >>"\$STUB_DIR/git-env"
+sp_tag=v7.1.0
+sp_sha=522986dabe61efd8bee711a6ffe30df679cf6195
+if [[ \${1:-} == -C && \${3:-} == rev-parse && \${4:-} == HEAD ]]; then
+    if [[ \$2 == */marketplaces/superpowers-dev ]]; then
+        [[ ! -f "\$STUB_DIR/sp-mp-bad-sha" ]] || { echo "0000000000000000000000000000000000000000"; exit 0; }
+        echo "\$sp_sha"; exit 0
+    fi
+    if [[ \$2 == */superpowers && ! -f "\$STUB_DIR/sp-clone-bad-sha" ]]; then
+        echo "\$sp_sha"; exit 0
+    fi
+fi
+if [[ \${1:-} == -C && \${3:-} == rev-parse && \${4:-} == --verify && \${5:-} == -q && \${6:-} == "refs/tags/\$sp_tag^{commit}" ]]; then
+    if [[ \$2 == */superpowers ]]; then
+        [[ ! -f "\$STUB_DIR/sp-clone-bad-sha" ]] || { echo "0000000000000000000000000000000000000000"; exit 0; }
+        echo "\$sp_sha"; exit 0
+    fi
+fi
 if [[ \${1:-} == ls-remote ]]; then
+    if [[ " \$* " == *" https://github.com/obra/superpowers "* ]]; then
+        [[ ! -f "\$STUB_DIR/sp-ls-fail" ]] || exit 128
+        if [[ -f "\$STUB_DIR/sp-ls-bad-sha" ]]; then
+            printf '0000000000000000000000000000000000000000\trefs/tags/%s^{}\n' "\$sp_tag"
+        else
+            printf '%s\trefs/tags/%s^{}\n' "\$sp_sha" "\$sp_tag"
+        fi
+        exit 0
+    fi
     [[ ! -f "\$STUB_DIR/ls-fail" ]] || exit "\$(cat "\$STUB_DIR/ls-fail")"
     if [[ " \$* " == *" --exit-code "* ]]; then
         grep -q "\${*: -1}\$" "\$STUB_DIR/tags" || exit 2
@@ -172,9 +198,19 @@ if [[ \${1:-} == ls-remote ]]; then
     exit 0
 fi
 if [[ \${1:-} == clone ]]; then
+    ref="" dest="\${*: -1}" url=""
+    while ((\$#)); do
+        [[ \$1 != --branch ]] || ref=\$2
+        [[ \$1 != https://* ]] || url=\$1
+        shift
+    done
+    if [[ \$url == "https://github.com/obra/superpowers" ]]; then
+        [[ ! -f "\$STUB_DIR/sp-clone-fail" ]] || exit 128
+        mkdir -p "\$dest"
+        printf '{"name":"superpowers","version":"%s"}\n' "\${ref#v}" >"\$dest/plugin.json"
+        exit 0
+    fi
     [[ ! -f "\$STUB_DIR/clone-fail" ]] || exit 128
-    ref="" dest="\${*: -1}"
-    while ((\$#)); do [[ \$1 != --branch ]] || ref=\$2; shift; done
     mkdir -p "\$dest"
     printf '{"name":"codeo","version":"%s"}\n' "\${ref#v}" >"\$dest/plugin.json"
     g() { "$real_git" -C "\$dest" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false "\$@"; }
@@ -231,13 +267,15 @@ case "${1:-} ${2:-} ${3:-}" in
         spec=$4 repo=${4%@*} ref=""
         [[ $spec != *@* ]] || ref=${spec#*@}
         if [[ $repo == kbajpai/codeo && -f $STUB_DIR/add-fail ]]; then echo "stub claude: add failed" >&2; exit 1; fi
-        if [[ $repo == obra/superpowers-marketplace && -f $STUB_DIR/add-fail-superpowers ]]; then echo "stub claude: superpowers add failed" >&2; exit 1; fi
+        if [[ $repo == obra/superpowers && -f $STUB_DIR/add-fail-superpowers ]]; then echo "stub claude: superpowers add failed" >&2; exit 1; fi
         case $repo in
             kbajpai/codeo) name=codeo ;;
-            obra/superpowers-marketplace) name=superpowers-marketplace ;;
+            obra/superpowers) name=superpowers-dev ;;
             *) echo "stub claude: unknown marketplace $repo" >&2; exit 1 ;;
         esac
         old=$(jq -r --arg n "$name" '.[$n].source.ref // ""' "$market")
+        mp_dir="$CLAUDE_CONFIG_DIR/plugins/marketplaces/$name"
+        mkdir -p "$mp_dir"
         if [[ $scope == project && $(jq --arg n "$name" 'has($n)' "$market") == true ]]; then
             declare_marketplace "$name" "$repo" "$ref"
             echo "$name already on disk - declared in project settings"
@@ -247,8 +285,8 @@ case "${1:-} ${2:-} ${3:-}" in
             echo "its source doesn't match its extraKnownMarketplaces entry" >&2
             exit 1
         fi
-        jq --arg n "$name" --arg r "$repo" --arg f "$ref" \
-            '.[$n] = {source: ({source: "github", repo: $r} + (if $f == "" then {} else {ref: $f} end))}' \
+        jq --arg n "$name" --arg r "$repo" --arg f "$ref" --arg loc "$mp_dir" \
+            '.[$n] = {source: ({source: "github", repo: $r} + (if $f == "" then {} else {ref: $f} end)), installLocation: $loc}' \
             "$market" >"$market.new"
         mv "$market.new" "$market"
         declare_marketplace "$name" "$repo" "$ref" ;;
@@ -670,8 +708,8 @@ t_fresh_user_install() {
     in_run
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     [[ $(sort -u "$STUB_DIR/pwds") == "$in_dir/home" ]] || fail "user scope ran in: $(sort -u "$STUB_DIR/pwds")"
-    expect_calls 'plugin marketplace add obra/superpowers-marketplace' \
-        'plugin install superpowers@superpowers-marketplace --scope user' \
+    expect_calls 'plugin marketplace add obra/superpowers@v7.1.0' \
+        'plugin install superpowers@superpowers-dev --scope user' \
         'plugin marketplace add kbajpai/codeo@v1.0.14' \
         'plugin install codeo@codeo --scope user'
     [[ $in_out == *'install: superpowers installed (user scope)'* ]] || fail "stdout: $in_out"
@@ -832,8 +870,8 @@ t_runs_from_a_pipe() {
     in_out=$(cat "$in_dir/out")
     in_err=$(cat "$in_dir/err")
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
-    expect_calls 'plugin marketplace add obra/superpowers-marketplace' \
-        'plugin install superpowers@superpowers-marketplace --scope user' \
+    expect_calls 'plugin marketplace add obra/superpowers@v7.1.0' \
+        'plugin install superpowers@superpowers-dev --scope user' \
         'plugin marketplace add kbajpai/codeo@v1.0.14' \
         'plugin install codeo@codeo --scope user'
     [[ $in_out == *'install: done - codeo v1.0.14, user scope, superpowers 7.0.2'* ]] || fail "stdout: $in_out"
@@ -1413,6 +1451,36 @@ t_corrupt_marketplaces_file() {
     [[ $in_err == "install: cannot read the marketplaces ($CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json is not valid JSON)" ]] || fail "stderr: $in_err"
 }
 
+t_superpowers_sha_mismatch_fails_closed() {
+    # Claude: remote tag SHA mismatch refuses before marketplace add.
+    in_setup sp_ls_mismatch
+    printf 'a\trefs/tags/v1.0.14\n' >"$STUB_DIR/tags"
+    : >"$STUB_DIR/sp-ls-bad-sha"
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "ls-remote mismatch: exit $in_rc, want 1"
+    [[ $in_err == *'obra/superpowers@v7.1.0 resolved to'* ]] || fail "ls-remote mismatch err: $in_err"
+    ! grep -q 'plugin install superpowers@' "$STUB_DIR/calls" || fail "superpowers installed despite ls-remote mismatch"
+
+    # Claude: marketplace HEAD mismatch after add removes marketplace and refuses before install.
+    in_setup sp_mp_mismatch
+    printf 'a\trefs/tags/v1.0.14\n' >"$STUB_DIR/tags"
+    : >"$STUB_DIR/sp-mp-bad-sha"
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "marketplace mismatch: exit $in_rc, want 1"
+    [[ $in_err == *'installed marketplace commit'*'does not match'* ]] || fail "marketplace mismatch err: $in_err"
+    grep -q 'plugin marketplace remove superpowers-dev' "$STUB_DIR/calls" || fail "mismatched marketplace not removed"
+    ! grep -q 'plugin install superpowers@' "$STUB_DIR/calls" || fail "superpowers installed despite marketplace mismatch"
+
+    # agy: clone HEAD mismatch refuses before agy plugin install.
+    in_setup sp_agy_mismatch
+    in_agy
+    : >"$STUB_DIR/sp-clone-bad-sha"
+    in_run --engine agy
+    [[ $in_rc -eq 1 ]] || fail "agy mismatch: exit $in_rc, want 1"
+    [[ $in_err == *'obra/superpowers@v7.1.0 clone HEAD'*'does not match'* ]] || fail "agy mismatch err: $in_err"
+    [[ ! -d $in_dir/agy-plugins/superpowers ]] || fail "superpowers installed in agy despite SHA mismatch"
+}
+
 t_superpowers_failures_reported() {
     local sw
     for sw in add-fail-superpowers install-fail-superpowers; do
@@ -1496,8 +1564,8 @@ seed_project() {
 }
 
 project_calls=(
-    'plugin marketplace add obra/superpowers-marketplace --scope project'
-    'plugin install superpowers@superpowers-marketplace --scope project'
+    'plugin marketplace add obra/superpowers@v7.1.0 --scope project'
+    'plugin install superpowers@superpowers-dev --scope project'
     'plugin marketplace add kbajpai/codeo@v1.0.14 --scope project'
     'plugin install codeo@codeo --scope project'
 )
@@ -1621,7 +1689,7 @@ t_user_scope_declares_in_user_settings() {
         || fail "user settings: $(cat "$CLAUDE_CONFIG_DIR/settings.json" 2>&1)"
     [[ $(jq -r '.enabledPlugins["codeo@codeo"]' "$CLAUDE_CONFIG_DIR/settings.json") == true ]] \
         || fail "user settings: $(cat "$CLAUDE_CONFIG_DIR/settings.json")"
-    [[ $(jq -r '.enabledPlugins["superpowers@superpowers-marketplace"]' "$CLAUDE_CONFIG_DIR/settings.json") == true ]] \
+    [[ $(jq -r '.enabledPlugins["superpowers@superpowers-dev"]' "$CLAUDE_CONFIG_DIR/settings.json") == true ]] \
         || fail "user settings: $(cat "$CLAUDE_CONFIG_DIR/settings.json")"
 }
 
@@ -1896,7 +1964,7 @@ scenario_lines() {
         cli-git-home) in_mode=''; in_release v1.3.0; mkdir -p "$in_dir/home/codeo/.git"; in_run --cli-only ;;
         cli-nosums) in_mode=''; in_release v1.3.0 --no-sums; in_run --cli-only ;;
         cli-missing-curl) in_mode=''; in_release v1.3.0; in_hide curl; in_run ;;
-        cli-old-release) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-serve.sh --no-sums; in_run --cli-only ;;
+        cli-old-release) in_mode=''; in_release v1.3.0 --omit .devcontainer/codeo-serve.sh; in_sed '/codeo-serve.sh/d' "$STUB_DIR/release/v1.3.0/SHA256SUMS"; in_run --cli-only ;;
         cli-foreign-launcher) in_mode=''; in_release v1.3.0; seed_launcher acme acme/widgets; in_run ;;
         cli-scope-project-noclaude) in_mode=''; in_release v1.3.0; in_hide claude; in_run --scope project ;;
         cli-scope-project-agy) in_mode=''; in_release v1.3.0; in_agy; in_run --engine agy --scope project ;;
@@ -2207,9 +2275,10 @@ t_cli_sums_404_notes_and_goes_on() {
     in_setup cli_nosums; in_mode=''
     in_release v1.1.1 --no-sums
     in_run --cli-only
-    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
-    [[ $in_err == *'install: this release publishes no SHA256SUMS; the downloads were not verified'* ]] || fail "stderr: $in_err"
-    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stderr: $in_err)"
+    [[ $in_err == *'install: could not fetch SHA256SUMS: HTTP 404 (v1.1.1 requires SHA256SUMS); nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local/bin/codeo ]] || fail "codeo installed without SHA256SUMS"
+    expect_cli_untouched
 }
 
 t_cli_sums_other_failures_refuse() {
@@ -2239,7 +2308,8 @@ t_cli_no_hash_tool_refused() {
     in_release v1.1.1 --no-sums
     in_hide sha256sum shasum
     in_run --cli-only
-    [[ $in_rc -eq 0 ]] || fail "--no-sums: exit $in_rc (stderr: $in_err)"
+    [[ $in_rc -eq 1 ]] || fail "--no-sums without hash tool should fail closed: exit $in_rc (stderr: $in_err)"
+    expect_cli_untouched
 }
 
 t_cli_missing_required_file_refused() {
@@ -2281,12 +2351,12 @@ t_cli_listed_optional_file_404_refused() {
         [[ $in_err != *'; skipped'* ]] || fail "$name: skipped though listed: $in_err"
         [[ ! -e $in_dir/home/.local && ! -e $in_dir/home/codeo ]] || fail "$name: something was written"
     done
-    # A release that publishes no SHA256SUMS lists nothing, so its missing optional file is still skipped.
+    # A release >= v1.0.12 that publishes no SHA256SUMS fails closed.
     in_setup cli_unlisted_404; in_mode=''
     in_release v1.1.1 --no-sums --omit .devcontainer/codeo-serve.sh
     in_run --cli-only
-    [[ $in_rc -eq 0 ]] || fail "no sums: exit $in_rc (stderr: $in_err)"
-    [[ $in_err == *'install: codeo-serve.sh is not in v1.1.1; skipped'* ]] || fail "no sums: no skip note: $in_err"
+    [[ $in_rc -eq 1 ]] || fail "no sums: exit $in_rc, want 1 (stderr: $in_err)"
+    [[ $in_err == *'requires SHA256SUMS); nothing changed'* ]] || fail "no sums: stderr: $in_err"
 }
 
 t_cli_version_applies() {
@@ -2335,9 +2405,12 @@ t_cli_completions_written() {
 }
 
 t_cli_completion_failure_is_a_note() {
+    local h
     in_setup cli_completion_fail; in_mode=''
-    in_release v1.1.1 --no-sums
+    in_release v1.1.1
     in_sed 's|"completion zsh") echo "#compdef codeo" ;;|"completion zsh") exit 1 ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" | cut -d' ' -f1); else h=$(shasum -a 256 "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" | cut -d' ' -f1); fi # gnu-free: ok
+    in_sed "s|^[0-9a-f]*  \.devcontainer/codeo\$|$h  .devcontainer/codeo|" "$STUB_DIR/release/v1.1.1/SHA256SUMS"
     in_run --cli-only
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     [[ $in_err == *'install: the zsh completion was not written: '* ]] || fail "stderr: $in_err"
@@ -2345,8 +2418,10 @@ t_cli_completion_failure_is_a_note() {
     [[ -f $in_dir/home/.local/share/bash-completion/completions/codeo ]] || fail "bash completion missing"
     # a result that does not start with # is a note too
     in_setup cli_completion_junk; in_mode=''
-    in_release v1.1.1 --no-sums
+    in_release v1.1.1
     in_sed 's|"completion bash") echo "# bash completion for codeo \(.*\)" ;;|"completion bash") echo "oops" ;;|' "$STUB_DIR/release/v1.1.1/.devcontainer/codeo"
+    if command -v sha256sum >/dev/null 2>&1; then h=$(sha256sum "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" | cut -d' ' -f1); else h=$(shasum -a 256 "$STUB_DIR/release/v1.1.1/.devcontainer/codeo" | cut -d' ' -f1); fi # gnu-free: ok
+    in_sed "s|^[0-9a-f]*  \.devcontainer/codeo\$|$h  .devcontainer/codeo|" "$STUB_DIR/release/v1.1.1/SHA256SUMS"
     in_run --cli-only
     [[ $in_rc -eq 0 && $in_err == *'install: the bash completion was not written: '* ]] || fail "junk: rc $in_rc stderr: $in_err"
     [[ ! -e $in_dir/home/.local/share/bash-completion ]] || fail "junk bash completion written"
@@ -2592,7 +2667,7 @@ t_help_states_what_sha256sums_covers() {
     in_setup help_sums; in_mode=''
     in_run --help
     local want
-    for want in 'the completions are generated by the downloaded codeo' 'installed unchecked' "once the release's SHA256SUMS is fetched"; do
+    for want in 'the completions are generated by the downloaded codeo' 'missing SHA256SUMS (HTTP 404) is refused' "once the release's SHA256SUMS is fetched"; do
         [[ $in_out == *"$want"* ]] || fail "--help lacks: $want"
     done
 }
@@ -2757,7 +2832,7 @@ t_default_installs_cli_and_plugins() {
         d=$(cli_dest "$f")
         [[ -f $d ]] || fail "$d not installed"
     done
-    grep -q 'plugin install superpowers@superpowers-marketplace' "$STUB_DIR/calls" || fail "no superpowers install: $(cat "$STUB_DIR/calls")"
+    grep -q 'plugin install superpowers@superpowers-dev' "$STUB_DIR/calls" || fail "no superpowers install: $(cat "$STUB_DIR/calls")"
     grep -q 'plugin marketplace add kbajpai/codeo@v1.1.1' "$STUB_DIR/calls" || fail "no marketplace add: $(cat "$STUB_DIR/calls")"
     grep -q 'plugin install codeo@codeo' "$STUB_DIR/calls" || fail "no codeo install"
     [[ $(grep -c '^install: release ' <<<"$in_out") -eq 1 ]] || fail "release line count: $in_out"
@@ -2949,6 +3024,7 @@ t_private_sums_404_refuses() {
 }
 
 t_no_gh_auth_installs_a_release_without_sums() {
+    # CODEO_NO_GH_AUTH=1 bypasses all token sources and uses public URLs, and releases >= v1.0.12 still fail closed without SHA256SUMS.
     in_setup optout_nosums; in_mode=''
     in_release v1.1.1 --no-sums
     printf '%s\n' "$private_tok" >"$STUB_DIR/gh-token"
@@ -2957,9 +3033,9 @@ t_no_gh_auth_installs_a_release_without_sums() {
     CODEO_NO_GH_AUTH=1
     in_run --cli-only
     unset CODEO_NO_GH_AUTH GITHUB_TOKEN
-    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
-    [[ $in_err == *'install: this release publishes no SHA256SUMS; the downloads were not verified'* ]] || fail "stderr: $in_err"
-    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo not installed"
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1 (stderr: $in_err)"
+    [[ $in_err == *'install: could not fetch SHA256SUMS: HTTP 404 (v1.1.1 requires SHA256SUMS); nothing changed'* ]] || fail "stderr: $in_err"
+    [[ ! -e $in_dir/home/.local/bin/codeo ]] || fail "codeo installed without SHA256SUMS"
     ! grep -qE ' -K |api.github.com|Authorization' "$STUB_DIR/curl-calls" || fail "an authenticated call: $(cat "$STUB_DIR/curl-calls")"
     [[ ! -e $STUB_DIR/curl-stdin ]] || fail "curl was given a config"
     [[ ! -s $STUB_DIR/gh-calls ]] || fail "gh was called: $(cat "$STUB_DIR/gh-calls")"
@@ -3523,7 +3599,8 @@ t_engine_agy_installs_without_claude() {
     in_run --engine agy
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
     [[ $(agy_version) == 1.0.14 ]] || fail "agy codeo: $(agy_version)"
-    grep -qxF 'plugin install https://github.com/obra/superpowers' "$STUB_DIR/agy-calls" || fail "no superpowers: $(cat "$STUB_DIR/agy-calls")"
+    grep -q '^clone -q --depth 1 --branch v7\.1\.0 https://github\.com/obra/superpowers ' "$STUB_DIR/git-calls" || fail "no pinned superpowers clone: $(cat "$STUB_DIR/git-calls")"
+    [[ -d $in_dir/agy-plugins/superpowers ]] || fail "no superpowers installed in agy: $(cat "$STUB_DIR/agy-calls")"
     ! grep -q 'plugin uninstall' "$STUB_DIR/agy-calls" || fail "uninstalled"
     grep -q '^clone -q --depth 1 --branch v1.0.14 https://github.com/kbajpai/codeo ' "$STUB_DIR/git-calls" || fail "clone: $(cat "$STUB_DIR/git-calls")"
     local dest
@@ -3679,7 +3756,7 @@ t_agy_clone_failure_keeps_the_installed_codeo() {
     [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
     [[ $in_err == *'install: codeo stays at v1.0.13 in agy: '* ]] || fail "stderr: $in_err"
     [[ $(agy_version) == 1.0.13 ]] || fail "agy codeo: $(agy_version)"
-    ! grep -qE 'plugin (un)?install .*codeo' "$STUB_DIR/agy-calls" || fail "agy calls: $(cat "$STUB_DIR/agy-calls")"
+    ! grep -qE 'plugin (un)?install .*/codeo$' "$STUB_DIR/agy-calls" || fail "agy calls: $(cat "$STUB_DIR/agy-calls")"
 }
 
 t_agy_branch_named_like_the_tag_is_refused() {
@@ -3967,6 +4044,7 @@ cases=(
     t_replace_install_failure_after_add
     t_remove_failure_reported
     t_corrupt_marketplaces_file
+    t_superpowers_sha_mismatch_fails_closed
     t_superpowers_failures_reported
     t_codeo_failures_reported
     t_disabled_superpowers_is_enabled

@@ -686,15 +686,15 @@ assert_eq "status" 1 "$status"
 assert_contains "message" "is not checked" "$out"
 
 case_desc=check_refuses_the_claude_and_agy_runs_without_their_checksum
-# pins.sh check wants some check after the download; the order against chmod and install is image-verify's job, so drop both Claude checks.
+# pins.sh check wants some check after the download; the order against chmod and install is image-verify's job, so drop both checks.
 # shellcheck disable=SC2016,SC1003 # the Dockerfile lines are literal text ending in a backslash
 claude_checks=('    && echo "${sum}  /tmp/claude" | sha256sum -c - \' '    && echo "${sum}  $(readlink -f "$(command -v claude)")" | sha256sum -c - \')
 # shellcheck disable=SC2016,SC1003
-agy_check='    && echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - \'
-for dropped in "${claude_checks[0]}" "$agy_check"; do
+agy_checks=('    && echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - \' '    && echo "${bin_sum}  $(readlink -f "$(command -v agy)")" | sha512sum -c - \')
+for dropped in "${claude_checks[0]}" "${agy_checks[0]}"; do
     root=$(scratch_root)
-    if [[ $dropped == "$agy_check" ]]; then
-        grep -vxF -e "$agy_check" "$plugin_root/$template" > "$root/$template"
+    if [[ $dropped == "${agy_checks[0]}" ]]; then
+        grep -vxF -e "${agy_checks[0]}" -e "${agy_checks[1]}" "$plugin_root/$template" > "$root/$template"
     else
         grep -vxF -e "${claude_checks[0]}" -e "${claude_checks[1]}" "$plugin_root/$template" > "$root/$template"
     fi
@@ -1396,6 +1396,46 @@ case_desc=container_templates_md_says_the_pins_are_a_seed_file
 ct=$(doc_section docs/container-templates.md "## Managed and seed files")
 grep -qF "tools/pins.sh" <<<"$ct" || fail "page lacks tools/pins.sh"
 grep -qF "seed" <<<"$ct" || fail "page lacks seed"
+
+case_desc=check_enforces_workflow_sha_pins_and_superpowers_agreement
+full_root() {
+    local d f
+    d=$(scratch_root)
+    for f in .github/workflows/ci.yml .github/workflows/qc-verdict.yml templates/workflows/ci.yml templates/workflows/qc-verdict.yml \
+        install.sh .devcontainer/scripts/plugins.sh; do
+        mkdir -p "$d/$(dirname "$f")"
+        cp "$plugin_root/$f" "$d/$f"
+    done
+    echo "$d"
+}
+root=$(full_root)
+run_check "$root" check
+assert_eq "full scratch root ok" 0 "$status"
+assert_eq "full scratch root empty output" "" "$out"
+
+root=$(full_root)
+sed -i 's|actions/checkout@[0-9a-f]\{40\}|actions/checkout@v7|' "$root/.github/workflows/qc-verdict.yml"
+run_check "$root" check
+assert_eq "unpinned workflow fails" 1 "$status"
+assert_line "unpinned workflow message" ".github/workflows/qc-verdict.yml" "not pinned to a 40-char commit SHA" "$out"
+
+root=$(full_root)
+sed -i 's|actions/checkout@[0-9a-f]\{40\}|actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|' "$root/templates/workflows/qc-verdict.yml"
+run_check "$root" check
+assert_eq "mismatched action sha fails" 1 "$status"
+assert_line "mismatched action sha message" "templates/workflows/qc-verdict.yml" "actions/checkout is pinned to aaaa" "$out"
+
+root=$(full_root)
+sed -i 's|^SUPERPOWERS_SHA=.*|SUPERPOWERS_SHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|' "$root/.devcontainer/scripts/plugins.sh"
+run_check "$root" check
+assert_eq "mismatched superpowers sha fails" 1 "$status"
+assert_line "mismatched superpowers sha message" ".devcontainer/scripts/plugins.sh" "SUPERPOWERS_SHA" "$out"
+
+root=$(full_root)
+sed -i 's|^SUPERPOWERS_TAG=.*|SUPERPOWERS_TAG=main|' "$root/install.sh"
+run_check "$root" check
+assert_eq "malformed superpowers tag fails" 1 "$status"
+assert_line "malformed superpowers tag message" "install.sh" "SUPERPOWERS_TAG: malformed value" "$out"
 
 case_desc=pins_sh_is_shellcheck_clean
 status=0

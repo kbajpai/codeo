@@ -6,7 +6,9 @@
 # Needs bash 4.3 or later; refresh also needs curl, jq, gpg and sha256sum (or shasum).
 #
 #   pins.sh check
-#       Read-only; a text lint, not a Dockerfile or shell parser. For each of templates/containers/.devcontainer/Dockerfile,
+#       Read-only; a text lint, not a Dockerfile or shell parser. Also checks GitHub Actions SHA pins in
+#       .github/workflows/*.yml and templates/workflows/*.yml and obra/superpowers tag/SHA pins in install.sh
+#       and .devcontainer/scripts/plugins.sh when those paths exist under PINS_ROOT. For each of templates/containers/.devcontainer/Dockerfile,
 #       .devcontainer/Dockerfile and examples/csharp-angular/.devcontainer/Dockerfile it requires:
 #         - all nine pins present once and well formed, and the three files agreeing on every value;
 #         - the first FROM is "FROM ubuntu:<tag>@${UBUNTU_DIGEST}", and the three files carry the same <tag>;
@@ -536,6 +538,96 @@ check_instructions() {
     [[ $seen_from -eq 1 ]] || fault "$rel" "no FROM line"
 }
 
+# check_workflows: when .github/workflows or templates/workflows exists under PINS_ROOT, require every non-comment
+# `uses:` in every workflow file to pin to a 40-char lowercase hex commit SHA (local `./` actions exempt), and
+# require repeated actions (such as actions/checkout) to agree on the same SHA across all workflow files.
+check_workflows() {
+    local d f rel line n ref act sha
+    local -A seen_act=() seen_act_in=()
+    local -a wf_files=()
+    for d in .github/workflows templates/workflows; do
+        [[ -d $PINS_ROOT/$d ]] || continue
+        for f in ci.yml qc-verdict.yml; do
+            if [[ ! -f $PINS_ROOT/$d/$f ]]; then
+                fault "$d/$f" "workflow file not found"
+            fi
+        done
+        while IFS= read -r f; do
+            [[ -n $f ]] || continue
+            wf_files+=("$f")
+        done < <(find "$PINS_ROOT/$d" -maxdepth 1 -type f \( -name '*.yml' -o -name '*.yaml' \) | LC_ALL=C sort)
+    done
+    ((${#wf_files[@]} > 0)) || return 0
+    for f in "${wf_files[@]}"; do
+        rel=${f#"$PINS_ROOT"/}
+        n=0
+        while IFS= read -r line || [[ -n $line ]]; do
+            n=$((n + 1))
+            line=${line%$'\r'}
+            [[ $line =~ ^[[:space:]]*# ]] && continue
+            if [[ $line =~ ^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*(.+)$ ]]; then
+                ref=${BASH_REMATCH[2]}
+                ref=${ref%%#*}
+                ref=${ref#"${ref%%[![:space:]]*}"}
+                ref=${ref%"${ref##*[![:space:]]}"}
+                if [[ $ref =~ ^\"(.*)\"$ || $ref =~ ^\'(.*)\'$ ]]; then
+                    ref=${BASH_REMATCH[1]}
+                fi
+                [[ $ref == ./* ]] && continue
+                if [[ ! $ref =~ ^([^@[:space:]]+)@([0-9a-f]{40})$ ]]; then
+                    fault "$rel" "line $n: uses $ref is not pinned to a 40-char commit SHA"
+                    continue
+                fi
+                act=${BASH_REMATCH[1]}
+                sha=${BASH_REMATCH[2]}
+                if [[ -z ${seen_act[$act]+set} ]]; then
+                    seen_act[$act]=$sha
+                    seen_act_in[$act]=$rel
+                elif [[ ${seen_act[$act]} != "$sha" ]]; then
+                    fault "$rel" "line $n: $act is pinned to $sha but ${seen_act_in[$act]} has ${seen_act[$act]}"
+                fi
+            fi
+        done < "$f"
+    done
+}
+
+# check_superpowers: when install.sh or .devcontainer/scripts/plugins.sh exists under PINS_ROOT, require both
+# files to declare SUPERPOWERS_TAG (vN.N.N) and SUPERPOWERS_SHA (40 lowercase hex) exactly once and agree.
+check_superpowers() {
+    [[ -f $PINS_ROOT/install.sh || -f $PINS_ROOT/.devcontainer/scripts/plugins.sh ]] || return 0
+    local rel name lines val
+    local -A seen_sp=() seen_sp_in=()
+    for rel in install.sh .devcontainer/scripts/plugins.sh; do
+        if [[ ! -f $PINS_ROOT/$rel ]]; then
+            fault "$rel" "file not found"
+            continue
+        fi
+        for name in SUPERPOWERS_TAG SUPERPOWERS_SHA; do
+            lines=$(grep -E "^${name}=" "$PINS_ROOT/$rel" || true)
+            if [[ -z $lines || $lines == *$'\n'* ]]; then
+                fault "$rel" "$name: want exactly one ${name}= line"
+                continue
+            fi
+            val=${lines#"${name}"=}
+            val=${val%$'\r'}
+            if [[ $name == SUPERPOWERS_TAG && ! $val =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                fault "$rel" "$name: malformed value [$val]"
+                continue
+            fi
+            if [[ $name == SUPERPOWERS_SHA && ! $val =~ ^[0-9a-f]{40}$ ]]; then
+                fault "$rel" "$name: malformed value [$val]"
+                continue
+            fi
+            if [[ -z ${seen_sp[$name]+set} ]]; then
+                seen_sp[$name]=$val
+                seen_sp_in[$name]=$rel
+            elif [[ ${seen_sp[$name]} != "$val" ]]; then
+                fault "$rel" "$name is [$val] but ${seen_sp_in[$name]} has [${seen_sp[$name]}]"
+            fi
+        done
+    done
+}
+
 check() {
     local rel name value body tag="" tag_in=""
     local -A seen=() seen_in=()
@@ -573,6 +665,8 @@ check() {
             fault "$rel" "the first FROM tag is [$FIRST_TAG] but $tag_in has [$tag]"
         fi
     done < <(pin_files)
+    check_workflows
+    check_superpowers
     [[ $faults -eq 0 ]]
 }
 
