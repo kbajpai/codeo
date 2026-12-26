@@ -186,6 +186,27 @@ fi
 
 cfg() { jq -r "$1" "$CODEO_STATE_DIR/config.json" 2>/dev/null; }
 
+# The requireApproval codeo gate applies (the rule of scripts/gate.sh): prints true, false or invalid. An unset
+# or null key is true when the project's default-branch.json requires an approval and lets nobody bypass it.
+gate_require_approval() {
+    local raw file="$CODEO_PROJECT_ROOT/.github/rulesets/default-branch.json"
+    raw=$(jq -r 'if (.gate | type) == "object" and (.gate | has("requireApproval")) and .gate.requireApproval != null then
+        if (.gate.requireApproval | type) == "boolean" then (.gate.requireApproval | tostring)
+        else "BAD" end
+      else "" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || raw=BAD
+    if [[ $raw == true || $raw == false ]]; then
+        echo "$raw"
+    elif [[ -n $raw ]]; then
+        echo invalid
+    elif [[ -n $CODEO_PROJECT_ROOT && ! -L $file && -f $file ]] \
+        && jq -e '([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1 and ((.bypass_actors // []) | length) == 0' \
+            "$file" >/dev/null 2>&1; then
+        echo true
+    else
+        echo false
+    fi
+}
+
 # The fetch phase. Every independent network read starts here, in the background, into a scratch directory; each
 # check then reads its answer with fetch_get at the place the call used to be, so the rows, their order and their
 # text do not change, only the waiting. A read whose check would not run is never started (same guard as the check).
@@ -1104,8 +1125,10 @@ else
             review_msg="$base requires $approvals approving review(s), code-owner review $owner"
             # A repository with one writer has nobody to give an approval, so under the local gate 0 is right there.
             # Collaborators are counted only when the row would otherwise fail; any doubt keeps the failure.
-            writers="" writers_err=""
-            if [[ $gate_repo_mode == local && $approvals -eq 0 && $(cfg '.gate.requireApproval == true') != true ]]; then
+            # Where codeo gate would itself require an approval, 0 on GitHub is not right either.
+            writers="" writers_err="" approval=""
+            [[ $gate_repo_mode != local || $approvals -ne 0 ]] || approval=$(gate_require_approval)
+            if [[ $approval == false ]]; then
                 fetch_start collaborators gh api --paginate "repos/$repo/collaborators?affiliation=all"
                 fetch_get collaborators
                 if [[ $fetch_rc -ne 0 ]] || ! writers=$(jq -se 'if length > 0 and all(type == "array") then add | [.[] | select(.permissions.push == true)] | length else error("not a list") end' <<<"$fetch_out" 2>/dev/null); then
@@ -1123,6 +1146,7 @@ else
                     report ok ruleset-review "$solo_msg"
                 fi
             else
+                [[ $approval != true ]] || review_msg+="; the gate requires an approval (gate.requireApproval)"
                 report fail ruleset-review "$review_msg"
             fi
         fi
@@ -1365,12 +1389,7 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         report fail gate "gate.mode must be \"github\" or \"local\", not \"$gate_mode\""
     elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
         report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"
-    elif { [[ $(jq -r 'if (.gate | type) == "object" and .gate.requireApproval == true then "true"
-        elif (.gate | type) == "object" and .gate.requireApproval == false then "false"
-        else "auto" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == true ]] \
-        || { [[ $(jq -r 'if (.gate | type) == "object" and (.gate | has("requireApproval")) then "set" else "auto" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == auto ]] \
-             && [[ -f "$CODEO_PROJECT_ROOT/.github/rulesets/default-branch.json" ]] \
-             && jq -e '([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1 and ((.bypass_actors // []) | length) == 0' "$CODEO_PROJECT_ROOT/.github/rulesets/default-branch.json" >/dev/null 2>&1; }; } \
+    elif [[ $(gate_require_approval) == true ]] \
         && jq -e '[.suites[]? | select((.runner // "host") == "host")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 \
         && [[ $(jq -r 'if (.gate | type) == "object" and .gate.allowHostRunner == true then "true" else "false" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) != true ]]; then
         report fail gate 'multi-developer repo (gate.requireApproval active) has runner "host" suite(s); switch to runner "container", gate.mode "github", or set gate.allowHostRunner: true'

@@ -749,9 +749,47 @@ doctor_ruleset_review_solo_local() {
     grep -qxF 'fail ruleset-review: main requires 0 approving review(s), code-owner review on' <<<"$out" || fail "no writers exempted: $out"
     GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS="$page"$'\n'"$page" run
     grep -q '^fail ruleset-review: ' <<<"$out" || fail "a writer on a second page was not counted: $out"
+    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS=$solo run --markdown
+    grep -q '^| ruleset-review | ⚠️ |' <<<"$out" || fail "code-owner warning is not a warning row: $out"
+
+    # The exemption follows the gate's effective requireApproval (scripts/gate.sh).
+    local need='fail ruleset-review: main requires 0 approving review(s), code-owner review off'
+    local gated="$need; the gate requires an approval (gate.requireApproval)"
+    local ok="ok ruleset-review: main $none"
+    local tpl=.github/rulesets/default-branch.json
+    solo_run() { GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_CODE_OWNER=false GH_COLLABORATORS=$solo run; }
+    mkdir -p .github/rulesets
+    cp "$plugin_root/templates/rulesets/default-branch.json" "$tpl"
+    : > "$work/gh.log"
+    GH_LOG="$work/gh.log" solo_run
+    grep -qxF "$gated" <<<"$out" || fail "unset key with the template exempted: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 with the template, got $rc: $out"
+    ! grep -q collaborators "$work/gh.log" || fail "counted collaborators although the gate requires an approval: $(cat "$work/gh.log")"
+    gate_cfg '{"mode":"local","requireApproval":null}'
+    solo_run
+    grep -qxF "$gated" <<<"$out" || fail "null key with the template exempted: $out"
+    gate_cfg '{"mode":"local","requireApproval":false}'
+    solo_run
+    grep -qxF "$ok" <<<"$out" || fail "false with the template not exempt: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0 for false, got $rc: $out"
+    gate_cfg '{"mode":"local"}'
+    jq '.bypass_actors = [{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]' \
+        "$plugin_root/templates/rulesets/default-branch.json" > "$tpl"
+    solo_run
+    grep -qxF "$ok" <<<"$out" || fail "bypass actor not exempt: $out"
+    rm -f "$tpl"
+    cp "$plugin_root/templates/rulesets/default-branch.json" "$work/outside-ruleset.json"
+    ln -s "$work/outside-ruleset.json" "$tpl"
+    solo_run
+    grep -qxF "$ok" <<<"$out" || fail "symlinked ruleset file not treated as absent: $out"
+    rm -f "$tpl"
+    gate_cfg '{"mode":"local","requireApproval":"true"}'
+    solo_run
+    grep -q '^fail ruleset-review: ' <<<"$out" || fail "a string requireApproval exempted: $out"
+
     gate_cfg '{"mode":"local","requireApproval":true}'
-    GH_CHECKS=codeo/gate GH_APPROVALS=0 GH_COLLABORATORS=$solo run
-    grep -q '^fail ruleset-review: ' <<<"$out" || fail "requireApproval exempted: $out"
+    solo_run
+    grep -qxF "$gated" <<<"$out" || fail "requireApproval exempted: $out"
     gate_cfg '{"mode":"github"}'
     : > "$work/gh.log"
     GH_LOG="$work/gh.log" GH_CHECKS="tests qc-verdict" GH_APPROVALS=0 GH_COLLABORATORS=$solo run
