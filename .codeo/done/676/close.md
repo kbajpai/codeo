@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Opening the pull request.
+PR #678 is open, waiting for the engineer to merge it. Run `/codeo:close` again afterwards.
 
 ## Questions
 
@@ -24,6 +24,14 @@ Proceed and coordinate (asked in the conversation, 2026-12-26).
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — pull request opened
+
+2026-12-26
+
+#678 https://github.com/kbajpai/codeo/pull/678
+
+Went out on `qc.md` round 2: clear.
 
 ## Log
+
+- 2026-12-26 — archived the dossier and opened PR #678 · board: In review on #676 · cost: codeo 1.12.0 · 1m · sonnet-5-6 228k in + 991k cached / 5k out · time: model 0m30s · tools 0m02s · network 0m11s · engineer 0m04s · idle 0m00s · wall 0m47s · on linux-x86_64
