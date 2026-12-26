@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 262
+# codeo-template: 263
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4984,16 +4984,23 @@ upd_agy_plugin_ver() {
 }
 
 # upd_sync_plugin <tag>: bring the host codeo plugin into line with <tag> in each of Claude Code and agy that is
-# installed on the host and already has codeo at a different version. The downloaded installer runs once, with no
-# --engine and no CODEO_HOST_MODE, so that it picks every CLI that has codeo. Under --check, reports what would
-# update and sets upd_extra_changes=1 without writing. Never fails or rolls back the CLI update.
+# installed on the host and already has codeo at a different version. On a single-engine host, the downloaded
+# installer runs once with no --engine and no CODEO_HOST_MODE and never fails the CLI update. When both engines
+# have codeo installed, each stale engine runs its own installer invocation (--engine claude, then --engine agy)
+# so a failure in one does not stop the other; the output names which engine updated and which failed, and
+# upd_plugin_failed=1 makes cmd_update exit non-zero without rolling back the CLI update. Under --check, reports
+# what would update and sets upd_extra_changes=1 without writing.
 upd_extra_changes=0
+upd_plugin_failed=0
 upd_home_c=""
 upd_sync_plugin() {
-    local tag=$1 cur agy want what inst out rc=0 last got want_hash
+    local tag=$1 cur_raw agy_raw cur agy both_engines=0 want what inst out rc=0 last got want_hash
     [[ -z "$upd_cli_only" && "$(upd_mode)" == releases && -n "$tag" ]] || return 0
-    cur=$(upd_host_plugin_ver)
-    agy=$(upd_agy_plugin_ver)
+    cur_raw=$(upd_host_plugin_ver)
+    agy_raw=$(upd_agy_plugin_ver)
+    [[ -n "$cur_raw" && -n "$agy_raw" ]] && both_engines=1
+    cur=$cur_raw
+    agy=$agy_raw
     want=${tag#v}
     [[ "$cur" != "$want" ]] || cur=""
     [[ "$agy" != "$want" ]] || agy=""
@@ -5010,7 +5017,12 @@ upd_sync_plugin() {
     inst=$upd_tmp/install.sh
     if ! upd_fetch install.sh "$inst" || [[ ! -s "$inst" || "$(head -c2 "$inst")" != "#!" ]]; then
         prog_transient_clear
-        upd_note "could not download install.sh to update the host plugin to $tag"
+        if [[ $both_engines -eq 1 ]]; then
+            echo "codeo: could not download install.sh to update the host plugins to $tag" >&2 || true
+            upd_plugin_failed=1
+        else
+            upd_note "could not download install.sh to update the host plugin to $tag"
+        fi
         return 0
     fi
     if [[ -n "$upd_have_sums" && -n "${upd_sums[install.sh]-}" ]]; then
@@ -5018,9 +5030,47 @@ upd_sync_plugin() {
         got=$(upd_hash "$inst" 2>/dev/null || true)
         if [[ "$got" != "$want_hash" ]]; then
             prog_transient_clear
-            upd_note "install.sh does not match SHA256SUMS; host plugin was not updated"
+            if [[ $both_engines -eq 1 ]]; then
+                echo "codeo: install.sh does not match SHA256SUMS; host plugins were not updated" >&2 || true
+                upd_plugin_failed=1
+            else
+                upd_note "install.sh does not match SHA256SUMS; host plugin was not updated"
+            fi
             return 0
         fi
+    fi
+    if [[ $both_engines -eq 1 ]]; then
+        if [[ -n "$cur" ]]; then
+            rc=0
+            out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" --engine claude 2>&1 </dev/null) || rc=$?
+            prog_transient_clear
+            if [[ $rc -eq 0 ]]; then
+                upd_say "host Claude plugin v$cur → $tag"
+                upd_say "restart any Claude Code sessions already open to load the plugins"
+            else
+                last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
+                echo "codeo: could not update host Claude plugin to $tag${last:+: $last}" >&2 || true
+                upd_plugin_failed=1
+            fi
+        fi
+        if [[ -n "$agy" ]]; then
+            [[ -z "$cur" || -n "$upd_quiet" ]] || prog_transient_start "updating host agy plugin to $tag..."
+            rc=0
+            out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" --engine agy 2>&1 </dev/null) || rc=$?
+            prog_transient_clear
+            if [[ $rc -eq 0 && "$(upd_agy_plugin_ver)" == "$want" ]]; then
+                upd_say "host agy plugin v$agy → $tag"
+                upd_say "restart any agy sessions already open to load the plugins"
+            elif [[ $rc -eq 0 ]]; then
+                echo "codeo: host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)" >&2 || true
+                upd_plugin_failed=1
+            else
+                last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
+                echo "codeo: could not update host agy plugin to $tag${last:+: $last}" >&2 || true
+                upd_plugin_failed=1
+            fi
+        fi
+        return 0
     fi
     out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" 2>&1 </dev/null) || rc=$?
     prog_transient_clear
@@ -5518,6 +5568,7 @@ cmd_update() {
     local dir self self_dir f name new_ver rc fnum=0 helpers_only=0
     if [[ "$proj_codename" != "$proj_builtin_codename" ]]; then helpers_only=1; fi
     upd_extra_changes=0
+    upd_plugin_failed=0
     upd_home_c=""
     dir=$(home_dir)
     SECONDS=0
@@ -5676,6 +5727,9 @@ cmd_update() {
         fi
         upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
+        if [[ "$upd_plugin_failed" -ne 0 ]]; then
+            return 1
+        fi
         [[ -n "$upd_quiet" || -n "$upd_check" ]] || prog_done_summary "$SECONDS"
         return 0
     fi
@@ -5737,6 +5791,9 @@ cmd_update() {
     upd_sync_homes
     upd_drift_summary "$new_ver"
     upd_plugin_line "$new_ver"
+    if [[ "$upd_plugin_failed" -ne 0 ]]; then
+        return 1
+    fi
     [[ -n "$upd_quiet" ]] || prog_done_summary "$SECONDS"
 }
 

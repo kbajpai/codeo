@@ -810,6 +810,118 @@ t_update_syncs_a_stale_agy_beside_a_current_claude() {
     ! grep -qF 'host plugin v' <<<"$cm_out" || fail "current claude reported: $cm_out"
 }
 
+# both_update_setup <name> <fail-which>: sets up both Claude (v1.0.13) and agy (v1.0.13) stale host plugins,
+# with a stub body_install.sh that honours --engine claude|agy and fails whichever engine <fail-which> names
+# (claude, agy, both, or none).
+both_update_setup() {
+    local name=$1 fail_which=${2:-none}
+    agy_update_setup "$name" 1.0.13
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/plug/.claude-plugin/plugin.json"
+    cat >"$cm_dir/body_install.sh" <<STUB
+#!/bin/bash
+echo "install.sh \$*" >>"$cm_dir/calls"
+eng=""
+args=("\$@")
+for ((i = 0; i < \${#args[@]}; i++)); do
+    if [[ "\${args[i]}" == --engine ]]; then
+        eng="\${args[i + 1]:-}"
+    fi
+done
+if [[ "\$eng" == claude ]]; then
+    if [[ "$fail_which" == claude || "$fail_which" == both ]]; then
+        echo "install: codeo is not installed: stub claude failed" >&2
+        exit 1
+    fi
+    exit 0
+fi
+if [[ "\$eng" == agy ]]; then
+    if [[ "$fail_which" == agy || "$fail_which" == both ]]; then
+        echo "install: codeo stays at v1.0.13 in agy: stub agy failed" >&2
+        exit 1
+    fi
+    f="\$HOME/.gemini/config/plugins/codeo/plugin.json"
+    [[ ! -f "\$f" ]] || printf '{"version":"%s"}\\n' "\${3#v}" >"\$f"
+    exit 0
+fi
+echo "install: unexpected call without --engine: \$*" >&2
+exit 1
+STUB
+}
+
+t_update_both_engines_claude_failure_still_updates_agy() {
+    both_update_setup "$current" claude
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1 (out: $cm_out / err: $cm_err)"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "CLI update was not kept"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine claude' "$cm_dir/calls" || fail "claude install.sh not run: $(cat "$cm_dir/calls")"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine agy' "$cm_dir/calls" || fail "agy install.sh not run: $(cat "$cm_dir/calls")"
+    [[ "$(jq -r .version "$cm_dir/h/.gemini/config/plugins/codeo/plugin.json")" == 1.0.14 ]] || fail "agy plugin not updated"
+    grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "missing agy update line: $cm_out"
+    grep -qF 'restart any agy sessions already open' <<<"$cm_out" || fail "missing agy restart reminder: $cm_out"
+    ! grep -qF 'host Claude plugin' <<<"$cm_out" || fail "claimed Claude updated: $cm_out"
+    ! grep -qF 'Claude Code sessions' <<<"$cm_out" || fail "Claude restart reminder shown: $cm_out"
+    grep -q 'codeo: could not update host Claude plugin to v1\.0\.14: install: codeo is not installed: stub claude failed' <<<"$cm_err" || fail "missing Claude error: $cm_err"
+}
+
+t_update_both_engines_agy_failure_reports_claude_updated() {
+    both_update_setup "$current" agy
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1 (out: $cm_out / err: $cm_err)"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine claude' "$cm_dir/calls" || fail "claude install.sh not run: $(cat "$cm_dir/calls")"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine agy' "$cm_dir/calls" || fail "agy install.sh not run: $(cat "$cm_dir/calls")"
+    [[ "$(jq -r .version "$cm_dir/h/.gemini/config/plugins/codeo/plugin.json")" == 1.0.13 ]] || fail "agy plugin should stay at 1.0.13"
+    grep -qF 'host Claude plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "missing Claude update line: $cm_out"
+    grep -qF 'restart any Claude Code sessions already open' <<<"$cm_out" || fail "missing Claude restart reminder: $cm_out"
+    ! grep -qF 'host agy plugin v' <<<"$cm_out" || fail "claimed agy updated: $cm_out"
+    ! grep -qF 'restart any agy sessions' <<<"$cm_out" || fail "agy restart reminder shown: $cm_out"
+    grep -q 'codeo: could not update host agy plugin to v1\.0\.14: install: codeo stays at v1\.0\.13 in agy: stub agy failed' <<<"$cm_err" || fail "missing agy error: $cm_err"
+}
+
+t_update_both_engines_already_newest_cli_partial_failure() {
+    # Make all CLI files match the release so cmd_update enters the gets == 0 branch.
+    update_same_everything
+    # Re-add both stale plugins and stub install.sh after update_same_everything reset the fixture.
+    rm -f "$cm_dir/bin/jq"
+    printf '#!/bin/bash\necho "agy $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/agy"
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/agy" "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.gemini/config/plugins/codeo" "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/h/.gemini/config/plugins/codeo/plugin.json"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/plug/.claude-plugin/plugin.json"
+    cat >"$cm_dir/body_install.sh" <<STUB
+#!/bin/bash
+echo "install.sh \$*" >>"$cm_dir/calls"
+if [[ " \$* " == *" --engine claude "* ]]; then
+    echo "install: claude failed" >&2
+    exit 1
+fi
+f="\$HOME/.gemini/config/plugins/codeo/plugin.json"
+printf '{"version":"%s"}\\n' "\${3#v}" >"\$f"
+STUB
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "gets==0 exit $cm_status, want 1 (out: $cm_out / err: $cm_err)"
+    grep -qF 'codeo is already the newest version' <<<"$cm_out" || fail "did not enter gets==0 branch: $cm_out"
+    grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "missing agy update line: $cm_out"
+    grep -q 'codeo: could not update host Claude plugin to v1\.0\.14: install: claude failed' <<<"$cm_err" || fail "missing Claude error: $cm_err"
+}
+
+t_update_both_engines_both_succeed() {
+    both_update_setup "$current" none
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, want 0 (out: $cm_out / err: $cm_err)"
+    grep -qF 'host Claude plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "missing Claude line: $cm_out"
+    grep -qF 'restart any Claude Code sessions already open' <<<"$cm_out" || fail "missing Claude restart: $cm_out"
+    grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "missing agy line: $cm_out"
+    grep -qF 'restart any agy sessions already open' <<<"$cm_out" || fail "missing agy restart: $cm_out"
+}
+
 t_update_skew_line_reads_the_agy_plugin_json() {
     local new=9.9.9
     update_setup "$current"
@@ -873,6 +985,10 @@ cases=(
     t_update_check_reports_a_stale_agy_plugin
     t_update_leaves_agy_alone_without_codeo
     t_update_syncs_a_stale_agy_beside_a_current_claude
+    t_update_both_engines_claude_failure_still_updates_agy
+    t_update_both_engines_agy_failure_reports_claude_updated
+    t_update_both_engines_already_newest_cli_partial_failure
+    t_update_both_engines_both_succeed
     t_update_skew_line_reads_the_agy_plugin_json
     t_update_syncs_home_clone_and_reports_worker_drift
     t_update_through_symlink
