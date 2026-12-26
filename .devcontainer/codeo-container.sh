@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 82
+# codeo-template: 84
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -308,8 +308,9 @@ cleanup_export() {
     export_dir=''
 }
 cap_rc=0
-# The EXIT trap also settles the captured log (cap_exit); INT and TERM reach it through exit 130 / 143.
-trap 'cap_rc=$?; cap_spin_stop; cleanup_export; cap_exit "$cap_rc"' EXIT
+# The EXIT trap also settles the captured log (cap_exit) and tears down newly started Compose sidecars on failure;
+# INT and TERM reach it through exit 130 / 143.
+trap 'cap_rc=$?; cap_spin_stop; if [[ "$cap_rc" -ne 0 ]]; then cleanup_started_compose; fi; cleanup_export; cap_exit "$cap_rc"' EXIT
 trap 'cap_spin_stop; cleanup_export; exit 130' INT
 trap 'cap_spin_stop; cleanup_export; exit 143' TERM
 
@@ -418,6 +419,14 @@ request_login() {
     [[ -n "$o" ]] || die 'no login recorded: run codeo serve install'
     [[ "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'the login recorded in serve.conf is not usable: run codeo serve install'
     printf '%s\n' "$o"
+}
+
+# owner_matches <a> <b>: succeed when two GitHub logins match (in any case).
+owner_matches() {
+    local a b
+    a=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [[ "$a" == "$b" ]]
 }
 
 # owner_is_mine <label>: succeed when an owner label is the caller's GitHub login (in any case).
@@ -710,7 +719,8 @@ docker_step() {
     [[ "$rc" -ne 0 ]] || return 0
     if [[ -n "$created_cleanup_name" ]]; then
         docker rm -f "$created_cleanup_name" >/dev/null 2>&1 || true
-        if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$created_cleanup_name"; fi
+        created_now=0
+        cleanup_started_compose
         created_cleanup_name=''
     fi
     last=${err##*$'\n'}
@@ -1390,6 +1400,20 @@ teardown_compose() {
     done < <(docker network ls -q --filter "label=com.docker.compose.project=$name" 2>/dev/null </dev/null || true)
 }
 
+# cleanup_started_compose: tear down Compose sidecars started in this run (idempotent). When a new issue container
+# was created in this run, remove it first so it releases the Compose network endpoint before `compose down`.
+cleanup_started_compose() {
+    if [[ "$cont_compose_started" == 1 && -n "$cont_compose_name" ]]; then
+        if [[ "$created_now" == 1 ]]; then
+            docker rm -f "$cont_compose_name" >/dev/null 2>&1 || true
+            created_now=0
+        fi
+        teardown_compose "$cont_compose_name"
+        cont_compose_started=0
+        cont_compose_name=""
+    fi
+}
+
 # Runtime container config state populated by prepare_container_config and applied by apply_container_runtime.
 allow_privileged=0
 cont_memory=4g
@@ -1398,6 +1422,7 @@ cont_cfg_json=""
 cont_compose_file=""
 cont_compose_body=""
 cont_compose_started=0
+cont_compose_name=""
 cont_cache_targets=""
 cont_extra_n=0
 
@@ -1410,6 +1435,7 @@ prepare_container_config() {
     cont_compose_file=""
     cont_compose_body=""
     cont_compose_started=0
+    cont_compose_name=""
     cont_cache_targets=""
     cont_extra_n=0
     unset cont_extra
@@ -1612,7 +1638,7 @@ apply_container_runtime() {
             cv_owner=$(volume_label "$cvol" codeo.owner) || die "could not read the labels of cache volume $cvol; not reused"
             cv_repo=$(volume_label "$cvol" codeo.repo) || die "could not read the labels of cache volume $cvol; not reused"
             [[ -n "$cv_owner" ]] || die "cache volume $cvol has no owner record; not reused: docker volume rm $cvol once nothing in it is needed"
-            if ! owner_is_mine "$cv_owner" || [[ "$cv_repo" != "$(repo_id)" ]]; then
+            if ! owner_matches "$cv_owner" "$owner" || [[ "$cv_repo" != "$(repo_id)" ]]; then
                 die "cache volume $cvol belongs to $cv_owner (repo ${cv_repo:-unknown}); not reused"
             fi
         else
@@ -1685,6 +1711,7 @@ apply_container_runtime() {
         fi
         cap_step_settle pass
         cont_compose_started=1
+        cont_compose_name=$name
         cont_extra[cont_extra_n++]=--network
         cont_extra[cont_extra_n++]="${name}_default"
         cont_extra[cont_extra_n++]=--label
@@ -1802,7 +1829,7 @@ ensure_container() {
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1 || run_rc=$?
     if [[ "$run_rc" -ne 0 ]]; then
         cap_step_settle fail
-        if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$name"; fi
+        cleanup_started_compose
         exit "$run_rc"
     fi
     cap_step_settle pass
@@ -1836,7 +1863,7 @@ ensure_clone() {
         cap_step_start "cloning repository..."
         if [[ -z "$gh_tok" ]]; then
             { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
-                || { cap_step_settle fail; die "could not clone branch $ref of $(redact_url "$repo_url") into $name"; }
+                || { cap_step_settle fail; cleanup_started_compose; die "could not clone branch $ref of $(redact_url "$repo_url") into $name"; }
         elif ! docker exec -e GIT_TERMINAL_PROMPT=0 "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" >/dev/null 2>&1 </dev/null; then
             # The container's own credentials could not read the repository: fall back to the host token for
             # this one exec by name (never an argv value), with system and global git config disabled and safe
@@ -1845,7 +1872,7 @@ ensure_clone() {
             set -- -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null
             while IFS= read -r line; do set -- "$@" -e "$line"; done < <(gh_git_env gh 0)
             { GH_TOKEN="$gh_tok" docker exec "$@" "$name" git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | cap_sink; } 3>&1 \
-                || { cap_step_settle fail; die "could not clone branch $ref of $(redact_url "$repo_url") into $name"; }
+                || { cap_step_settle fail; cleanup_started_compose; die "could not clone branch $ref of $(redact_url "$repo_url") into $name"; }
         fi
         cap_step_settle pass
         cloned_now=1
@@ -1853,6 +1880,7 @@ ensure_clone() {
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
         [[ "$current" == "$ref" ]] && return 0
         if [[ -n "$current" ]]; then current="'$current'"; else current='(no branch)'; fi
+        cleanup_started_compose
         die "the clone in $name is on $current, not '$ref': remove it (docker rm -f $name; docker volume rm $name, once git status in it shows nothing unpushed) or give the branch it is on"
     fi
 }
@@ -1891,7 +1919,8 @@ run_start() {
         if [[ "$created_now" == 1 ]]; then
             # Fail closed: remove newly created container and tear down sidecars so `codeo shell` cannot bypass refusal.
             docker rm -f "$name" >/dev/null 2>&1 || true
-            if [[ "$cont_compose_started" == 1 ]]; then teardown_compose "$name"; fi
+            created_now=0
+            cleanup_started_compose
         else
             docker stop "$name" >/dev/null 2>&1 || true
         fi
@@ -1983,6 +2012,8 @@ bring_up() {
     ensure_clone "$resolved_name" "$folder" "$2" "$4"
     if [[ "$1" == home && "$cloned_now" == 0 ]]; then home_sync "$resolved_name" "$folder" --no-plugins; fi
     run_start "$resolved_name" "$folder"
+    cont_compose_started=0
+    cont_compose_name=""
     if [[ "$1" == home ]]; then
         cap_done_summary "codeo shell home"
     else
