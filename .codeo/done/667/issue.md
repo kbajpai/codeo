@@ -21,4 +21,4 @@ None — reproduced directly by the engineer immediately after upgrading from v1
 
 ## Log
 
-- 2026-12-26 — filed #667 (https://github.com/kbajpai/codeo/issues/667)
+- 2026-12-26 — filed #667 (https://github.com/kbajpai/codeo/issues/667) · cost: unavailable · time: unavailable

@@ -28,4 +28,4 @@ None.
 
 ## Log
 
-- 2026-12-26 — implemented tasks 1–4 of `docs/plans/667-preserve-legacy-serve-volume-compatibility.md`
+- 2026-12-26 — implemented tasks 1–4 of `docs/plans/667-preserve-legacy-serve-volume-compatibility.md` · cost: unavailable · time: unavailable

@@ -36,4 +36,4 @@ sequenced:  none
 
 ## Log
 
-- 2026-12-26 — planned: docs/plans/667-preserve-legacy-serve-volume-compatibility.md (optional engineering skills unavailable)
+- 2026-12-26 — planned: docs/plans/667-preserve-legacy-serve-volume-compatibility.md (optional engineering skills unavailable) · cost: unavailable · time: unavailable

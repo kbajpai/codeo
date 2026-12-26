@@ -62,4 +62,4 @@ Graded base: 7d39fe7f2b9e630832b0e1e059f6deb504fb44c8
 
 ## Log
 
-- 2026-12-26 — QC round 1 clear (independent review findings resolved and re-verified; all targeted suites and shellcheck green)
+- 2026-12-26 — QC round 1 clear (independent review findings resolved and re-verified; all targeted suites and shellcheck green) · cost: unavailable · time: unavailable
