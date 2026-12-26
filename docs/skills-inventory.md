@@ -1,8 +1,8 @@
 # Skills inventory — the rules that must survive the move
 
-Source: the nine skills: the seven of the pipeline codeo was extracted from (`issue`, `init`, `plan`,
-`implement`, `qc`, `close`, `triage`), read in October 2026, and `cleanup` and `docs`, which were written for codeo
-and have their own `## cleanup` and `## docs` sections. This file holds only the generic part.
+Source: the ten skills: the seven of the pipeline codeo was extracted from (`issue`, `init`, `plan`,
+`implement`, `qc`, `close`, `triage`), read in October 2026, and `cleanup`, `docs` and `release`, which were written for codeo
+and have their own `## cleanup`, `## docs` and `## release` sections. This file holds only the generic part.
 Anything specific to a project (its paths, tools and domain rules) belongs in that project's own
 repository, never here.
 

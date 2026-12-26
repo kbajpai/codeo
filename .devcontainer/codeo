@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 259
+# codeo-template: 261
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -7293,17 +7293,19 @@ with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
 When the project it targets did not come from the current directory,
 it first changes to that project's recorded checkout,
 and exits 2 when the checkout is missing.
-Inside a dev container it refuses to publish and prints the release preview
+Inside a dev container or sandbox it refuses to publish
+and prints the release preview
 (same as \fB\-\-preview\fR) along with the host command to run.
 There is no \fB\-\-yes\fR flag: a live publish always requires interactive
 confirmation on a terminal.
+\fB\-\-dry\-run\fR and \fB\-\-prepare\-only\fR cannot be combined.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
 (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR
 and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR,
-\fBcodeo engine\fR, \fB\-\-engine\fR, \fBcodeo project\fR, \fBcodeo help\fR,
+\fBcodeo engine\fR, \fB\-\-engine\fR, \fB\-\-runtime\fR, \fBcodeo project\fR, \fBcodeo help\fR,
 \fBcodeo completion\fR,
 \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR
 (\fBhome\fR), \fBcodeo open\fR (\fBhome\fR)
@@ -7376,7 +7378,7 @@ or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR,
 .TP
 \fB\-\-date\fR \fIYYYY\-MM\-DD\fR
 With \fBrelease\fR: override the release date stamped into \fBCHANGELOG.md\fR
-and this man page (default today).
+and this man page (default today, UTC).
 .TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
 List what \fBupdate\fR would change, host plugin or home checkout included
@@ -7428,7 +7430,8 @@ when the host has tags, without probing (\fBserve hosts\fR).
 \fB\-\-prepare\-only\fR
 With \fBrelease\fR: prepare, open, and gate the release pull request, print
 the full release summary, and exit 0 without merging or publishing
-(non\-TTY safe; re\-run \fBcodeo release\fR \fIvX.Y.Z\fR on an interactive
+(non\-TTY safe when \fIvX.Y.Z\fR is given or an open release pull request
+is resumed; re\-run \fBcodeo release\fR \fIvX.Y.Z\fR on an interactive
 host terminal to approve, merge, and publish).
 .TP
 \fB\-\-preview\fR
@@ -7510,7 +7513,8 @@ or \fBconfig get\fR of a key your own settings do not hold.
 .B 2
 A usage error, or an engine in \fBCODEO_HOST_MODE\fR or saved
 that is neither \fBclaude\fR nor \fBagy\fR
-(\fBgate\fR and \fBupdate\fR do not exit 2 for such a \fBCODEO_HOST_MODE\fR);
+(\fBgate\fR, \fBrelease\fR and \fBupdate\fR
+do not exit 2 for such a \fBCODEO_HOST_MODE\fR);
 for \fBgate\fR also an invalid setting, a missing prerequisite,
 a refused pull request, or that the effective \fBgate.mode\fR is not
 \fBlocal\fR.
@@ -7518,6 +7522,8 @@ a refused pull request, or that the effective \fBgate.mode\fR is not
 .B 3
 \fBgate\fR: the pull request head or the base branch moved during the run;
 nothing was merged.
+For \fBrelease\fR, the base branch or the release pull request moved during
+validation; nothing was merged.
 .TP
 .B 4
 \fBgate\fR: an infrastructure failure, such as no codeo plugin found
@@ -7528,6 +7534,7 @@ or one without bash 4.3,
 a required review that did not run, the merge call itself,
 or, for \fBnext\fR and \fBwatch\fR, a failed gate whose label \fBgh\fR
 could not remove).
+For \fBrelease\fR, no codeo plugin found.
 .TP
 .B 75
 \fBgate\fR: another run holds the lock.
@@ -7570,7 +7577,8 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CLAUDE_CONFIG_DIR
 Claude Code's configuration directory (default \fB$HOME/.claude\fR),
-where \fBcodeo gate\fR and \fBcodeo update\fR look up the installed plugin.
+where \fBcodeo gate\fR, \fBcodeo release\fR and \fBcodeo update\fR
+look up the installed plugin.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts for a container or sandbox,
