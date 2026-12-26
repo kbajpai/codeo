@@ -1643,37 +1643,39 @@ fi
 
 # home-guard: flag committed settings or container files that set CODEO_HOME_EDITS=allow or
 # CODEO_ALLOW_AGENT_MERGE=allow (bypassing hooks/home-guard.sh for every contributor).
-hg_bad_files=()
-hg_bad_vars=()
-hg_json_files=(.claude/settings.json .gemini/settings.json .agents/settings.json
-    .devcontainer/devcontainer.json templates/containers/.devcontainer/devcontainer.json)
-if git -C "$CODEO_PROJECT_ROOT" ls-files --error-unmatch .claude/settings.local.json >/dev/null 2>&1; then
-    hg_json_files+=(.claude/settings.local.json)
-fi
-hg_sh_files=(.devcontainer/Dockerfile templates/containers/.devcontainer/Dockerfile
-    .devcontainer/scripts/devcontainer-start.sh .sbx/codeo-sandbox.sh)
-for hg_var in CODEO_HOME_EDITS CODEO_ALLOW_AGENT_MERGE; do
-    hg_json_re="\"$hg_var\"[[:space:]]*:[[:space:]]*\"allow\"|(^|[^A-Za-z0-9_])$hg_var=allow([^A-Za-z0-9_]|$)"
-    hg_sh_re="(^|[^A-Za-z0-9_])$hg_var([[:space:]]*=[[:space:]]*[\"']?allow[\"']?|[[:space:]]+[\"']?allow[\"']?)([^A-Za-z0-9_]|$)"
-    hg_var_hit=0
-    for hg_f in "${hg_json_files[@]}"; do
-        [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
-        if grep -v '^[[:space:]]*//' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_json_re"; then
-            hg_var_hit=1
-            [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
-        fi
+if [[ -n ${CODEO_PROJECT_ROOT:-} && -d $CODEO_PROJECT_ROOT ]]; then
+    hg_bad_files=()
+    hg_bad_vars=()
+    hg_json_files=(.claude/settings.json .gemini/settings.json .agents/settings.json
+        .devcontainer/devcontainer.json templates/containers/.devcontainer/devcontainer.json)
+    if git -C "$CODEO_PROJECT_ROOT" ls-files --error-unmatch .claude/settings.local.json >/dev/null 2>&1; then
+        hg_json_files+=(.claude/settings.local.json)
+    fi
+    hg_sh_files=(.devcontainer/Dockerfile templates/containers/.devcontainer/Dockerfile
+        .devcontainer/scripts/devcontainer-start.sh .sbx/codeo-sandbox.sh)
+    for hg_var in CODEO_HOME_EDITS CODEO_ALLOW_AGENT_MERGE; do
+        hg_json_re="\"$hg_var\"[[:space:]]*:[[:space:]]*\"allow\"|(^|[^A-Za-z0-9_])$hg_var=allow([^A-Za-z0-9_]|$)"
+        hg_sh_re="(^|[^A-Za-z0-9_])$hg_var([[:space:]]*=[[:space:]]*[\"']?allow[\"']?|[[:space:]]+[\"']?allow[\"']?)([^A-Za-z0-9_]|$)"
+        hg_var_hit=0
+        for hg_f in "${hg_json_files[@]}"; do
+            [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
+            if grep -v '^[[:space:]]*//' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_json_re"; then
+                hg_var_hit=1
+                [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
+            fi
+        done
+        for hg_f in "${hg_sh_files[@]}"; do
+            [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
+            if grep -v '^[[:space:]]*#' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_sh_re"; then
+                hg_var_hit=1
+                [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
+            fi
+        done
+        ((hg_var_hit == 0)) || hg_bad_vars+=("$hg_var=allow")
     done
-    for hg_f in "${hg_sh_files[@]}"; do
-        [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
-        if grep -v '^[[:space:]]*#' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_sh_re"; then
-            hg_var_hit=1
-            [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
-        fi
-    done
-    ((hg_var_hit == 0)) || hg_bad_vars+=("$hg_var=allow")
-done
-if [[ ${#hg_bad_files[@]} -gt 0 ]]; then
-    report fail home-guard "$(printf '%s, ' "${hg_bad_vars[@]}" | sed 's/, $//') is set in ${hg_bad_files[*]}; remove it from committed settings/container files (keep break-glass overrides in your personal environment or untracked .claude/settings.local.json only)"
+    if [[ ${#hg_bad_files[@]} -gt 0 ]]; then
+        report fail home-guard "$(printf '%s, ' "${hg_bad_vars[@]}" | sed 's/, $//') is set in ${hg_bad_files[*]}; remove it from committed settings/container files (keep break-glass overrides in your personal environment or untracked .claude/settings.local.json only)"
+    fi
 fi
 
 if [[ $markdown -eq 1 ]]; then
