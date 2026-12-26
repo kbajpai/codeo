@@ -1,8 +1,8 @@
-# Issue draft — issue
+# Issue #676 — issue
 
 ## Where this stands
 
-Drafted, waiting for the engineer's answer to Q1 and approval.
+Filed as approved by the engineer.
 
 ## Questions
 
@@ -12,6 +12,7 @@ Drafted, waiting for the engineer's answer to Q1 and approval.
 **Options:** relax the doctor (drafted) · require the review and have the gate merge with an admin bypass.
 
 **Answer:**
+Relax the doctor (approved with the draft).
 
 ## Notes
 
