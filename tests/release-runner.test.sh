@@ -113,7 +113,9 @@ release_head() {
     [[ -z $ref ]] || git -C "$origin" rev-parse "refs/heads/$ref"
 }
 if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
-    echo "{\"reviewDecision\":\"${STUB_REVIEW_DECISION:-}\",\"headRefOid\":\"$(release_head)\",\"baseRefName\":\"main\"}"
+    decision=${STUB_REVIEW_DECISION:-}
+    [[ ! -f "$logdir/require-review" ]] || decision=REVIEW_REQUIRED
+    echo "{\"reviewDecision\":\"$decision\",\"headRefOid\":\"$(release_head)\",\"baseRefName\":\"main\"}"
     exit 0
 fi
 if [[ "${1:-}" == "api" ]]; then
@@ -221,6 +223,8 @@ if [[ "${1:-}" == "api" ]]; then
             fi
             if [[ -n ${STUB_MERGE_LAG_ONCE:-} && ! -f "$logdir/merge-lagged" ]]; then
                 : >"$logdir/merge-lagged"
+                [[ -z ${STUB_LAG_OPEN_THREAD:-} ]] || : >"$logdir/open-thread"
+                [[ -z ${STUB_LAG_REQUIRE_REVIEW:-} ]] || : >"$logdir/require-review"
                 echo "gh: Required status check \"codeo/gate\" is expected. (HTTP 405)" >&2
                 exit 1
             fi
@@ -324,6 +328,7 @@ if [[ "${1:-}" == "settings" ]]; then
 fi
 echo "codeo gate: all 167 linux tests and 29 macOS tests passed"
 [[ -z ${STUB_GATE_OPEN_THREAD:-} ]] || : >"${STUB_LOGDIR:?}/open-thread"
+[[ -z ${STUB_GATE_REQUIRE_REVIEW:-} ]] || : >"${STUB_LOGDIR:?}/require-review"
 if [[ -n ${STUB_GATE_MOVE_MAIN:-} ]]; then
     tmp=$(mktemp -d)
     git clone -q "${STUB_ORIGIN:?}" "$tmp/c"
@@ -768,6 +773,46 @@ STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v
 assert_eq "rc" 1 "$rc"
 assert_contains "msg" "requireApproval" "$err"
 assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+# the guard runs again before a retried merge; codeo/gate is already success, so a refusal turns it to error
+puts() { grep -c '^gh api -X PUT .*/merge ' "$logdir/gh.log" || true; }
+last_status() { grep '/statuses/' "$logdir/gh.log" | tail -n 1 || true; }
+
+case_name="blocked_before_retried_merge"
+make_fixture c23 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_MERGE_LAG_ONCE=1 STUB_LAG_OPEN_THREAD=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "cannot bypass: PR #777 has an unresolved review thread" "$err"
+assert_eq "one merge attempt" 1 "$(puts)"
+assert_contains "last status" "state=error" "$(last_status)"
+assert_contains "status reason" "description=not merged: PR #777 has an unresolved review thread" "$(last_status)"
+
+# a bypass the summary never showed is not used
+case_name="review_required_after_first_check_refused"
+make_fixture c24 1.9.0 "- Fixed bug (#608)." false
+STUB_GATE_REQUIRE_REVIEW=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "re-run 'codeo release v1.9.1'" "$err"
+assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
+assert_eq "no merge attempt" 0 "$(puts)"
+
+case_name="review_required_before_retried_merge_refused"
+make_fixture c25 1.9.0 "- Fixed bug (#608)." false
+STUB_MERGE_LAG_ONCE=1 STUB_LAG_REQUIRE_REVIEW=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "re-run 'codeo release v1.9.1'" "$err"
+assert_eq "one merge attempt" 1 "$(puts)"
+assert_contains "last status" "state=error" "$(last_status)"
+
+case_name="unparseable_base_ruleset_refused"
+make_fixture c26 1.9.0 "- Fixed bug (#608)." false
+mkdir -p "$work/.github/rulesets"
+echo 'not json' >"$work/.github/rulesets/default-branch.json"
+git -C "$work" add -A && git -C "$work" commit -qm "broken ruleset" && git -C "$work" push -q origin main
+STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "requireApproval" "$err"
+assert_eq "no merge attempt" 0 "$(puts)"
 
 if ((failures > 0)); then
     exit 1

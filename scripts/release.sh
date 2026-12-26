@@ -303,8 +303,9 @@ warn_override() {
 
 # require_bypass <root> <owner/repo> <base> <pr> <head_sha> <gate_mode>: GitHub applies an admin's bypass to the
 # REST merge by itself, so this is the only limit there (issue #677). Dies unless the merge needs no bypass or the
-# solo bypass holds; sets GATE_BYPASS and GATE_BYPASS_USER. The config and ruleset are read from origin/<base>.
-require_bypass() {
+# solo bypass holds; returns 1 with GATE_BYPASS_REASON set otherwise, and sets GATE_BYPASS and GATE_BYPASS_USER.
+# The config and ruleset are read from origin/<base>.
+check_bypass() {
     local root=$1 full_repo=$2 base=$3 pr=$4 head=$5 mode=$6
     local cfg=$rel_tmp/base-config.json rules=.github/rulesets/default-branch.json
     local require_approval="" require_gate=true entry="" body=""
@@ -320,23 +321,39 @@ require_bypass() {
             require_approval=true
         elif [[ $entry == 100* ]]; then
             body=$(git -C "$root" show "origin/$base:$rules" 2>/dev/null) || require_approval=true
-            if jq -e '([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1 and ((.bypass_actors // []) | length) == 0' \
-                <<<"$body" >/dev/null 2>&1; then
+            # A file that cannot be parsed counts as requiring approval.
+            if [[ $(jq -rs 'if length == 1 and (.[0] | type) == "object"
+                then .[0] | ([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1
+                    and ((.bypass_actors // []) | length) == 0
+                else true end' <<<"$body" 2>/dev/null) != false ]]; then
                 require_approval=true
             fi
         fi
     fi
     # In github mode codeo/gate is disabled; an unreadable mode keeps the requirement.
     [[ $mode != github ]] || require_gate=false
-    gate_bypass_eval "$full_repo" "$base" "$pr" "$head" "$cfg" "$require_approval" "$require_gate" ||
-        die "PR #$pr needs a review the release cannot bypass: $GATE_BYPASS_REASON"
+    gate_bypass_eval "$full_repo" "$base" "$pr" "$head" "$cfg" "$require_approval" "$require_gate"
 }
 
-# merge_release_pr <root> <owner> <repo> <base> <branch> <pr_num> <base_sha> <pr_head> <tag> <pr_url>
+# recheck_bypass <shown_user> <tag> <check_bypass args...>: check_bypass for a merge the engineer already approved.
+# It also returns 1 when a bypass is now needed that the release summary did not show (<shown_user> empty).
+recheck_bypass() {
+    local shown=$1 tag=$2
+    shift 2
+    check_bypass "$@" || return 1
+    ((!GATE_BYPASS)) || [[ -n $shown ]] || {
+        GATE_BYPASS_REASON="the release summary did not show the bypass; re-run 'codeo release $tag'"
+        return 1
+    }
+}
+
+# merge_release_pr <root> <owner> <repo> <base> <branch> <pr_num> <base_sha> <pr_head> <tag> <pr_url> <gate_mode>
+#   <shown_bypass_user>
 # Sets global merged_sha on success. Retries up to 3 times on GitHub required-status propagation lag;
 # exits 3 if head or base moves, exits 1 on other failures.
 merge_release_pr() {
-    local root=$1 owner=$2 repo=$3 base=$4 branch=$5 pr_num=$6 base_sha=$7 pr_head=$8 tag=$9 pr_url=${10}
+    local root=$1 owner=$2 repo=$3 base=$4 branch=$5 pr_num=$6 base_sha=$7 pr_head=$8 tag=$9 pr_url=${10} gate_mode=${11} shown_user=${12}
+    local refused="" refused_desc=""
     local retries=0 delay=${CODEO_RELEASE_MERGE_RETRY_DELAY:-5}
     local mout="" mrc=0 mlow="" pr_state="" pr_merged="" pr_head_now="" cur_base="" cur_head=""
     merged_sha=""
@@ -375,6 +392,19 @@ merge_release_pr() {
             cur_head=$(git -C "$root" rev-parse "origin/$branch")
             [[ $cur_base == "$base_sha" ]] || die_moved "origin/$base moved from ${base_sha:0:7} to ${cur_base:0:7} while retrying merge; nothing merged"
             [[ $cur_head == "$pr_head" ]] || die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} while retrying merge; nothing merged"
+            if ! recheck_bypass "$shown_user" "$tag" "$root" "$owner/$repo" "$base" "$pr_num" "$pr_head" "$gate_mode"; then
+                refused="PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON"
+                # codeo/gate is already success; GitHub limits a description to 140 characters.
+                if [[ $gate_mode == local ]]; then
+                    refused_desc="not merged: $GATE_BYPASS_REASON"
+                    gh api -X POST "repos/$owner/$repo/statuses/$pr_head" \
+                        -f state=error \
+                        -f context="codeo/gate" \
+                        -f "description=${refused_desc:0:140}" >/dev/null ||
+                        refused+="; could not replace the codeo/gate success status on ${pr_head:0:12}"
+                fi
+                die "$refused"
+            fi
             continue
         fi
         die "could not merge PR #$pr_num ($(head -n 1 <<<"$mout")); check PR state at $pr_url"
@@ -693,7 +723,8 @@ main() {
         else
             eff_gate_mode=$(cd "$root" && bash "$plugin_root/scripts/gate.sh" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
         fi
-        require_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode"
+        check_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" ||
+            die "PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON"
         ((!GATE_BYPASS)) || bypass_user=$GATE_BYPASS_USER
     fi
 
@@ -870,7 +901,8 @@ main() {
     [[ $cur_head == "$pr_head" ]] ||
         die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} since gate validation; re-run 'codeo release $tag'"
 
-    require_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode"
+    recheck_bypass "$bypass_user" "$tag" "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" ||
+        die "PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON"
     if [[ $eff_gate_mode == local ]]; then
         gh api -X POST "repos/$owner/$repo_name/statuses/$pr_head" \
             -f state=success \
@@ -880,7 +912,7 @@ main() {
     fi
 
     merged_sha=""
-    merge_release_pr "$root" "$owner" "$repo_name" "$base_branch" "$branch" "$pr_num" "$base_sha" "$pr_head" "$tag" "$pr_url"
+    merge_release_pr "$root" "$owner" "$repo_name" "$base_branch" "$branch" "$pr_num" "$base_sha" "$pr_head" "$tag" "$pr_url" "$eff_gate_mode" "$bypass_user"
 
     git -C "$root" fetch -q origin "$base_branch" || die "cannot fetch origin/$base_branch after merge"
     git -C "$root" merge-base --is-ancestor "$merged_sha" "origin/$base_branch" 2>/dev/null ||
