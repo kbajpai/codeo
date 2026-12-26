@@ -8,21 +8,9 @@
 
 ## Where this stands
 
-Round 2 (qc send-back) is built and committed. Next: `/codeo:qc`.
+Sent back after a gate failure (`close.md` Round 2). No code change needed; waiting on Q1.
 
 ## Questions
-
-None.
-
-## Notes
-
-- Later work: doctor's exemption ignores the `requireApproval` that `gate.sh` derives from `default-branch.json` when the key is unset, so a drifted 0-approval ruleset can pass doctor while `gate run` refuses.
-- Later work: a non-boolean `gate.requireApproval` is treated as not `true` by the doctor's exemption; `gate.sh` rejects it.
-- Later work: the paragraph in `CONTRIBUTING.md` on the local merge queue is stale about which ruleset rows doctor reads under `local` and about `default branch` requiring 0 approvals.
-- Later work: `authz`, `manpage` and `worktree-pool` tests fail on the base commit `e8e38988`.
-- Later work: the code-owner-on test does not tell `unverified` from `ok`; a markdown-mode assertion would.
-
-- Later work: doctor reads the checkout's config and `default-branch.json`, while `gate.sh run` reads the base branch's trusted copy, so they can differ on a branch that changes either.
 
 ### Q1 — The gate failure does not come from this branch. How should #676 get past it?
 
@@ -44,6 +32,16 @@ Cause: `linux_remote_cmd` starts `gate-linux.sh` as a background job of a non-in
 - b. File and fix the gate defect first, install the fix on the gate machine, then queue #678 again.
 
 **Answer:**
+
+## Notes
+
+- Later work: doctor's exemption ignores the `requireApproval` that `gate.sh` derives from `default-branch.json` when the key is unset, so a drifted 0-approval ruleset can pass doctor while `gate run` refuses.
+- Later work: a non-boolean `gate.requireApproval` is treated as not `true` by the doctor's exemption; `gate.sh` rejects it.
+- Later work: the paragraph in `CONTRIBUTING.md` on the local merge queue is stale about which ruleset rows doctor reads under `local` and about `default branch` requiring 0 approvals.
+- Later work: `authz`, `manpage` and `worktree-pool` tests fail on the base commit `e8e38988`.
+- Later work: the code-owner-on test does not tell `unverified` from `ok`; a markdown-mode assertion would.
+
+- Later work: doctor reads the checkout's config and `default-branch.json`, while `gate.sh run` reads the base branch's trusted copy, so they can differ on a branch that changes either.
 
 ## Outcome
 
