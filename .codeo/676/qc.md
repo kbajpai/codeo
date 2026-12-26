@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 sent the change back to `/codeo:plan` (F1).
+Round 2 is clear. Next: `/codeo:close`.
 
 ## Questions
 
@@ -64,6 +64,48 @@ Outside the diff, once: the `CONTRIBUTING.md:77` paragraph on the local merge qu
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-26
+
+Graded base: a624fb84d01cf99a61970b5455cde831dc79bdc4
+
+Graded head: 34e824f57a7ce3c64dcfae1abad96060c60ef98e. `overlap.sh 676` and `overlap.sh --outside 676` printed nothing.
+
+**Scope.** `scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`.
+
+**Commands.** Each suite's `build` exited 0.
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | exit 0 |
+| `bash tools/shellcheck.sh` | exit 0 |
+| `bash tests/run.sh` | exit 1 — `failed: authz.test.sh manpage.test.sh worktree-pool.test.sh` |
+| `bash tests/mac-check.sh` | exit 1 — `failed: worktree-pool.test.sh`; run in the Linux container, not on a Mac |
+| `bash tests/run.sh authz manpage worktree-pool` on a clone at `a624fb84` | exit 1 — the same three files, with the same failure lines |
+
+The three failures happen on the base commit too and are in no file this branch changes. They are load-bearing: `codeo gate` runs the same suites.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Solo repository, local mode, 0 approvals: `ruleset-review` does not fail and doctor can exit 0 | met — except where the gate itself requires an approval, where the row fails by design | `doctor_ruleset_review_solo_local`, the `ok` cases with exit 0; `scripts/doctor.sh:1141-1147` |
+| Multi-developer repository, local mode, 0 approvals: still fails | met | same test, two-writer and second-page cases |
+| `github` mode behaves as before | met | same test, last case; `scripts/doctor.sh:1130` |
+| Tests cover these, and `docs/troubleshooting.md` describes the rule | met | same test; `docs/troubleshooting.md:436` |
+
+**Documentation check.** The pages the plan named say what the code does, apart from G2-G4. `docs/setting-up.md` was not named and is now incomplete (G1).
+
+**Round 1 findings.** F1 (blocking in round 1) — fixed by 5af10d09. F2 — fixed by 902070b6. F3 — fixed by 5af10d09. F4 — fixed by 5af10d09.
+
+**Findings.** Independent review on opus: no critical or important defect; its verdict was "with fixes", for G1, G2 and G4.
+
+- G1 (non-blocking, `/codeo:plan`) — `docs/setting-up.md:81` and `:213` say `ruleset-review` fails until the base branch requires a reviewed pull request, with no exception.
+- G2 (non-blocking, `/codeo:plan`) — `docs/skills.md:408` omits `ruleset-review` from the rows that can be ⚠️, and `docs/skills.md:408` and `docs/configuration.md:131` state the exemption without its 0-approval and gate conditions (the linked entry has them).
+- G3 (non-blocking, `/codeo:plan`) — `scripts/doctor.sh:1143-1144`: the code-owner warning says owned files are blocked even with no CODEOWNERS file.
+- G4 (non-blocking, `/codeo:plan`) — `docs/troubleshooting.md:436` offers `gate.requireApproval: false` as a fix without saying it only clears the row with one writer.
+- G5 (non-blocking, `/codeo:implement`) — no test asserts the `gate` row for a `null` key or a symlinked ruleset file.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-26 — round 1: back to plan (F1) · cost: codeo 1.12.0 · 9m · opus-5-6 330k in + 1.4M cached / 11k out · sonnet-5-6 56k in + 1.7M cached / 6k out · time: model 8m57s · tools 0m08s · network 0m02s · engineer 0m03s · idle 0m00s · wall 9m10s · on linux-x86_64
+- 2026-12-26 — round 2: clear · cost: codeo 1.12.0 · 8m · opus-5-6 462k in + 1.2M cached / 13k out · sonnet-5-6 36k in + 1M cached / 3k out · time: model 8m26s · tools 0m05s · network 0m01s · engineer 0m00s · idle 0m00s · wall 8m32s · on linux-x86_64
