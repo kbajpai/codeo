@@ -1,4 +1,4 @@
-.\" codeo-template: 123
+.\" codeo-template: 124
 .TH CODEO 1 "2026-12-26" "codeo 1.10.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -321,9 +321,9 @@ Apart from a pool's workers, which \fBcodeo\-pool.sh\fR lists,
 it needs no script (worktrees are listed only
 when \fBcodeo\-worktree.sh\fR is installed) and no download,
 and it starts nothing.
-Docker or sbx failing to list is reported on stderr
-and what the other shows is still printed;
-a failure to list worktrees is silent.
+Docker, sbx or worktrees failing to list is reported on stderr,
+what the others show is still printed,
+and the exit status is 1.
 A detail that cannot be read prints \fB\-\fR
 and does not change the exit status.
 .IP
@@ -1017,7 +1017,7 @@ Success.
 .B 1
 A failure: a refusal, a failed download or lookup,
 a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR,
-a failed proof of \fBdone\fR, or docker, sbx
+a failed proof of \fBdone\fR, or docker, sbx, worktrees
 or a pool host failing to list in \fBcodeo list\fR or \fBcodeo ls\fR,
 which still prints what it can
 (also when neither docker nor sbx is installed
