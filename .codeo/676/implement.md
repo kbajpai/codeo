@@ -1,0 +1,39 @@
+# Issue #676 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/676 |
+| Branch | `fix/676-doctor-do-not-fail-ruleset` |
+| Updated | 2026-12-26 |
+
+## Where this stands
+
+Both plan tasks are built and committed. Next: `/codeo:qc`.
+
+## Questions
+
+None.
+
+## Notes
+
+- Later work: doctor's exemption ignores the `requireApproval` that `gate.sh` derives from `default-branch.json` when the key is unset, so a drifted 0-approval ruleset can pass doctor while `gate run` refuses.
+- Later work: a non-boolean `gate.requireApproval` is treated as not `true` by the doctor's exemption; `gate.sh` rejects it.
+- Later work: the paragraph in `CONTRIBUTING.md` on the local merge queue is stale about which ruleset rows doctor reads under `local` and about `default branch` requiring 0 approvals.
+- Later work: `authz`, `manpage` and `worktree-pool` tests fail on the base commit `e8e38988`.
+- Later work: the code-owner-on test does not tell `unverified` from `ok`; a markdown-mode assertion would.
+
+## Outcome
+
+**Built.** `ruleset-review` is exempt for a repository with one push-capable collaborator under committed `gate.mode` `local` with 0 required approvals (8b12b032): `scripts/doctor.sh`, the gh stub and `tests/doctor-3.test.sh`.
+
+**Documentation.** `docs/troubleshooting.md` (`ruleset-review`) and `changelog.d/676.md` (bd7af47d).
+
+**Build.** Every suite's `build` (`true`) exits 0. During the tasks, `shellcheck` passed; `bash tests/run.sh` failed only in `authz`, `manpage` and `worktree-pool`, which fail the same way at `e8e38988`.
+
+**Deviations.** The plan expected `bash tests/run.sh` to exit 0; it does not, for the reason above. Task 2 had no separate reviewer; the whole-branch review gave its verdict (no Critical or Important findings, ready to merge).
+
+**In flight.** #665's footprint, pushed after this round started, shares `glob:changelog.d/**` with this one; each writes its own fragment.
+
+## Log
+
+- 2026-12-26 — built both tasks (`superpowers:subagent-driven-development`) · cost: codeo 1.12.0 · 18m · sonnet-5-6 311k in + 4.9M cached / 31k out · time: model 17m40s · tools 0m05s · network 0m15s · engineer 0m00s · idle 0m00s · wall 18m00s · on linux-x86_64
