@@ -777,6 +777,15 @@ doctor_ruleset_review_solo_local() {
         "$plugin_root/templates/rulesets/default-branch.json" > "$tpl"
     solo_run
     grep -qxF "$ok" <<<"$out" || fail "bypass actor not exempt: $out"
+    jq -n '{rules: [{type: "pull_request", parameters: {required_approving_review_count: 0}}]}' > "$tpl"
+    solo_run
+    grep -qxF "$ok" <<<"$out" || fail "a ruleset requiring 0 approvals not exempt: $out"
+    jq -n '{rules: [(0, 1) | {type: "pull_request", parameters: {required_approving_review_count: .}}]}' > "$tpl"
+    solo_run
+    grep -qxF "$gated" <<<"$out" || fail "the highest approval count was not used: $out"
+    jq 'del(.bypass_actors)' "$plugin_root/templates/rulesets/default-branch.json" > "$tpl"
+    solo_run
+    grep -qxF "$gated" <<<"$out" || fail "a ruleset without bypass_actors exempted: $out"
     rm -f "$tpl"
     cp "$plugin_root/templates/rulesets/default-branch.json" "$work/outside-ruleset.json"
     ln -s "$work/outside-ruleset.json" "$tpl"
