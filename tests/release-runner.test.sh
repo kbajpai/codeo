@@ -150,7 +150,9 @@ if [[ "${1:-}" == "api" ]]; then
             exit 0
             ;;
         "GET repos/"*"/rules/branches/"*)
-            echo "[{\"type\":\"pull_request\",\"ruleset_id\":1,\"parameters\":{\"required_approving_review_count\":1}},{\"ruleset_id\":2,${gate_rule#\{}]"
+            checks_rule=",{\"ruleset_id\":2,${gate_rule#\{}"
+            [[ -z ${STUB_NO_GATE_RULE:-} ]] || checks_rule=""
+            echo "[{\"type\":\"pull_request\",\"ruleset_id\":1,\"parameters\":{\"required_approving_review_count\":1}}$checks_rule]"
             exit 0
             ;;
         "GET repos/"*"/rulesets/1")
@@ -323,7 +325,11 @@ EOF
 set -euo pipefail
 echo "gate $*" >>"${STUB_LOGDIR:?}/gate.log"
 if [[ "${1:-}" == "settings" ]]; then
-    echo "mode=${STUB_GATE_MODE:-local}"
+    mode=${STUB_GATE_MODE:-local}
+    if [[ -n ${STUB_GATE_MODE_LATER:-} ]] && (($(grep -c '^gate settings' "$STUB_LOGDIR/gate.log") > 1)); then
+        mode=$STUB_GATE_MODE_LATER
+    fi
+    echo "mode=$mode"
     exit 0
 fi
 echo "codeo gate: all 167 linux tests and 29 macOS tests passed"
@@ -764,6 +770,24 @@ STUB_GATE_MODE=github STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_GATE_OPEN_THREAD
 assert_eq "rc" 1 "$rc"
 assert_contains "msg" "unresolved review thread" "$err"
 assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+case_name="mode_read_again_after_approval"
+make_fixture c28 1.9.0 "- Fixed bug (#608)." false
+STUB_GATE_MODE_LATER=github STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 0 "$rc"
+assert_contains "merged" "PUT repos/kbajpai/codeo/pulls/777/merge" "$(cat "$logdir/gh.log")"
+assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
+
+case_name="github_mode_does_not_ask_for_the_gate_ruleset"
+make_fixture c29 1.9.0 "- Fixed bug (#608)." false
+STUB_NO_GATE_RULE=1 STUB_GATE_MODE=github STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "github rc" 0 "$rc"
+assert_contains "merged" "PUT repos/kbajpai/codeo/pulls/777/merge" "$(cat "$logdir/gh.log")"
+make_fixture c30 1.9.0 "- Fixed bug (#608)." false
+STUB_NO_GATE_RULE=1 STUB_GATE_MODE=local STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "local rc" 1 "$rc"
+assert_contains "local msg" "codeo/gate" "$err"
 assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
 
 case_name="prepare_only_skips_guard"

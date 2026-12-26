@@ -301,6 +301,14 @@ warn_override() {
     echo "codeo release: warning: $name is set ($val); it replaces the default command" >&2
 }
 
+# read_gate_mode <root>: the effective gate mode, or nothing when it cannot be read.
+read_gate_mode() {
+    local root=$1
+    local cmd=(bash "$plugin_root/scripts/gate.sh")
+    [[ -z ${CODEO_RELEASE_GATE_CMD:-} ]] || cmd=("$CODEO_RELEASE_GATE_CMD")
+    (cd "$root" && "${cmd[@]}" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || true
+}
+
 # check_bypass <root> <owner/repo> <base> <pr> <head_sha> <gate_mode>: GitHub applies an admin's bypass to the
 # REST merge by itself, so this is the only limit there (issue #677). Returns 0 when the merge needs no bypass or
 # the solo bypass holds, setting GATE_BYPASS and GATE_BYPASS_USER; returns 1 with GATE_BYPASS_REASON set otherwise.
@@ -728,11 +736,7 @@ main() {
     # A merge the guard would refuse stops here, before the long gate run; it is checked again after approval.
     local eff_gate_mode="" bypass_user=""
     if ((!dry_run && !prepare_only)); then
-        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-            eff_gate_mode=$(cd "$root" && "$CODEO_RELEASE_GATE_CMD" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
-        else
-            eff_gate_mode=$(cd "$root" && bash "$plugin_root/scripts/gate.sh" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
-        fi
+        eff_gate_mode=$(read_gate_mode "$root")
         check_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" ||
             die "PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON"
         ((!GATE_BYPASS)) || bypass_user=$GATE_BYPASS_USER
@@ -911,6 +915,8 @@ main() {
     [[ $cur_head == "$pr_head" ]] ||
         die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} since gate validation; re-run 'codeo release $tag'"
 
+    # The mode may have changed while the release waited; the statuses and the merge follow the current one.
+    eff_gate_mode=$(read_gate_mode "$root")
     recheck_bypass "$bypass_user" "$tag" "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" ||
         refuse_approved_merge "$owner/$repo_name" "$pr_head" "$eff_gate_mode"
     if [[ $eff_gate_mode == local ]]; then
