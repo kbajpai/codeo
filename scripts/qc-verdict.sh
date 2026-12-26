@@ -31,6 +31,7 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 source "$script_dir/../lib/env.sh"
+source "$script_dir/../lib/markdown.sh"
 # state_rel is a git pathspec relative to the repo root; from a subdirectory it would match nothing.
 [[ -n $CODEO_PROJECT_ROOT ]] || codeo_die "not inside a git repository"
 cd "$CODEO_PROJECT_ROOT"
@@ -83,37 +84,10 @@ fail() {
     failures=$((failures + 1))
 }
 
-# unfence_outcome: reads a markdown document on stdin, strips trailing CR, and prints the body of
-# its '## Outcome' section (up to the next level-1 or level-2 ATX heading outside fenced blocks),
-# replacing lines inside or delimiting ``` / ~~~ fenced blocks with empty lines so fenced headings
-# and fenced verdict spans cannot spoof round or decision parsing.
+# unfence_outcome: reads a markdown document on stdin and prints the non-fenced body of its
+# '## Outcome' section via the shared fence-aware parser (lib/markdown.sh).
 unfence_outcome() {
-    awk '
-        function run(s, c,   n) { n = 0; while (substr(s, n + 1, 1) == c) n++; return n }
-        {
-            sub(/\r$/, "")
-            if (fence_len == 0) {
-                c = substr($0, 1, 1)
-                if ((c == "`" || c == "~") && run($0, c) >= 3) {
-                    fence_char = c; fence_len = run($0, c)
-                    if (in_outcome) print ""
-                    next
-                }
-                if (!in_outcome && $0 ~ /^## Outcome[[:space:]]*$/) {
-                    in_outcome = 1
-                    next
-                }
-                if (in_outcome && $0 ~ /^##? /) {
-                    exit
-                }
-                if (in_outcome) print $0
-            } else {
-                n = run($0, fence_char)
-                rest = substr($0, n + 1)
-                if (n >= fence_len && rest ~ /^[ \t]*$/) fence_len = 0
-                if (in_outcome) print ""
-            }
-        }'
+    codeo_md_section Outcome
 }
 
 # glob_to_regex <glob>: translates a repo-relative path glob (scope.sh semantics: * within segment,
@@ -182,9 +156,9 @@ while IFS= read -r path; do
     [[ -n $path ]] || continue
     content=$(git show "$head_ref:$path")
 
-    # The '## Outcome' section, fence-aware, up to (not including) the next level-1 or level-2
-    # heading outside fenced blocks. A line starting '### ' (three '#') does not match '^##? ',
-    # so the round headings inside stay in scope while fenced examples are stripped.
+    # The '## Outcome' section, fence-aware (lib/markdown.sh), up to (not including) the next
+    # level-1 or level-2 heading outside fenced blocks. A line starting '### ' (three '#') does
+    # not match '^##? ', so the round headings inside stay in scope while fenced examples are stripped.
     outcome=$(unfence_outcome <<<"$content")
 
     round_headings=$(grep -nE '^### Round [0-9]+' <<<"$outcome" || true)

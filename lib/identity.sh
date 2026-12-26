@@ -12,6 +12,9 @@
 #   codeo_owner_of_init F  prints the owner login recorded in dossier file F (last resume line, else Owner row)
 #   codeo_owner_date_of_init F  prints the date of the last accepted resume line in F, else nothing
 
+# shellcheck source=markdown.sh
+source "$(dirname "${BASH_SOURCE[0]}")/markdown.sh"
+
 codeo_is_web_session() { [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; }
 
 codeo_whoami() {
@@ -33,22 +36,25 @@ codeo_whoami() {
 }
 
 # codeo_owner_of_init <init.md path>: prints the owner login of a dossier. The login on the LAST
-# "- <date> — resumed: by <login> after " line wins, else the "| Owner | <login> |" row of the
-# header table (spacing and backticks around the login tolerated), else nothing. Always exits 0.
+# "- <date> — resumed: by <login> after " line under `## Log` (or any non-fenced line when the file
+# has no `## Log` section) wins, else the "| Owner | <login> |" row of the header table before the
+# first `## ` heading (spacing and backticks around the login tolerated), else nothing. Fenced code
+# blocks are ignored. Always exits 0.
 codeo_owner_of_init() {
     local file=$1 owner
     [[ -f $file ]] || return 0
-    owner=$(sed -n 's/^- [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\} — resumed: by \([^ ]\{1,\}\) after .*/\1/p' "$file" | tail -n1)
-    [[ -n $owner ]] || owner=$(sed -n 's/^| *Owner *| *`\{0,1\}\([^ |`]\{1,\}\)`\{0,1\} *|.*/\1/p' "$file" | head -n1)
+    owner=$(codeo_md_section_or_all Log < "$file" | sed -n 's/^- [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\} — resumed: by \([^ ]\{1,\}\) after .*/\1/p' | tail -n1)
+    [[ -n $owner ]] || owner=$(codeo_md_preamble < "$file" | sed -n 's/^| *Owner *| *`\{0,1\}\([^ |`]\{1,\}\)`\{0,1\} *|.*/\1/p' | head -n1)
     [[ -z $owner ]] || printf '%s\n' "$owner"
     return 0
 }
 
 # codeo_owner_date_of_init <init.md path>: prints the YYYY-MM-DD of the LAST resume line whose login
-# is accepted; nothing when the owner comes from the Owner row or there is none. Always exits 0.
+# is accepted (under `## Log`, ignoring fenced code blocks); nothing when the owner comes from the
+# Owner row or there is none. Always exits 0.
 codeo_owner_date_of_init() {
     local file=$1
     [[ -f $file ]] || return 0
-    sed -n 's/^- \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\) — resumed: by [^ ]\{1,\} after .*/\1/p' "$file" | tail -n1
+    codeo_md_section_or_all Log < "$file" | sed -n 's/^- \([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\) — resumed: by [^ ]\{1,\} after .*/\1/p' | tail -n1
     return 0
 }

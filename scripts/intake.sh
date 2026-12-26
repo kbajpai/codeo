@@ -198,7 +198,7 @@ cd "$CODEO_PROJECT_ROOT"
 branch=codeo/intake
 # Relative to the project root: git trees and every path the pipeline records are relative.
 base=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}/intake
-attempts=3
+attempts=6
 # release-all defers its onLeaseChange and runs it once at the end if any removal asked for one.
 # One that exits through push_failed or die after publishing a removal drops that pending run:
 # acceptable, as the command is best effort.
@@ -220,6 +220,40 @@ env_resource=
 
 die() { echo "intake: $*" >&2; exit 1; }
 
+# Randomized sub-second backoff between push retries to reduce lockstep contention across concurrent developers.
+retry_backoff() {
+    local attempt=$1
+    [[ ${CODEO_INTAKE_BACKOFF:-1} != 0 ]] || return 0
+    local ms=$((attempt * 50 + RANDOM % 100))
+    local sec=$((ms / 1000)) frac=$((ms % 1000))
+    sleep "$(printf '%d.%03d' "$sec" "$frac")"
+}
+
+# Collapse CR, LF, and TAB to spaces and trim outer whitespace so values written to lease files
+# cannot inject extra key: value lines.
+sanitize_line() { printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/^ *//; s/ *$//'; }
+
+# Strict allowlist for intake commit <dir>, --drop, and restore <dir>:
+# allows triage, cleanup, numeric issue dirs, and new-<slug>.<login> (plus cleanup/removed/<N>.md
+# for --drop); rejects /, ., .., leases, and arbitrary nested paths.
+validate_intake_dir() {
+    local label=$1 d=${2:-}
+    [[ -n $d ]] || die "$label must not be empty"
+    if [[ $label == "--drop directory" && $d =~ ^cleanup/removed/[0-9]+\.md$ ]]; then
+        return 0
+    fi
+    if [[ $d == */* || $d == "." || $d == ".." || $d == "leases" ]]; then
+        die "invalid $label '$d': must be triage, cleanup, an issue number, or new-<slug>.<login>"
+    fi
+    if [[ $d == "triage" || $d == "cleanup" || $d =~ ^[0-9]+$ || $d =~ ^new-[a-z0-9-]+\.[A-Za-z0-9-]+$ ]]; then
+        return 0
+    fi
+    if [[ $d =~ ^new-[a-z0-9-]+$ ]]; then
+        die "$d names no owner: rename it to $d.<your login> (git mv) and run it again"
+    fi
+    die "invalid $label '$d': must be triage, cleanup, an issue number, or new-<slug>.<login>"
+}
+
 # The login of whoever is acting, or the one `codeo:` line of codeo_whoami and exit 1. A draft
 # directory (new-<slug>.<login>), run-file, commit triage|cleanup and the lease write verbs need it;
 # commit <N> and restore never call gh.
@@ -234,16 +268,25 @@ me_row() {
 }
 me() { local row; row=$(me_row) || exit 1; printf '%s\n' "${row%%$'\t'*}"; }
 
-# Refuses a new-*.<login> directory that is not the caller's. A login and a slug hold letters, digits
-# and hyphens, never a dot, so everything after the first dot is the owner, compared without regard to case. A
-# new-* name with no dot names no owner and is refused.
+# Verified GitHub User login required before mutating drafts or shared triage/cleanup runs.
+me_verified() {
+    local row login type
+    row=$(me_row) || exit 1
+    login=${row%%$'\t'*}
+    type=${row#*$'\t'}
+    [[ $type == User ]] || die "$login is not verified ($type) — a verified GitHub login is required to commit drafts or triage/cleanup runs"
+    printf '%s\n' "$login"
+}
+
+# Refuses a new-*.<login> directory that is not the caller's (and requires a verified User login).
+# A login and a slug hold letters, digits and hyphens, never a dot, so everything after the first dot
+# is the owner, compared without regard to case. A new-* name with no dot names no owner and is refused.
 guard_draft() {
-    local d=$1 owner
+    local d=$1 owner who
     [[ $d == new-* ]] || return 0
     [[ $d == *.* ]] || die "$d names no owner: rename it to $d.<your login> (git mv) and run it again"
     owner=${d#*.}
-    local who
-    who=$(me) || exit 1
+    who=$(me_verified) || exit 1
     [[ $(lc "$owner") == "$(lc "$who")" ]] || die "$d belongs to $owner, not $who"
 }
 
@@ -406,6 +449,7 @@ abort_take() {
             attempt=0
             break
         fi
+        ((attempt < attempts)) && retry_backoff "$attempt"
     done
     if ((attempt)); then
         echo "intake: could not remove #$hook_issue's lease on $hook_resource — release it with: intake.sh lease release $hook_resource $hook_issue" >&2
@@ -464,7 +508,7 @@ life_evidence=
 # age, is not).
 life_unreadable=
 sign_of_life() {
-    local since branch_name t now listed
+    local since branch_name t now listed life_ref nofh=
     now=$(date -u +%s)
     life=0 life_evidence="no sign of life recorded" life_unreadable=
     since=$(field "$1" "$2" since)
@@ -474,14 +518,19 @@ sign_of_life() {
     fi
     branch_name=$(field "$1" "$2" branch)
     [[ -n $branch_name && $branch_name != -* ]] && git check-ref-format "refs/heads/$branch_name" 2>/dev/null || return 0
-    if git fetch -q origin "refs/heads/$branch_name" 2>/dev/null; then
-        t=$(git log -1 --format=%ct FETCH_HEAD 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] || { life_unreadable=$branch_name; return 0; }
+    life_ref="refs/codeo/intake-life/$$"
+    if [[ $(git fetch -h 2>&1) == *write-fetch-head* ]]; then nofh=--no-write-fetch-head; fi
+    if git fetch -q ${nofh:+"$nofh"} origin "+refs/heads/$branch_name:$life_ref" 2>/dev/null; then
+        t=$(git log -1 --format=%ct "$life_ref" 2>/dev/null) || t=
+        git update-ref -d "$life_ref" 2>/dev/null || true
+        [[ $t =~ ^[0-9]+$ ]] || { life_unreadable=$branch_name; return 0; }
         ((t <= now)) || t=$now
         if ((t > life)); then
             life=$t life_evidence="the tip of $branch_name on origin"
         fi
         return 0
     fi
+    git update-ref -d "$life_ref" 2>/dev/null || true
     # The fetch failed: only an origin that answers and has no such branch makes it absent.
     if listed=$(git ls-remote --heads origin "refs/heads/$branch_name" 2>/dev/null); then
         while read -r _ ref; do
@@ -531,16 +580,21 @@ holder_live() {
 # (up to the Date column) is read conservatively so any weak fragment keeps the row weak. Within
 # one tier the later Date wins; a tie keeps the local row.
 merge_ledger() {
-    local parent=$1 ledger=$base/triage/ledger.md theirs merged
+    local parent=$1 ledger=$base/triage/ledger.md theirs merged local_clean
     [[ -n $parent && -f $ledger ]] || return 0
     theirs=$(mktemp)
     merged=$(mktemp)
-    if git show "$parent:$ledger" > "$theirs" 2>/dev/null; then
+    local_clean=$(mktemp)
+    if git show "$parent:$ledger" 2>/dev/null | tr -d '\r' > "$theirs" && [[ -s $theirs ]]; then
+        tr -d '\r' < "$ledger" > "$local_clean"
         awk -F'|' '
-            function keep(line,   f, n, key, d, dec, w, j, take) {
-                n = split(line, f, "|"); key = f[2]; d = f[n - 1]
+            function keep(line,   norm, f, n, key, d, dec, w, j, take) {
+                norm = line
+                gsub(/\\\|/, "\001", norm)
+                n = split(norm, f, "|"); key = f[2]; d = f[n - 1]
                 gsub(/ /, "", key); gsub(/ /, "", d)
-                # A "|" in a cell splits it; read every fragment from the Decision on conservatively.
+                # A raw "|" in a cell splits it; escaped "\|" stays inside its cell.
+                # Read every fragment from the Decision on conservatively.
                 w = 0
                 for (j = (n > 5 ? 4 : n - 2); j <= n - 2; j++) {
                     dec = tolower(f[j]); sub(/^[ \t]+/, "", dec)
@@ -558,14 +612,14 @@ merge_ledger() {
                 for (i = 1; i <= h; i++) print head[i]
                 for (i = 1; i <= count; i++) print row[order[i]]
                 for (i = 1; i <= t; i++) print tail[i]
-            }' "$theirs" "$ledger" > "$merged"
+            }' "$theirs" "$local_clean" > "$merged"
         cat "$merged" > "$ledger"
     fi
-    rm -f "$theirs" "$merged"
+    rm -f "$theirs" "$merged" "$local_clean"
 }
 
 push_failed() {
-    local why="$branch is committed locally but not on origin"
+    local why="no commit reached origin, and local $branch was not advanced"
     [[ ${1:-} != lease ]] || why="no lease change reached origin, and none was kept locally"
     echo "intake: PUSH FAILED after $attempts attempts — $why" >&2
     exit 3
@@ -687,15 +741,21 @@ run_file() {
 commit() {
     local dir=${1:?dir} message=${2:?message} drop=
     shift 2
-    [[ ${1:-} == --drop ]] && drop=${2:?old dir}
+    if [[ ${1:-} == --drop ]]; then
+        drop=${2:?old dir}
+        shift 2
+    fi
+    (($# == 0)) || die "usage: intake.sh commit <dir> <message> [--drop <old-dir>]"
+    validate_intake_dir "directory" "$dir"
+    [[ -z $drop ]] || validate_intake_dir "--drop directory" "$drop"
     guard_draft "$dir"
     [[ -z $drop || $drop == "$dir" ]] || guard_draft "$drop"
     [[ -d $base/$dir ]] || die "$base/$dir does not exist"
     # triage and cleanup hold several engineers' run files: only the caller's own go in, so a stale
-    # local copy of anyone else's never overwrites origin's.
+    # local copy of anyone else's never overwrites origin's, and a verified GitHub login is required.
     local -a paths=("$base/$dir")
     local who=
-    if [[ $dir == triage || $dir == cleanup ]]; then who=$(me) || exit 1; fi
+    if [[ $dir == triage || $dir == cleanup ]]; then who=$(me_verified) || exit 1; fi
 
     fetch_mode='stale-ok'
     local attempt parent new
@@ -716,17 +776,18 @@ commit() {
         if [[ $new == "$parent" ]]; then echo "intake: nothing to commit for $dir"
         else echo "intake: committed $dir as ${new:0:7}"
         fi
-        # Kept locally on a refusal, as the PUSH FAILED line says: the dossier is the engineer's
-        # work, and the next commit's push carries it.
-        git update-ref "refs/heads/$branch" "$new"
+        # Move local refs/heads/codeo/intake only once origin accepts the push (inside publish), so
+        # a failed push never leaves local codeo/intake diverged/wedged for future commits or leases.
         publish "$new" && return 0
         echo "intake: push refused (attempt $attempt) — rebuilding on origin's tip" >&2
+        ((attempt < attempts)) && retry_backoff "$attempt"
     done
     push_failed
 }
 
 restore() {
     local dir=${1:?dir} from path
+    validate_intake_dir "directory" "$dir"
     fetch_mode='stale-ok'
     from=$(tip)
     [[ -n $from ]] || die "no $branch branch, locally or on origin"
@@ -796,12 +857,10 @@ field() { { git show "$1:$2" 2>/dev/null || true; } | sed -n "s/^$3: *//p" | hea
 # line and exit 1 when there is none) and this checkout, the machine label of the lock's host.
 who_login=
 who_checkout=
-who_type=
 lease_who() {
     local row
     row=$(me_row) || exit 1
     who_login=${row%%$'\t'*}
-    who_type=${row#*$'\t'}
     who_checkout=$(codeo_machine_label "$(codeo_effective_host)")
 }
 
@@ -994,6 +1053,25 @@ took_lease() {
         echo "intake: #$issue took $resource WITH OVERRIDE: $override — record it in your dossier's ## Log line"
     lease_changed
 }
+# Post-publish handler for a steal that landed on origin (either publish succeeded, or a retry
+# recognized our own take: nonce): clean local wait, run environment hooks, re-verify ownership on
+# origin, print the steal message, and fire hooks.onLeaseChange. Runs in lease()'s frame.
+stole_lease() {
+    rm -f "$waiting"
+    abort_notify=1
+    ! is_env "$resource" || granted_hooks || return 1
+    if git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null; then
+        if [[ $(holder "$(origin_tip)" "$path") != "$issue" ]] || ! same_holder "$(origin_tip)" "$path"; then
+            ! is_env "$resource" || abort_take
+            die "lost the lease while its hooks ran: $resource is no longer held by #$issue for $who_login in $who_checkout"
+        fi
+    else
+        echo "intake: could not re-read $branch from origin after the hooks — $resource is reported as stolen from the last read" >&2
+    fi
+    echo "intake: #$issue stole $resource from $steal_from — recorded in $steal_record"
+    lease_changed
+}
+
 # The resource a lease file's name stands for; `release-all` and `list` print it as the config
 # spells it. Only a configured parameterised name's first _ is read back as the colon, so a plain
 # name that itself holds an underscore is printed as it is.
@@ -1008,7 +1086,7 @@ lease_name() {
 }
 
 lease() {
-    local head there reason_live op=${1:-} resource='' issue='' purpose path waiting attempt parent held new file found='' override='' checked='' lost='' take_nonce='' held_in ls_status row n end drop
+    local head there reason_live op=${1:-} resource='' issue='' purpose path waiting attempt parent held new file found='' override='' checked='' lost='' take_nonce='' held_in ls_status row n end drop steal_from='' steal_record=''
     local -a expired=()
     # An unusable config ends the script here, in the top-level shell, in one line: every lease verb
     # reads the resource list from it.
@@ -1022,8 +1100,9 @@ lease() {
             path=$base/leases/$(lease_file "$resource").md
             waiting=$base/leases/waiting/$(lease_file "$resource")-$issue.md
             lease_who
-            # A hosted web session's login is unverified: it changes a lease only on a recorded override.
-            if [[ $who_type == unverified && $op != wait ]]; then own_issue_or_die "$issue"; fi
+            # Unconditionally verify the caller owns this issue so no one can pass another issue's
+            # number to jump queues, release another issue's lease, or steal on its behalf.
+            own_issue_or_die "$issue"
             ;;
     esac
     hook_issue=$issue hook_resource=$resource
@@ -1077,13 +1156,15 @@ lease() {
             return 1
             ;;
         take)
-            purpose=${4:?purpose}
+            purpose=$(sanitize_line "${4:?purpose}")
+            [[ -n $purpose ]] || die "purpose must not be empty"
             if [[ ${5:-} == --override ]]; then
                 [[ -n ${6:-} ]] || die "--override needs a reason: lease take <resource> <N> <purpose> --override <reason>"
                 (($# == 6)) || die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>]"
                 is_env "$resource" ||
                     die "--override applies only to the environment resource${env_resource:+ ($env_resource)}: $resource has no preflight"
-                override=$6
+                override=$(sanitize_line "$6")
+                [[ -n $override ]] || die "--override needs a reason: lease take <resource> <N> <purpose> --override <reason>"
             else
                 (($# == 4)) || die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>]"
             fi
@@ -1186,6 +1267,7 @@ lease() {
                     return 0
                 fi
                 lost=1
+                ((attempt < attempts)) && retry_backoff "$attempt"
             done
             push_failed lease
             ;;
@@ -1197,16 +1279,22 @@ lease() {
             # is neither stale nor the loser's own.
             (($# == 4)) || die "usage: intake.sh lease steal <resource> <N> \"<reason>\""
             local reason stale=${CODEO_LEASE_STALE_SECONDS:-86400} record now by_old checkout_old since_old from owner= verdict first_read= now_read
-            reason=$(printf '%s' "$4" | tr '\r\n\t' '   ' | sed 's/^ *//; s/ *$//')
+            reason=$(sanitize_line "$4")
             [[ -n $reason ]] || die "a steal needs a reason: intake.sh lease steal $resource $issue \"<why the holder's lease is dead>\""
             [[ $stale =~ ^[0-9]+$ ]] || die "CODEO_LEASE_STALE_SECONDS must be a number of seconds, got $stale"
             hook_override=
+            take_nonce=$$-$RANDOM-$(date -u +%s)
             ! is_env "$resource" || env_base_check "$resource"
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$path" "$waiting" "$base/leases/stolen")
                 there=$(origin_tip)
                 held=$(holder "$there" "$path") || unreadable_lease "$resource"
                 [[ -n $held ]] || die "$resource is not held — take it with: intake.sh lease take $resource $issue <purpose>"
+                if [[ $held == "$issue" ]] && same_holder "$there" "$path" && [[ $(field "$there" "$path" take) == "$take_nonce" ]]; then
+                    # This process's own steal landed despite a lost push response: run hooks once and verify.
+                    stole_lease || return 1
+                    return 0
+                fi
                 now_read=$(git rev-parse -q --verify "$there:$path" 2>/dev/null || true)
                 [[ -n $first_read ]] || first_read=$now_read
                 if [[ -n $lost && $held == "$issue" && $now_read != "$first_read" ]]; then
@@ -1253,24 +1341,24 @@ lease() {
                 # Two steals by one issue in one second would name one file: the second is told apart.
                 ! on_origin "$record" || record=${record%.md}-$$.md
                 mkdir -p "$(dirname "$path")" "$(dirname "$record")"
-                printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\nstolen-from: %s\n' \
+                printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\nstolen-from: %s\ntake:    %s\n' \
                     "$issue" "$(git branch --show-current)" "$who_login" "$who_checkout" \
-                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "stolen: $reason" "$from" > "$path"
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "stolen: $reason" "$from" "$take_nonce" > "$path"
                 printf 'resource: %s\nstolen-by: #%s by %s in %s\nstolen-at: %s\nstolen-from: %s\nholder-since: %s\nlast-sign-of-life: %s\nevidence: %s\nreason: %s\n' \
                     "$resource" "$issue" "$who_login" "$who_checkout" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$from" \
                     "$since_old" "$(time_iso_of_epoch "$life")" "$life_evidence" "$reason" > "$record"
+                steal_from=$from
+                steal_record=$record
                 new=$(build "$parent" "docs(codeo): #$issue steals $resource from #$held — $reason" "$waiting" "$path" "$record")
                 # The push is the compare-and-swap, as in a take: refused means someone moved the
                 # branch, so the holder is read again.
                 if publish "$new"; then
-                    abort_notify=1
-                    ! is_env "$resource" || granted_hooks || return 1
-                    echo "intake: #$issue stole $resource from $from — recorded in $record"
-                    lease_changed
+                    stole_lease || return 1
                     return 0
                 fi
                 rm -f "$record"
                 lost=1
+                ((attempt < attempts)) && retry_backoff "$attempt"
             done
             push_failed lease
             ;;
@@ -1281,7 +1369,6 @@ lease() {
             # now) rather than reported as already waiting; on a held lease it is left alone, as the
             # holder's time is not time spent waiting.
             local renewed=
-            own_issue_or_die "$issue"
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$waiting")
                 held=$(holder "$(origin_tip)" "$path") || unreadable_lease "$resource"
@@ -1306,6 +1393,7 @@ lease() {
                     lease_changed
                     return 0
                 fi
+                ((attempt < attempts)) && retry_backoff "$attempt"
             done
             push_failed lease
             ;;
@@ -1331,6 +1419,7 @@ lease() {
                     ! is_env "$resource" || revoke
                     return 0
                 fi
+                ((attempt < attempts)) && retry_backoff "$attempt"
             done
             push_failed lease
             ;;
@@ -1379,6 +1468,7 @@ lease() {
                         removed=1
                         break
                     fi
+                    ((attempt < attempts)) && retry_backoff "$attempt"
                 done
                 [[ -n $removed ]] || push_failed lease
             done

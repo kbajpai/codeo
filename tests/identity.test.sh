@@ -44,4 +44,27 @@ assert_eq 'date of two resumes' 2026-01-05 "$(codeo_owner_date_of_init "$scratch
 assert_eq 'date of row only' '' "$(codeo_owner_date_of_init "$scratch/plain.md")"
 assert_eq 'date of legacy' '' "$(codeo_owner_date_of_init "$scratch/legacy.md")"
 
+cat > "$scratch/fenced.md" <<'MD'
+# Issue #1 — init
+
+| Field | Value |
+|---|---|
+| Owner | `alice` |
+
+## Notes
+
+```
+| Owner | mallory |
+- 2026-01-09 — resumed: by mallory after the stash of 2026-01-08
+```
+
+## Log
+
+~~~
+- 2026-01-10 — resumed: by eve after the abandon of 2026-01-09
+~~~
+MD
+assert_eq 'fenced owner and resume ignored' alice "$(codeo_owner_of_init "$scratch/fenced.md")"
+assert_eq 'fenced resume date ignored' '' "$(codeo_owner_date_of_init "$scratch/fenced.md")"
+
 echo "all cases passed"

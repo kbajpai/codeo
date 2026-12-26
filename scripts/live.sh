@@ -106,6 +106,7 @@ export GIT_TERMINAL_PROMPT=0
 github=$(dirname "${BASH_SOURCE[0]}")/github.sh
 
 warn() { echo "live: $*" >&2; }
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # One line, whatever the command said, for a warning.
 last_line() { tr '\r\n' '\n\n' <<< "$1" | grep . | tail -n 1 || true; }
@@ -267,10 +268,20 @@ fetch() {
 }
 
 list() {
-    local tsv= ref msg issue user machine host beat now age
+    local tsv= ref rel ref_issue ref_user ref_machine msg issue user machine host beat now age max_future
     [[ ${1:-} != --tsv ]] || tsv=1
     now=$(date +%s)
+    max_future=$((ttl < 60 ? ttl : 60))
     while IFS= read -r ref; do
+        case $ref in
+            refs/codeo/live/*) rel=${ref#refs/codeo/live/} ;;
+            refs/codeo/live-web/*) rel=${ref#refs/codeo/live-web/} ;;
+            *) continue ;;
+        esac
+        [[ $rel =~ ^([^/]+)/([^/]+)/([^/]+)$ ]] || continue
+        ref_issue=${BASH_REMATCH[1]}
+        ref_user=${BASH_REMATCH[2]}
+        ref_machine=${BASH_REMATCH[3]}
         msg=$(git log -1 --format=%B "$ref" 2> /dev/null) || continue
         issue=$(sed -n 's/^issue: //p' <<< "$msg" | head -n 1)
         user=$(sed -n 's/^user: //p' <<< "$msg" | head -n 1)
@@ -278,13 +289,17 @@ list() {
         host=$(sed -n 's/^host: //p' <<< "$msg" | head -n 1)
         beat=$(sed -n 's/^beat: //p' <<< "$msg" | head -n 1)
         [[ -n $issue && -n $user && -n $machine && -n $host ]] || continue
-        # Anyone with push access can plant a ref here, so every field is checked on the way out.
+        # Anyone with push access can plant a ref here, so every field is checked on the way out
+        # and bound to its ref path <issue>/<login>/<machine>.
         case $host in container | web | local) ;; *) continue ;; esac
         [[ $issue =~ ^[1-9][0-9]{0,8}$ && $beat =~ ^[1-9][0-9]{0,11}$ ]] || continue
         user=$(clean "$user" 64)
         machine=$(clean "$machine" 64)
         [[ -n $user && -n $machine ]] || continue
-        ((beat - now <= ttl)) || continue
+        [[ $issue == "$ref_issue" ]] || continue
+        [[ $(lc "$(codeo_ref_label "$user")") == "$(lc "$ref_user")" ]] || continue
+        [[ $(codeo_ref_label "$machine") == "$ref_machine" ]] || continue
+        ((beat - now <= max_future)) || continue
         age=$((now - beat))
         ((age >= 0)) || age=0
         ((age <= ttl)) || continue

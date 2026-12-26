@@ -89,8 +89,12 @@ base=$(codeo_base_branch)
 plans_dir=$(codeo_plans_dir)
 plans_dir=${plans_dir%/}
 # The state directory as git sees it (relative to the repo root, where this runs): dossier paths
-# are compared against branch contents, which are never absolute.
+# are compared against branch contents, which are never absolute. Only dossier directories
+# (<state>/<N>, <state>/done, <state>/intake) and the runtime lock (<state>/active) are excluded;
+# <state>/config.json and <state>/overlays/** are shared project config and participate in overlap.
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
+state_re=${state_rel//./\\.}
+dossier_re="^${state_re}/([0-9]+(/|\$)|done(/|\$)|intake(/|\$)|active\$)"
 
 # The wiki pairing needs the wiki module: without it `wiki:` lines in a plan are inert.
 wiki_on=
@@ -115,18 +119,19 @@ footprint() {
 literals() {
     local e
     for e in "$@"; do
-        [[ $e == *[*?[]* || $e == "$state_rel"/* ]] && continue
+        [[ $e == *[*?[]* || $e =~ $dossier_re ]] && continue
         printf '%s\n' "$e"
     done
     return 0
 }
 
-# Changed paths against origin/<base> for a ref, dossiers left out.
+# Changed paths against origin/<base> for a ref, dossiers left out (config.json and overlays/** kept).
 # changes <ref>: the changed paths against origin/<base>, dossiers left out; or `overlap: cannot diff <range>`
 # on stderr and return 1 when git cannot make the diff (a missing ref, no merge base).
 changes() {
     local range="${given_base:-origin/$base}...$1" out
-    out=$(git diff --name-only "$range" -- . ":!$state_rel" 2>/dev/null) || { echo "overlap: cannot diff $range" >&2; return 1; }
+    out=$(git diff --name-only "$range" 2>/dev/null) || { echo "overlap: cannot diff $range" >&2; return 1; }
+    out=$(grep -vE "$dossier_re" <<<"$out" || true)
     [[ -z $out ]] || printf '%s\n' "$out"
 }
 
@@ -215,7 +220,7 @@ raised() {
     return 1
 }
 
-mapfile -t tree < <(git ls-tree -r --name-only "origin/$base" 2>/dev/null | grep -v "^${state_rel//./\\.}/" || true)
+mapfile -t tree < <(git ls-tree -r --name-only "origin/$base" 2>/dev/null | grep -vE "$dossier_re" || true)
 
 # The other workflows in flight. When inflight cannot read origin there is no honest answer, so this stops
 # with its one line rather than report "no overlap"; on success its stderr (skew warnings) stays hidden.

@@ -48,12 +48,20 @@ require_workflow() {
     codeo_valid_slug "$val" || die "invalid workflow file: $val"
 }
 
-# GET /user, else (web session only) $CODEO_GITHUB_LOGIN, else nothing — both `/user` and the org-level
-# issue-types endpoint are refused on a web session's proxy credential regardless of token,
-# because neither is scoped to this repository.
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+# GET /user (User accounts only), else (web session only) $CODEO_GITHUB_LOGIN, else nothing — both
+# `/user` and the org-level issue-types endpoint are refused on a web session's proxy credential
+# regardless of token, because neither is scoped to this repository.
 user_login() {
-    local login
-    if login=$(gh api user -q .login 2>/dev/null); then
+    local row login type
+    if row=$(gh api user -q '[.login,.type]|@tsv' 2>/dev/null); then
+        login=${row%%$'\t'*}
+        type=${row#*$'\t'}
+        if [[ $type != User ]]; then
+            echo "github: $login is a ${type:-unknown} account, not a person: sign in with your own GitHub login" >&2
+            return 1
+        fi
         echo "$login"
     elif codeo_is_web_session && [[ -n ${CODEO_GITHUB_LOGIN:-} ]]; then
         echo "$CODEO_GITHUB_LOGIN"
@@ -392,7 +400,7 @@ case $group in
         me=$(user_login) || die "ref $sub: cannot tell who you are, so $ref is not written"
         [[ -n $me ]] || die "ref $sub: cannot tell who you are, so $ref is not written"
         my_label=$(codeo_ref_label "$me")
-        [[ ${owner_seg,,} == "${my_label,,}" ]] || die "ref $sub: $ref belongs to $owner_seg, you are $me"
+        [[ $(lc "$owner_seg") == "$(lc "$my_label")" ]] || die "ref $sub: $ref belongs to $owner_seg, you are $me"
         case $sub in
             put)
                 msg_file=${2:?message file}
