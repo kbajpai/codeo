@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 268
+# codeo-template: 269
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2835,6 +2835,30 @@ commit_override() {
         die "codeo-track.sh refused the override command, so it was not recorded on issue #$1 (it may predate override: run codeo update); nothing was touched"
     elif [[ "$rc" -ne 0 ]]; then
         die "the override was not recorded on issue #$1; nothing was touched"
+    fi
+    # Post a standalone, timestamped server-side audit comment attributed to the authenticated GitHub actor.
+    if command -v gh >/dev/null 2>&1; then
+        local audit_repo audit_ts audit_actor audit_tmp
+        audit_repo=$(repo_id)
+        audit_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        audit_actor=$(owner_raw 2>/dev/null || echo unknown)
+        audit_tmp=$(mktemp "${TMPDIR:-/tmp}/codeo-cli-audit.XXXXXX" 2>/dev/null || true)
+        if [[ -n "$audit_tmp" ]]; then
+            {
+                printf '<!-- codeo-audit: cli-override -->\n'
+                printf '**codeo audit — cli-override**\n\n'
+                printf -- '- **Action:** `codeo --override`\n'
+                printf -- '- **Issue:** #%s\n' "$1"
+                printf -- '- **Actor:** `%s`\n' "$audit_actor"
+                printf -- '- **Detail:** over=%s\n' "$override_owner"
+                printf -- '- **Timestamp (UTC):** `%s`\n' "$audit_ts"
+                printf -- '- **Reason:** %s\n' "$override_words"
+            } >"$audit_tmp"
+            if ! gh api -X POST "repos/$audit_repo/issues/$1/comments" -F "body=@$audit_tmp" >/dev/null 2>&1 </dev/null; then
+                echo "codeo: warning: could not post standalone GitHub audit comment on #$1" >&2
+            fi
+            rm -f "$audit_tmp"
+        fi
     fi
     override_recorded+="$override_owner "
 }

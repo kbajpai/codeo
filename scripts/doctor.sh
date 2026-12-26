@@ -2,13 +2,15 @@
 # Checks the project is ready to run codeo. Prints one `ok|fail <check>: <detail>` line per check,
 # runs every check even after a failure, and exits non-zero if any failed.
 #
-#   doctor.sh [--markdown] [-h|--help]
+#   doctor.sh [--markdown] [--team] [-h|--help]
 #
 # --help (or -h) prints the usage and the exit statuses on stdout and exits 0; an unknown argument prints
-# `usage: doctor.sh [--markdown]` on stderr and exits 2.
+# `usage: doctor.sh [--markdown] [--team]` on stderr and exits 2.
 #
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
+# With --team, also verifies live GitHub Organization 2FA, team memberships & repository permission tiers,
+# CODEOWNERS owner/SDET path mappings, and non-owner token scopes against .codeo/config.json team.roles.
 #
 # Each row is ok, unverified (the check could not prove anything; printed as `ok` in plain text, so the exit status is
 # untouched, and marked ⚠️ in the --markdown table, where ok is ✅ and fail is ❌) or fail.
@@ -76,11 +78,12 @@ set -uo pipefail
 
 help_text() {
     cat <<'HELP'
-usage: doctor.sh [--markdown] [-h|--help]
+usage: doctor.sh [--markdown] [--team] [-h|--help]
 
 Checks the project is ready to run codeo and prints one `ok|fail <check>: <detail>` line per check.
 
   --markdown   print the checks once, after the last one, as a Markdown table (Check, Status, Detail)
+  --team       verify GitHub Org 2FA, team memberships/permissions, CODEOWNERS, and token scopes against team.roles
   -h, --help   print this help and exit
 
 Exit status: 0 all rows ok or unverified, 1 a check failed, 2 usage.
@@ -88,15 +91,17 @@ HELP
 }
 
 markdown=0
+team_mode=0
 for arg in "$@"; do
     case $arg in
     --markdown) markdown=1 ;;
+    --team) team_mode=1 ;;
     -h | --help)
         help_text
         exit 0
         ;;
     *)
-        echo "usage: doctor.sh [--markdown]" >&2
+        echo "usage: doctor.sh [--markdown] [--team]" >&2
         exit 2
         ;;
     esac
@@ -583,6 +588,28 @@ codeowners_covers() {
     done
     set +f
     return $verdict
+}
+
+# codeowners_owners_for_file <rel-path> <text>: prints space-separated owner tokens (fields containing @)
+# from the last matching non-comment line in CODEOWNERS <text> for repository-relative <rel-path>.
+codeowners_owners_for_file() {
+    local file=${1#/} text=$2 line pat rest re o matched=""
+    local -a owners
+    set -f
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        read -r pat rest <<<"$line"
+        [[ -z $pat || $pat == \#* ]] && continue
+        re=$(codeowners_pattern_regex "$pat")
+        [[ $file =~ $re ]] || continue
+        read -ra owners <<<"${rest%%#*}"
+        matched=""
+        for o in ${owners[@]+"${owners[@]}"}; do
+            [[ $o == *@* ]] && matched="${matched:+$matched }$o"
+        done
+    done <<<"$text"
+    set +f
+    printf '%s' "$matched"
 }
 
 # config-keys: every key the config holds, at every level, must be in lib/config-keys.tsv, else it is a typo
@@ -1855,6 +1882,357 @@ if [[ $config_ok -eq 1 ]] && jq -e 'has("qc") and .qc != null' "$CODEO_STATE_DIR
     else
         qc_err=$(printf '%s\n' "${qc_summary%%$'\n'*}" | sed -E 's/^jq: error \([^)]*\): //')
         report fail qc-config "$qc_err"
+    fi
+fi
+
+# team-* checks: team-config runs whenever .team is present in .codeo/config.json (or when --team is passed);
+# live GitHub Org 2FA, team membership/permission drift, CODEOWNERS owner/SDET mapping, and non-owner token
+# scope checks run when --team is passed.
+team_has_cfg=0
+if [[ $config_ok -eq 1 ]] && jq -e 'has("team") and .team != null' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+    team_has_cfg=1
+fi
+if [[ $team_mode -eq 1 && $config_ok -eq 0 ]]; then
+    report fail team-config "cannot check team: config is unusable"
+elif [[ $team_mode -eq 1 && $team_has_cfg -eq 0 ]]; then
+    report fail team-config "no team block in .codeo/config.json; configure team.roles first"
+elif [[ $team_has_cfg -eq 1 ]]; then
+    team_valid=0
+    team_val_out=""
+    team_val_rc=0
+    team_val_out=$(bash "$CODEO_PLUGIN_ROOT/scripts/authz.sh" validate-config "$CODEO_STATE_DIR/config.json" 2>&1) || team_val_rc=$?
+    if [[ $team_val_rc -ne 0 ]]; then
+        report fail team-config "$team_val_out"
+    else
+        team_valid=1
+        team_org=$(cfg '.team.org // empty')
+        team_users_n=$(cfg '[.team.roles[]? | select((.users // []) | length > 0)] | length')
+        team_diff_note=""
+        if git -C "$CODEO_PROJECT_ROOT" rev-parse -q --verify "refs/remotes/origin/$base" >/dev/null 2>&1; then
+            team_origin_json=$(git -C "$CODEO_PROJECT_ROOT" show "origin/$base:.codeo/config.json" 2>/dev/null | jq -cS '.team // null' 2>/dev/null || true)
+            team_local_json=$(jq -cS '.team // null' "$CODEO_STATE_DIR/config.json" 2>/dev/null || true)
+            if [[ -n $team_origin_json && $team_origin_json != "$team_local_json" ]]; then
+                team_diff_note="; warning: local team config differs from origin/$base (authz.sh reads origin/$base strictly)"
+            fi
+        fi
+        if [[ ${team_users_n:-0} -gt 0 && -z $team_org ]]; then
+            report unverified team-config "$team_val_out; warning: users[] fallback used without a GitHub Organization — server-side Triage role and team CODEOWNERS require a GitHub Org$team_diff_note"
+        elif [[ ${team_users_n:-0} -gt 0 ]]; then
+            report unverified team-config "$team_val_out; warning: users[] fallback configured alongside org $team_org — prefer GitHub Org Teams as the source of truth$team_diff_note"
+        elif [[ -n $team_diff_note ]]; then
+            report unverified team-config "$team_val_out$team_diff_note"
+        else
+            report ok team-config "$team_val_out"
+        fi
+    fi
+
+    if [[ $team_mode -eq 1 && $team_valid -eq 1 ]]; then
+        if [[ $fetch_gh -eq 0 ]]; then
+            report fail team-org-2fa "gh is not installed"
+            report fail team-members "gh is not installed"
+            report fail team-codeowners "gh is not installed"
+            report fail team-token-scopes "gh is not installed"
+        else
+            # 1. team-org-2fa: verify GitHub Organization 2FA enforcement when accessible.
+            if [[ -z $team_org ]]; then
+                report unverified team-org-2fa "no team.org configured (personal repository); Org 2FA enforcement requires a GitHub Organization"
+            else
+                t_org_out="" t_org_rc=0
+                t_org_out=$(gh api "orgs/$team_org" 2>&1) || t_org_rc=$?
+                if [[ $t_org_rc -eq 0 ]] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$t_org_out"; then
+                    t_2fa=$(jq -r 'if has("two_factor_requirement_enabled") and .two_factor_requirement_enabled != null then (.two_factor_requirement_enabled | tostring) else "unknown" end' <<<"$t_org_out")
+                    case "$t_2fa" in
+                        true) report ok team-org-2fa "organization $team_org requires two-factor authentication" ;;
+                        false) report fail team-org-2fa "organization $team_org does not require 2FA (two_factor_requirement_enabled is false); enable it in Organization Settings -> Authentication security" ;;
+                        *) report unverified team-org-2fa "cannot verify 2FA for organization $team_org (requires org owner permission to read two_factor_requirement_enabled)" ;;
+                    esac
+                else
+                    report unverified team-org-2fa "cannot read organization $team_org metadata: $(printf '%s' "$t_org_out" | head -n 1)"
+                fi
+            fi
+
+            # 2. team-members: confirm GitHub Org Team memberships & repository permission tiers match team.roles.
+            tm_norm_perm() {
+                local p
+                p=$(printf '%s' "${1:-none}" | tr '[:upper:]' '[:lower:]')
+                case "$p" in
+                    push) printf 'write' ;;
+                    pull) printf 'read' ;;
+                    admin | maintain | write | triage | read | none) printf '%s' "$p" ;;
+                    *) printf 'none' ;;
+                esac
+            }
+            tm_perm_from_obj() {
+                jq -r '
+                    if (.permissions | type) == "object" then
+                        if .permissions.admin == true then "admin"
+                        elif .permissions.maintain == true then "maintain"
+                        elif .permissions.push == true then "write"
+                        elif .permissions.triage == true then "triage"
+                        elif .permissions.pull == true then "read"
+                        else "none" end
+                    elif (.role_name | type) == "string" and (.role_name | length) > 0 then
+                        .role_name
+                    else "none" end
+                ' <<<"$1" 2>/dev/null || printf 'none'
+            }
+            tm_role_rank() {
+                case "$1" in
+                    owner) echo 3 ;;
+                    sde | sdet) echo 2 ;;
+                    stakeholder) echo 1 ;;
+                    *) echo 0 ;;
+                esac
+            }
+            tm_collab_ok=0 tm_collab_json='[]' tm_collab_out="" tm_collab_rc=0
+            tm_collab_out=$(gh api --paginate "repos/$repo/collaborators?affiliation=all" 2>&1) || tm_collab_rc=$?
+            if [[ $tm_collab_rc -eq 0 ]] && tm_collab_json=$(jq -s 'add // []' <<<"$tm_collab_out" 2>/dev/null); then
+                tm_collab_ok=1
+            fi
+            tm_drift=() tm_unavail=() tm_verified=0
+            tm_members_file=$fetch_dir/team-members.tsv
+            : >"$tm_members_file"
+            for tm_role in owner sde sdet stakeholder; do
+                jq -e --arg r "$tm_role" '.team.roles | has($r) and .[$r] != null' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 || continue
+                tm_spec=$(cfg ".team.roles.$tm_role.team // empty")
+                if [[ -n $tm_spec ]]; then
+                    if [[ $tm_spec == */* ]]; then
+                        tm_torg=${tm_spec%%/*}
+                        tm_tslug=${tm_spec#*/}
+                    else
+                        tm_torg=$team_org
+                        tm_tslug=$tm_spec
+                    fi
+                    tm_tr_out="" tm_tr_rc=0
+                    tm_tr_out=$(gh api "orgs/$tm_torg/teams/$tm_tslug/repos/$repo" 2>&1) || tm_tr_rc=$?
+                    if [[ $tm_tr_rc -eq 0 ]] && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$tm_tr_out"; then
+                        tm_verified=1
+                        tm_tperm=$(tm_norm_perm "$(tm_perm_from_obj "$tm_tr_out")")
+                        case "$tm_role" in
+                            owner)
+                                [[ $tm_tperm == admin ]] || tm_drift+=("team $tm_torg/$tm_tslug (owner) has '$tm_tperm' on $repo (expected admin); set team repo role to Admin")
+                                ;;
+                            sde | sdet)
+                                [[ $tm_tperm == write ]] || tm_drift+=("team $tm_torg/$tm_tslug ($tm_role) has '$tm_tperm' on $repo (expected write); set team repo role to Write")
+                                ;;
+                            stakeholder)
+                                [[ $tm_tperm == triage || $tm_tperm == read ]] || tm_drift+=("team $tm_torg/$tm_tslug (stakeholder) has '$tm_tperm' on $repo (expected triage or read); downgrade team repo role to Triage/Read")
+                                ;;
+                        esac
+                    elif grep -Eqi '404|not found' <<<"$tm_tr_out"; then
+                        tm_verified=1
+                        tm_drift+=("team $tm_torg/$tm_tslug ($tm_role) does not exist or is not granted access to $repo; add the team to $repo with the expected role")
+                    else
+                        tm_unavail+=("cannot read team $tm_torg/$tm_tslug repo access")
+                    fi
+                    tm_mem_out="" tm_mem_rc=0
+                    tm_mem_out=$(gh api --paginate "orgs/$tm_torg/teams/$tm_tslug/members" 2>&1) || tm_mem_rc=$?
+                    if [[ $tm_mem_rc -eq 0 ]] && tm_mem_logins=$(jq -rs 'add // [] | .[].login // empty' <<<"$tm_mem_out" 2>/dev/null); then
+                        tm_verified=1
+                        while IFS= read -r tm_u; do
+                            [[ -n $tm_u ]] || continue
+                            printf '%s\t%s\n' "$(printf '%s' "$tm_u" | tr '[:upper:]' '[:lower:]')" "$tm_role" >>"$tm_members_file"
+                        done <<<"$tm_mem_logins"
+                    elif ! grep -Eqi '404|not found' <<<"$tm_mem_out"; then
+                        tm_unavail+=("cannot list members of team $tm_torg/$tm_tslug")
+                    fi
+                fi
+                while IFS= read -r tm_u; do
+                    [[ -n $tm_u ]] || continue
+                    printf '%s\t%s\n' "$(printf '%s' "$tm_u" | tr '[:upper:]' '[:lower:]')" "$tm_role" >>"$tm_members_file"
+                done < <(cfg ".team.roles.$tm_role.users[]? // empty")
+            done
+            if [[ -s $tm_members_file ]]; then
+                while IFS= read -r tm_u_lc; do
+                    [[ -n $tm_u_lc ]] || continue
+                    tm_best_role="" tm_best_rank=0
+                    while IFS=$'\t' read -r mu mr; do
+                        [[ $mu == "$tm_u_lc" ]] || continue
+                        mr_rank=$(tm_role_rank "$mr")
+                        if ((mr_rank > tm_best_rank)); then
+                            tm_best_rank=$mr_rank
+                            tm_best_role=$mr
+                        fi
+                    done <"$tm_members_file"
+                    tm_uperm=""
+                    if [[ $tm_collab_ok -eq 1 ]]; then
+                        tm_verified=1
+                        tm_uobj=$(jq -c --arg u "$tm_u_lc" '[.[] | select((.login // "" | ascii_downcase) == $u)][0] // empty' <<<"$tm_collab_json")
+                        if [[ -n $tm_uobj ]]; then
+                            tm_uperm=$(tm_norm_perm "$(tm_perm_from_obj "$tm_uobj")")
+                        else
+                            tm_uperm="none"
+                        fi
+                    else
+                        tm_pout="" tm_prc=0
+                        tm_pout=$(gh api "repos/$repo/collaborators/$tm_u_lc/permission" 2>&1) || tm_prc=$?
+                        if [[ $tm_prc -eq 0 ]]; then
+                            tm_verified=1
+                            tm_uperm=$(tm_norm_perm "$(jq -r '.permission // "none"' <<<"$tm_pout" 2>/dev/null || echo none)")
+                        else
+                            tm_unavail+=("cannot verify repo permission for $tm_u_lc")
+                            continue
+                        fi
+                    fi
+                    case "$tm_best_role" in
+                        owner)
+                            [[ $tm_uperm == admin ]] || tm_drift+=("owner $tm_u_lc has '$tm_uperm' on $repo (expected admin); grant Admin access or remove from team.roles.owner")
+                            ;;
+                        sde | sdet)
+                            if [[ $tm_uperm == admin || $tm_uperm == maintain ]]; then
+                                tm_drift+=("$tm_best_role $tm_u_lc has '$tm_uperm' on $repo (expected write); remove elevated direct collaborator/team grant")
+                            elif [[ $tm_uperm != write ]]; then
+                                tm_drift+=("$tm_best_role $tm_u_lc has '$tm_uperm' on $repo (expected write); grant Write access")
+                            fi
+                            ;;
+                        stakeholder)
+                            if [[ $tm_uperm == write || $tm_uperm == maintain || $tm_uperm == admin ]]; then
+                                tm_drift+=("stakeholder $tm_u_lc has '$tm_uperm' on $repo (expected triage or read); downgrade permission to Triage/Read")
+                            elif [[ $tm_uperm == none ]]; then
+                                tm_drift+=("stakeholder $tm_u_lc has no access to $repo (expected triage or read); grant Triage or Read access")
+                            fi
+                            ;;
+                    esac
+                done < <(cut -f1 "$tm_members_file" | LC_ALL=C sort -u)
+            fi
+            if [[ ${#tm_drift[@]} -gt 0 ]]; then
+                tm_joined=$(printf '%s; ' "${tm_drift[@]}")
+                report fail team-members "${tm_joined%; }"
+            elif [[ $tm_verified -eq 1 ]]; then
+                report ok team-members "team memberships and repository permission tiers match team.roles"
+            else
+                tm_u_joined=$(printf '%s; ' "${tm_unavail[@]}")
+                report unverified team-members "cannot verify team memberships/permissions (${tm_u_joined%; })"
+            fi
+
+            # 3. team-codeowners: verify CODEOWNERS maps protected/config paths to owner team/users and QA/test paths to sdet.
+            tco_found=none tco_err="" tco_body="" tco_text=""
+            for tco_path in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+                tco_out="" tco_rc=0
+                tco_out=$(gh api "repos/$repo/contents/$tco_path?ref=$base_enc" 2>&1) || tco_rc=$?
+                if [[ $tco_rc -eq 0 ]]; then
+                    tco_found=$tco_path tco_body=$tco_out
+                    break
+                elif ! grep -Eqi '404|not found' <<<"$tco_out"; then
+                    tco_err="could not read $tco_path of $repo@$base: $(printf '%s' "$tco_out" | head -n 1)"
+                    break
+                fi
+            done
+            if [[ -n $tco_err ]]; then
+                report fail team-codeowners "$tco_err"
+            elif [[ $tco_found == none ]]; then
+                report fail team-codeowners "no CODEOWNERS file on $repo@$base; add .github/CODEOWNERS mapping protected paths to owner team and QA/test paths to sdet team"
+            elif ! tco_text=$(jq -er 'select(.encoding == "base64") | .content | gsub("\\n"; "") | @base64d' <<<"$tco_body" 2>/dev/null); then
+                report fail team-codeowners "cannot decode $tco_found of $repo@$base"
+            else
+                tco_handles_for_role() {
+                    local r=$1 spec="" out="" u=""
+                    spec=$(cfg ".team.roles.$r.team // empty")
+                    if [[ -n $spec ]]; then
+                        if [[ $spec == */* ]]; then out="@$spec"; else out="@$team_org/$spec"; fi
+                    fi
+                    while IFS= read -r u; do
+                        [[ -n $u ]] || continue
+                        out="${out:+$out }@$u"
+                    done < <(cfg ".team.roles.$r.users[]? // empty")
+                    printf '%s' "$out"
+                }
+                tco_matches_any() {
+                    local owners_lc want_list w
+                    owners_lc=" $(printf '%s' "$1" | tr '[:upper:]' '[:lower:]') "
+                    want_list=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+                    for w in $want_list; do
+                        [[ $owners_lc == *" $w "* ]] && return 0
+                    done
+                    return 1
+                }
+                tco_issues=()
+                tco_owner_handles=$(tco_handles_for_role owner)
+                if [[ -n $tco_owner_handles ]]; then
+                    tco_prot=(.github/CODEOWNERS .github/workflows/codeo-probe.yml .codeo/config.json)
+                    [[ ! -d "$CODEO_PROJECT_ROOT/.codeo/overlays" ]] || tco_prot+=(.codeo/overlays/codeo-probe.md)
+                    [[ ! -d "$CODEO_PROJECT_ROOT/.devcontainer" ]] || tco_prot+=(.devcontainer/devcontainer.json)
+                    [[ ! -f "$CODEO_PROJECT_ROOT/.claude/settings.json" ]] || tco_prot+=(.claude/settings.json)
+                    tco_miss_owner=()
+                    for tco_pf in "${tco_prot[@]}"; do
+                        tco_got=$(codeowners_owners_for_file "$tco_pf" "$tco_text")
+                        if ! tco_matches_any "$tco_got" "$tco_owner_handles"; then
+                            tco_miss_owner+=("/$tco_pf")
+                        fi
+                    done
+                    if [[ ${#tco_miss_owner[@]} -gt 0 ]]; then
+                        tco_issues+=("protected path(s) not mapped to owner (${tco_owner_handles}): $(printf '%s, ' "${tco_miss_owner[@]}" | sed 's/, $//'); map them in $tco_found")
+                    fi
+                fi
+                tco_sdet_handles=$(tco_handles_for_role sdet)
+                if [[ -n $tco_sdet_handles ]]; then
+                    tco_qa_probes=()
+                    [[ ! -d "$CODEO_PROJECT_ROOT/tests/e2e" ]] || tco_qa_probes+=(tests/e2e/codeo-probe.spec)
+                    [[ ! -d "$CODEO_PROJECT_ROOT/qa" ]] || tco_qa_probes+=(qa/codeo-probe.spec)
+                    if [[ ${#tco_qa_probes[@]} -gt 0 ]]; then
+                        tco_miss_qa=()
+                        for tco_qf in "${tco_qa_probes[@]}"; do
+                            tco_got=$(codeowners_owners_for_file "$tco_qf" "$tco_text")
+                            if ! tco_matches_any "$tco_got" "$tco_sdet_handles"; then
+                                tco_miss_qa+=("/${tco_qf%/codeo-probe.spec}/")
+                            fi
+                        done
+                        if [[ ${#tco_miss_qa[@]} -gt 0 ]]; then
+                            tco_issues+=("QA/test path(s) not mapped to sdet (${tco_sdet_handles}): $(printf '%s, ' "${tco_miss_qa[@]}" | sed 's/, $//'); add them to $tco_found")
+                        fi
+                    else
+                        tco_got_e2e=$(codeowners_owners_for_file "tests/e2e/codeo-probe.spec" "$tco_text")
+                        tco_got_qa=$(codeowners_owners_for_file "qa/codeo-probe.spec" "$tco_text")
+                        if ! tco_matches_any "$tco_got_e2e" "$tco_sdet_handles" && ! tco_matches_any "$tco_got_qa" "$tco_sdet_handles"; then
+                            tco_issues+=("CODEOWNERS maps no QA/test path (/tests/e2e/ or /qa/) to sdet (${tco_sdet_handles}); add '/tests/e2e/ ${tco_sdet_handles%% *}' or '/qa/ ${tco_sdet_handles%% *}' to $tco_found")
+                        fi
+                    fi
+                fi
+                if [[ ${#tco_issues[@]} -eq 0 ]]; then
+                    report ok team-codeowners "$tco_found maps protected/config paths to ${tco_owner_handles:-configured owners}${tco_sdet_handles:+ and QA/test paths to $tco_sdet_handles}"
+                else
+                    tco_joined=$(printf '%s; ' "${tco_issues[@]}")
+                    report fail team-codeowners "${tco_joined%; }"
+                fi
+            fi
+
+            # 4. team-token-scopes: warn when a non-owner token carries overly broad scopes (workflow/workflows/admin:*).
+            if [[ -z $response ]]; then
+                report unverified team-token-scopes "cannot inspect token scopes without a working gh login"
+            else
+                ts_whoami="" ts_login="" ts_is_owner=0
+                if ts_whoami=$(bash "$CODEO_PLUGIN_ROOT/scripts/authz.sh" whoami --json 2>/dev/null); then
+                    ts_login=$(jq -r '.login // empty' <<<"$ts_whoami" 2>/dev/null || true)
+                    if jq -e '(.roles // []) | index("owner") != null' >/dev/null 2>&1 <<<"$ts_whoami"; then
+                        ts_is_owner=1
+                    fi
+                fi
+                if [[ $ts_is_owner -eq 1 ]]; then
+                    report ok team-token-scopes "caller ${ts_login:-owner} holds owner role; token scopes accepted"
+                elif ! printf '%s\n' "$response" | grep -iq '^x-oauth-scopes:'; then
+                    report unverified team-token-scopes "cannot inspect scopes for fine-grained/app token; ensure non-owner tokens omit Workflows and Administration permissions"
+                else
+                    ts_raw_scopes=$(printf '%s\n' "$response" | tr -d '\r' | grep -i '^x-oauth-scopes:' | head -n 1 | cut -d: -f2- || true)
+                    ts_broad=()
+                    IFS=',' read -r -a ts_arr <<<"$ts_raw_scopes"
+                    for ts_s in ${ts_arr[@]+"${ts_arr[@]}"}; do
+                        ts_s=$(printf '%s' "$ts_s" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+                        [[ -n $ts_s ]] || continue
+                        case "$ts_s" in
+                            workflow | workflows | admin:* | delete_repo | site_admin)
+                                ts_broad+=("$ts_s")
+                                ;;
+                        esac
+                    done
+                    if [[ ${#ts_broad[@]} -gt 0 ]]; then
+                        ts_bcsv=$(printf '%s, ' "${ts_broad[@]}")
+                        report unverified team-token-scopes "warning: non-owner (${ts_login:-caller}) token carries overly broad scope(s): ${ts_bcsv%, }; narrow scopes with 'gh auth refresh' or use a fine-grained PAT"
+                    else
+                        report ok team-token-scopes "non-owner (${ts_login:-caller}) token has no overly broad admin/workflow scopes"
+                    fi
+                fi
+            fi
+        fi
     fi
 fi
 

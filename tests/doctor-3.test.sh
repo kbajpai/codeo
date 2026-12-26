@@ -277,6 +277,7 @@ doctor_help_prints_usage_and_exits_zero() {
         so=$(bash "$script" $a 2>"$work/stderr") && rc=0 || rc=$?
         [[ $rc -eq 0 ]] || fail "$a: expected exit 0, got $rc"
         [[ $so == *"usage: doctor.sh [--markdown]"* ]] || fail "$a: no usage on stdout"
+        [[ $so == *"--team"* ]] || fail "$a: --team missing from help"
         [[ ! -s $work/stderr ]] || fail "$a: stderr not empty"
     done
     out=$so
