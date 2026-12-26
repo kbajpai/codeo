@@ -472,10 +472,47 @@ doctor_ruleset_branches_follows_label_types() {
 }
 
 doctor_ruleset_branches_never_globs_a_label_type() {
-    echo "${healthy%\}},\"labelTypes\":{\"bug\":\"a*\"}}" > .codeo/config.json
-    GH_PREFIXES="refs/heads/abc/** refs/heads/chore/**" run
-    [[ $rc -ne 0 ]] || fail "expected non-zero"
-    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: a*/**' <<<"$out" || fail "type treated as a glob: $out"
+    local bad
+    for bad in 'a*' '../evil' 'Bad' '123' '' 'a/b'; do
+        jq --arg v "$bad" '.labelTypes = {bug: $v}' <<<"$healthy" > .codeo/config.json
+        GH_PREFIXES="refs/heads/abc/** refs/heads/chore/**" run
+        [[ $rc -ne 0 ]] || fail "expected non-zero for labelTypes value '$bad'"
+        grep -q '^fail ruleset-branches: invalid labelTypes value(s)' <<<"$out" \
+            || fail "invalid labelTypes '$bad' not rejected: $out"
+    done
+    # Invalid labelTypes is also rejected when gate.mode is local.
+    jq '.gate = {mode: "local"} | .labelTypes = {bug: "a*"}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero for invalid labelTypes under gate.mode=local"
+    grep -q '^fail ruleset-branches: invalid labelTypes value(s)' <<<"$out" \
+        || fail "invalid labelTypes not rejected under gate.mode=local: $out"
+}
+
+doctor_validates_qc_config_when_present() {
+    # Valid .qc config prints ok qc-config and passes config-keys.
+    jq '.qc = {requireDossier: true, exemptActors: ["dependabot[bot]"], exemptGlobs: ["docs/**"]}' <<<"$healthy" > .codeo/config.json
+    GH_PREFIXES="refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/**" run
+    [[ $rc -eq 0 ]] || fail "valid qc config failed ($rc): $out"
+    grep -qxF 'ok config-keys: every key is known' <<<"$out" || fail "qc keys unknown: $out"
+    grep -qxF 'ok qc-config: requireDossier=true, exemptActors=1, exemptGlobs=1' <<<"$out" || fail "missing ok qc-config: $out"
+
+    # Malformed qc.requireDossier fails qc-config.
+    jq '.qc = {requireDossier: "yes"}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected failure for string qc.requireDossier"
+    grep -q '^fail qc-config: .*requireDossier must be a boolean' <<<"$out" || fail "wrong qc-config error: $out"
+
+    # Malformed qc.exemptActors fails qc-config.
+    jq '.qc = {requireDossier: true, exemptActors: ["bad actor"]}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected failure for whitespace in qc.exemptActors"
+    grep -q '^fail qc-config: .*exemptActors must be an array' <<<"$out" || fail "wrong qc-config error: $out"
+
+    # Malformed qc.exemptGlobs fails qc-config.
+    jq '.qc = {requireDossier: true, exemptGlobs: [""]}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected failure for empty qc.exemptGlobs entry"
+    grep -q '^fail qc-config: .*exemptGlobs must be an array' <<<"$out" || fail "wrong qc-config error: $out"
 }
 
 doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults() {
@@ -792,6 +829,7 @@ cases=(
     doctor_fails_ruleset_branches_without_chore
     doctor_ruleset_branches_follows_label_types
     doctor_ruleset_branches_never_globs_a_label_type
+    doctor_validates_qc_config_when_present
     doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults
     doctor_reports_every_new_row_on_a_repository_with_no_rulesets
     doctor_ruleset_branches_wants_only_cut_prefixes

@@ -422,6 +422,10 @@ case_serve_roles_sentence_is_the_same_everywhere() {
     [[ $help_text == *"$sentence"* ]] || fail "help serve lacks the roles sentence"
     [[ $man == *"$sentence"* ]] || fail "man page lacks the roles sentence"
     [[ $readme == *"$sentence"* ]] || fail "README lacks the roles sentence"
+    [[ $readme == *'run only on the controller. So does sync.'* ]] || fail "README does not include sync among controller-only verbs"
+    local trouble
+    trouble=$(h_norm_login "$(<"$repo/docs/troubleshooting.md")")
+    [[ $trouble == *'add, remove, hosts, sync, home, go and done run only on the controller'* ]] || fail "troubleshooting.md does not include sync among controller-only verbs"
     for c in home go done; do
         h_run "$script" help "$c"
         [[ "$h_status" -eq 0 ]] || fail "help $c status $h_status"
@@ -492,8 +496,24 @@ case_gate_names_the_per_user_switch() {
     grep -qF 'XDG_CONFIG_HOME' <<<"$page" || fail "man page lacks XDG_CONFIG_HOME"
 }
 
+case_context_help_has_otherwise_and_completion_has_gate() {
+    h_setup
+    local c flat
+    for c in home issue; do
+        h_run "$script" "$c" --help
+        [[ "$h_status" -eq 0 ]] || fail "$c --help: status $h_status"
+        flat=$(tr -s ' \n' '  ' <<<"$h_out")
+        grep -qF 'it overrides the local checkout and the remote otherwise the image is built from the local checkout' <<<"$flat" ||
+            fail "$c --help: CODEO_CONTEXT omits 'otherwise'"
+    done
+    h_run "$script" completion --help
+    [[ "$h_status" -eq 0 ]] || fail "completion --help: status $h_status"
+    ! grep -qF 'not run or config' <<<"$h_out" || fail "completion --help still says 'not run or config'"
+}
+
 cases=(
     case_gate_names_the_per_user_switch
+    case_context_help_has_otherwise_and_completion_has_gate
     case_serve_names_who_runs_the_pool_verbs
     case_overview_forms_agree
     case_overview_has_the_path_hint_only_when_off_path

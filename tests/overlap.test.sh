@@ -63,7 +63,7 @@ plan() {
     mkdir -p "$1/.codeo/$2"
     printf '# Plan\n\n## Footprint\n\n### Footprint\n\n```\nfiles:      %s\nwiki:       %s\nexclusive:  %s\n```\n\n## Questions\n%s\n' \
         "$3" "${6:-none}" "$4" "${5:-}" > "$1/.codeo/$2/plan.md"
-    git -C "$1" add .codeo
+    git -C "$1" add ".codeo/$2"
     git -C "$1" commit -q -m "plan $2"
 }
 
@@ -194,7 +194,7 @@ assert_eq "lines" "$want" "$(run "$clone" --outside 7)"
 # wiki_plan <clone> <wiki> — rewrites issue 7's footprint `wiki:` line and commits it.
 wiki_plan() {
     sed -i "s/^wiki:.*/wiki:       $2/" "$1/.codeo/7/plan.md"
-    git -C "$1" add .codeo
+    git -C "$1" add .codeo/7
     git -C "$1" commit -q -m "wiki footprint"
 }
 
@@ -328,7 +328,7 @@ assert_eq "lines" "" "$(run "$clone" 7)"
 two_block_plan() {
     printf '# Plan\n\n## Notes\n\n### Footprint\n\n```\nfiles:      %s\nwiki:       none\nexclusive:  terraform\n```\n\n### Footprint\n\n```\nfiles:      %s\nwiki:       none\nexclusive:  terraform\n```\n' \
         "$2" "$3" > "$1/.codeo/7/plan.md"
-    git -C "$1" add .codeo
+    git -C "$1" add .codeo/7
     git -C "$1" commit -q -m "two blocks"
 }
 
@@ -615,6 +615,43 @@ git -C "$clone" for-each-ref --format='%(refname)' refs/remotes/origin | grep -v
 want="9${tab}Clips/Endpoints/Health.cs
 9${tab}exclusive:terraform"
 assert_eq "lines" "$want" "$(run "$clone" 7)"
+
+case_desc="overlap detects concurrent edits to .codeo/config.json and .codeo/overlays/*.md"
+co_origin=$(mktemp -d "$scratch_root/origin-cfg.XXXXXX")
+git -C "$co_origin" -c init.defaultBranch=main init -q
+git -C "$co_origin" config gc.auto 0
+git -C "$co_origin" config maintenance.auto false
+git -C "$co_origin" config receive.autogc false
+mkdir -p "$co_origin/.codeo/overlays"
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main"}\n' > "$co_origin/.codeo/config.json"
+printf 'base overlay\n' > "$co_origin/.codeo/overlays/qc.md"
+git -C "$co_origin" add .codeo/config.json .codeo/overlays/qc.md
+git -C "$co_origin" commit -q -m init
+git -C "$co_origin" checkout -q -b feat/b
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","docsDir":"docs"}\n' > "$co_origin/.codeo/config.json"
+printf 'b overlay\n' > "$co_origin/.codeo/overlays/qc.md"
+git -C "$co_origin" add .codeo/config.json .codeo/overlays/qc.md
+git -C "$co_origin" commit -q -m "b edits config and overlay"
+plan "$co_origin" 9 '.codeo/config.json, .codeo/overlays/*.md' none
+git -C "$co_origin" checkout -q main
+git -C "$co_origin" checkout -q -b feat/a
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","plansDir":"docs/plans"}\n' > "$co_origin/.codeo/config.json"
+printf 'a overlay\n' > "$co_origin/.codeo/overlays/qc.md"
+git -C "$co_origin" add .codeo/config.json .codeo/overlays/qc.md
+git -C "$co_origin" commit -q -m "a edits config and overlay"
+plan "$co_origin" 7 '.codeo/config.json, .codeo/overlays/*.md' none
+git -C "$co_origin" checkout -q main
+co_clone=$(mktemp -d "$scratch_root/clone-cfg.XXXXXX")
+git clone -q "$co_origin" "$co_clone"
+git -C "$co_clone" checkout -q -b feat/a origin/feat/a
+got_co=$(run "$co_clone" 7)
+assert_contains "detects .codeo/config.json" "9${tab}.codeo/config.json" "$got_co"
+assert_contains "detects .codeo/overlays/qc.md" "9${tab}.codeo/overlays/qc.md" "$got_co"
+assert_contains "detects glob .codeo/overlays/*.md" "9${tab}glob:.codeo/overlays/*.md" "$got_co"
+if grep -q '\.codeo/7/' <<<"$got_co" || grep -q '\.codeo/9/' <<<"$got_co"; then
+    echo "FAIL: $case_desc — dossier paths leaked into overlap: [$got_co]"
+    failures=$((failures + 1))
+fi
 
 if ((failures)); then
     echo "$failures case(s) failed"

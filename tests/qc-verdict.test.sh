@@ -53,15 +53,15 @@ new_repo() {
     echo "$dir"
 }
 
-# Writes a dossier body: '## Outcome', then each round block given as an argument (blank-line
-# separated), then '## Log'.
+# Writes a structurally valid qc.md body: title, '## Outcome', each round block given as an
+# argument (blank-line separated), then '## Log'.
 qc_md() {
-    printf '## Outcome\n\n'
+    printf '# Issue #1 — qc\n\n## Outcome\n\n'
     local r
     for r in "$@"; do
         printf '%s\n\n' "$r"
     done
-    printf '## Log\n\n- log line\n'
+    printf '## Log\n\n- 2026-09-01 — qc · cost: unavailable\n'
 }
 
 run_case() {
@@ -469,7 +469,7 @@ assert_lacks "no archived-dossier line on a failure" "no archived dossier" "$out
 case_desc="the archive commit and the record commit both pass; the live dossier fails"
 dir=$(new_repo)
 mkdir -p "$dir/.codeo/7"
-echo "issue 7" > "$dir/.codeo/7/init.md"
+printf '# Issue #7 — init\n\n## Outcome\n\nInitialized.\n\n## Log\n\n- 2026-09-01 — init · cost: unavailable\n' > "$dir/.codeo/7/init.md"
 qc_md '### Round 1 — 2026-09-01
 
 Everything checked out.
@@ -480,11 +480,11 @@ git -C "$dir" commit -q -m base
 base=$(git -C "$dir" rev-parse HEAD)
 mkdir -p "$dir/.codeo/done"
 git -C "$dir" mv .codeo/7 .codeo/done/7
-printf '## Outcome\n\n## Log\n\n- archived\n' > "$dir/.codeo/done/7/close.md"
+printf '# Issue #7 — close\n\n## Outcome\n\n## Log\n\n- 2026-09-02 — archived · cost: unavailable\n' > "$dir/.codeo/done/7/close.md"
 git -C "$dir" add .codeo
 git -C "$dir" commit -q -m "docs(codeo): close dossier for #7 — archived"
 head1=$(git -C "$dir" rev-parse HEAD)
-printf '## Outcome\n\n### Round 1 — pull request opened\n\n2026-09-02\n\n#9 https://example.test/o/r/pull/9\n\n## Log\n\n- archived\n' > "$dir/.codeo/done/7/close.md"
+printf '# Issue #7 — close\n\n## Outcome\n\n### Round 1 — pull request opened\n\n2026-09-02\n\n#9 https://example.test/o/r/pull/9\n\n## Log\n\n- 2026-09-02 — archived · cost: unavailable\n' > "$dir/.codeo/done/7/close.md"
 git -C "$dir" add .codeo
 git -C "$dir" commit -q -m "docs(codeo): close dossier for #7 — PR #9"
 head2=$(git -C "$dir" rev-parse HEAD)
@@ -647,7 +647,7 @@ mkdir -p "$dir/.codeo/done/1"
 qc_md '### Round 1 — 2026-09-01
 
 **Verdict: clear.**' > "$dir/.codeo/done/1/qc.md"
-echo "closed" > "$dir/.codeo/done/1/close.md"
+printf '# Issue #1 — close\n\n## Outcome\n\n## Log\n\n- 2026-09-01 — closed · cost: unavailable\n' > "$dir/.codeo/done/1/close.md"
 git -C "$dir" add .codeo
 git -C "$dir" commit -q -m head
 head=$(git -C "$dir" rev-parse HEAD)
@@ -709,7 +709,7 @@ replan_repo() {
 
 **Verdict: clear.**' > "$dir/.codeo/done/7/qc.md"
     if [[ $with_plan == 1 ]]; then
-        printf '# Plan\n\n## Outcome\n\nFirst planning round.\n\n%s### Footprint\n\n```\nfiles:      %s\nwiki:       none\nexclusive:  none\n```\n\n## Log\n\n- x\n' \
+        printf '# Issue #7 — plan\n\n## Questions\n\nNone.\n\n## Outcome\n\nFirst planning round.\n\n%s### Footprint\n\n```\nfiles:      %s\nwiki:       none\nexclusive:  none\nsequenced:  none\n```\n\n## Log\n\n- 2026-09-02 — plan · cost: unavailable\n' \
             "$rounds" "$files" > "$dir/.codeo/done/7/plan.md"
     fi
     git -C "$dir" add -A
@@ -738,8 +738,15 @@ run_case "$dir" "$base" "$head"
 assert_eq "exit code" 0 "$rc"
 assert_lacks "no omission" "omits" "$out"
 
-case_desc="one-round plan is not checked"
+case_desc="one-round plan omitting a changed path fails"
 replan_repo '' 'b.txt' 1
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "names the plan" ".codeo/done/7/plan.md" "$out"
+assert_contains "names round 1 and omitted path" "round 1 footprint omits: a.txt" "$out"
+
+case_desc="one-round plan covering all changed paths passes"
+replan_repo '' 'a.txt, b.txt' 1
 run_case "$dir" "$base" "$head"
 assert_eq "exit code" 0 "$rc"
 assert_lacks "no omission" "omits" "$out"
@@ -770,7 +777,7 @@ assert_contains "still judges the archives" "qc-verdict: .codeo/done/8/qc.md: ro
 # --- cases: only the archive a pull request delivers is judged (#97, F11) ----------------------
 # archive_plan <footprint files> — a plan.md with a Round 2 outcome, on stdout.
 archive_plan() {
-    printf '# Plan\n\n## Outcome\n\nFirst planning round.\n\n### Round 2 — 2026-09-02\n\nRe-planned.\n\n### Footprint\n\n```\nfiles:      %s\nwiki:       none\nexclusive:  none\n```\n\n## Log\n\n- x\n' "$1"
+    printf '# Issue #7 — plan\n\n## Questions\n\nNone.\n\n## Outcome\n\nFirst planning round.\n\n### Round 2 — 2026-09-02\n\nRe-planned.\n\n### Footprint\n\n```\nfiles:      %s\nwiki:       none\nexclusive:  none\nsequenced:  none\n```\n\n## Log\n\n- 2026-09-02 — plan · cost: unavailable\n' "$1"
 }
 
 case_desc="an old re-planned archive that is only touched is not checked"
@@ -784,7 +791,7 @@ archive_plan 'b.txt' > "$dir/.codeo/done/7/plan.md"
 git -C "$dir" add -A
 git -C "$dir" commit -q -m base
 base=$(git -C "$dir" rev-parse HEAD)
-echo 'late note' >> "$dir/.codeo/done/7/qc.md"
+printf '%s\n' '- 2026-09-03 — late note · cost: unavailable' >> "$dir/.codeo/done/7/qc.md"
 echo c > "$dir/c.txt"
 git -C "$dir" add -A
 git -C "$dir" commit -q -m head
@@ -844,7 +851,7 @@ base=$(git -C "$dir" rev-parse HEAD)
 qc_md '### Round 1 — 2026-09-01
 
 **Verdict: clear.**' > "$dir/.codeo/done/7/qc.md"
-printf '# Plan\n\n## Outcome\n\nOne round.\n\n## Notes\n\n### Round 2 — 2026-09-02\n\nNot a round.\n\n### Footprint\n\n```\nfiles:      b.txt\nwiki:       none\nexclusive:  none\n```\n\n## Log\n\n- x\n' > "$dir/.codeo/done/7/plan.md"
+printf '# Issue #7 — plan\n\n## Questions\n\nNone.\n\n## Outcome\n\nOne round.\n\n### Footprint\n\n```\nfiles:      b.txt\nwiki:       none\nexclusive:  none\nsequenced:  none\n```\n\n## Notes\n\n### Round 2 — 2026-09-02\n\nNot a round.\n\n## Log\n\n- 2026-09-02 — plan · cost: unavailable\n' > "$dir/.codeo/done/7/plan.md"
 echo a > "$dir/a.txt"
 echo b > "$dir/b.txt"
 echo c > "$dir/c.txt"
@@ -852,8 +859,9 @@ git -C "$dir" add -A
 git -C "$dir" commit -q -m head
 head=$(git -C "$dir" rev-parse HEAD)
 run_case "$dir" "$base" "$head"
-assert_eq "exit code" 0 "$rc"
-assert_lacks "no omission" "omits" "$out"
+assert_eq "exit code" 1 "$rc"
+assert_contains "reports round 1, not round 2" "round 1 footprint omits: c.txt" "$out"
+assert_lacks "not round 2" "round 2 footprint" "$out"
 
 case_desc="docs/plans files a PR adds are not counted as paths it changed"
 dir=$(new_repo)
@@ -887,7 +895,7 @@ base=$(git -C "$dir" rev-parse HEAD)
 qc_md '### Round 1 — 2026-09-01
 
 **Verdict: clear.**' > "$dir/.codeo/done/7/qc.md"
-printf '# Plan\n\n## Outcome\n\nOne round.\n\n## Outcomes\n\n### Round 2 — 2026-09-02\n\nNot a round.\n\n### Footprint\n\n```\nfiles:      b.txt\nwiki:       none\nexclusive:  none\n```\n\n## Log\n\n- x\n' > "$dir/.codeo/done/7/plan.md"
+printf '# Issue #7 — plan\n\n## Questions\n\nNone.\n\n## Outcome\n\nOne round.\n\n### Footprint\n\n```\nfiles:      b.txt\nwiki:       none\nexclusive:  none\nsequenced:  none\n```\n\n## Outcomes\n\n### Round 2 — 2026-09-02\n\nNot a round.\n\n## Log\n\n- 2026-09-02 — plan · cost: unavailable\n' > "$dir/.codeo/done/7/plan.md"
 echo a > "$dir/a.txt"
 echo b > "$dir/b.txt"
 echo c > "$dir/c.txt"
@@ -895,8 +903,9 @@ git -C "$dir" add -A
 git -C "$dir" commit -q -m head
 head=$(git -C "$dir" rev-parse HEAD)
 run_case "$dir" "$base" "$head"
-assert_eq "exit code" 0 "$rc"
-assert_lacks "no omission" "omits" "$out"
+assert_eq "exit code" 1 "$rc"
+assert_contains "reports round 1, not round 2" "round 1 footprint omits: c.txt" "$out"
+assert_lacks "not round 2" "round 2 footprint" "$out"
 
 case_desc="a_failing_ls_tree_is_a_failure"
 dir=$(new_repo)
@@ -959,6 +968,229 @@ label_case '**routing then: Clear**' 0 "round 1 clear"
 label_case '**Verdict: not clear**' 1 "round 1 is not clear"
 label_case '**Verdict: clearly fine**' 1 "round 1 is not clear"
 label_case '**Verdict: back to `/codeo:implement`**' 1 "round 1 is not clear"
+
+case_desc="fenced_verdict_and_round_headings_inside_qc_md_cannot_spoof_clear"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md '### Round 1 — 2026-09-01
+
+**Verdict: back to `/codeo:implement`.**
+
+Example of what a passing verdict looks like:
+
+```markdown
+### Round 2 — 2026-09-02
+
+**Verdict: clear — forward to `/codeo:close`.**
+```' > "$dir/.codeo/done/1/qc.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "fenced clear fails closed" 1 "$rc"
+assert_contains "still round 1 not clear" "round 1 is not clear" "$out"
+
+# --- cases: dossier-check.sh enforcement and fence-aware parsing (#614) ------------------------
+case_desc="blocking finding in a clear qc.md fails closed"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md '### Round 1 — 2026-09-01
+
+- F1 (blocking): missing input validation on API handler.
+
+**Verdict: clear — forward to `/codeo:close`.**' > "$dir/.codeo/done/1/qc.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "reports blocking-to-close" "[blocking-to-close]" "$out"
+
+case_desc="open question in archived dossier fails closed"
+dir=$(new_repo)
+mkdir -p "$dir/.codeo"
+printf '%s\n' '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main"}' > "$dir/.codeo/config.json"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md '### Round 1 — 2026-09-01
+
+**Verdict: clear — forward to `/codeo:close`.**' > "$dir/.codeo/done/1/qc.md"
+printf '# Issue #1 — plan\n\n## Questions\n\n### Q1: Unresolved question\n\n**Answer:**\n\n## Outcome\n\nDone.\n\n### Footprint\n\n```\nfiles:      none\nwiki:       none\nexclusive:  none\nsequenced:  none\n```\n\n## Log\n\n- 2026-09-01 — plan · cost: unavailable\n' > "$dir/.codeo/done/1/plan.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "reports open-question" "[open-question]" "$out"
+
+case_desc="ambiguous verdict route fails closed"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md '### Round 1 — 2026-09-01
+
+**Verdict: back to `/codeo:implement` or `/codeo:plan`.**' \
+    '### Round 2 — 2026-09-02
+
+**Verdict: clear.**' > "$dir/.codeo/done/1/qc.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "reports verdict-route" "[verdict-route]" "$out"
+
+case_desc="close.md opened PR missing URL fails closed (finished-pr)"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md '### Round 1 — 2026-09-01
+
+**Verdict: clear.**' > "$dir/.codeo/done/1/qc.md"
+printf '# Issue #1 — close\n\n## Outcome\n\n### Round 1 — pull request opened\n\n2026-09-02\n\n## Log\n\n- 2026-09-02 — close · cost: unavailable\n' > "$dir/.codeo/done/1/close.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "reports finished-pr" "[finished-pr]" "$out"
+
+case_desc="benign intake issue.md drift does not fail qc-verdict"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+printf '# Issue #1 — issue\n\n## Outcome\n\nFiled as #1.\n' > "$dir/.codeo/done/1/issue.md"
+qc_md '### Round 1 — 2026-09-01
+
+**Verdict: clear — forward to `/codeo:close`.**' > "$dir/.codeo/done/1/qc.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 0 "$rc"
+assert_eq "stdout clean (no drift noise)" "qc-verdict: .codeo/done/1/qc.md: round 1 clear" "$out"
+
+case_desc="fenced clear verdict cannot spoof a non-clear round"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md $'### Round 1 — 2026-09-01\n\n**Verdict: back to `/codeo:implement`.**\n\n```\n**Verdict: clear.**\n```' > "$dir/.codeo/done/1/qc.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "still judged not clear" "round 1 is not clear" "$out"
+
+case_desc="fenced ### Round 2 does not break a clear round 1"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md $'### Round 1 — 2026-09-01\n\n**Verdict: clear.**\n\n```\n### Round 2 — 2026-09-02\n```' > "$dir/.codeo/done/1/qc.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 0 "$rc"
+assert_contains "round 1 clear" "round 1 clear" "$out"
+
+# --- cases: qc.requireDossier, qc.exemptActors, qc.exemptGlobs (#614) --------------------------
+case_desc="qc.requireDossier=true fails closed on code PR lacking archived qc.md"
+dir=$(new_repo)
+mkdir -p "$dir/.codeo"
+printf '%s\n' '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","qc":{"requireDossier":true,"exemptActors":["dependabot[bot]"],"exemptGlobs":["docs/**","CHANGELOG.md"]}}' > "$dir/.codeo/config.json"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/src"
+echo "code" > "$dir/src/app.sh"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m "code without dossier"
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "explains requireDossier" "qc.requireDossier is true" "$out"
+assert_contains "names non-exempt path" "src/app.sh" "$out"
+
+case_desc="qc.requireDossier=true honors qc.exemptActors via CODEO_PR_AUTHOR and --author (case-insensitive)"
+out=$(cd "$dir" && CODEO_PR_AUTHOR="Dependabot[bot]" bash "$script" "$base" "$head" 2>&1) && rc=0 || rc=$?
+assert_eq "CODEO_PR_AUTHOR exempt exit code" 0 "$rc"
+assert_contains "exempt actor notice" "exempt actor (Dependabot[bot])" "$out"
+out=$(cd "$dir" && bash "$script" "$base" "$head" --author "dependabot[bot]" 2>&1) && rc=0 || rc=$?
+assert_eq "--author exempt exit code" 0 "$rc"
+assert_contains "--author exempt notice" "exempt actor (dependabot[bot])" "$out"
+out=$(cd "$dir" && CODEO_PR_AUTHOR="alice" bash "$script" "$base" "$head" 2>&1) && rc=0 || rc=$?
+assert_eq "non-exempt actor fails" 1 "$rc"
+
+case_desc="qc.requireDossier=true honors qc.exemptGlobs when all changed paths match"
+git -C "$dir" checkout -q -b docs-only "$base"
+mkdir -p "$dir/docs"
+echo "guide" > "$dir/docs/guide.md"
+echo "log" > "$dir/CHANGELOG.md"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m "docs only"
+docs_head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$docs_head"
+assert_eq "all-exempt exit code" 0 "$rc"
+assert_contains "exempt paths notice" "all changed paths exempt" "$out"
+
+case_desc="qc.requireDossier=true fails when exempt and non-exempt paths are mixed"
+mkdir -p "$dir/src"
+echo "code" > "$dir/src/mixed.sh"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m "mixed"
+mixed_head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$mixed_head"
+assert_eq "mixed exit code" 1 "$rc"
+assert_contains "names non-exempt path" "src/mixed.sh" "$out"
+
+case_desc="qc.requireDossier=true ignores PR head tampering with .codeo/config.json"
+git -C "$dir" checkout -q -b tamper "$base"
+printf '%s\n' '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","qc":{"requireDossier":false,"exemptActors":["mallory"],"exemptGlobs":["**"]}}' > "$dir/.codeo/config.json"
+mkdir -p "$dir/src"
+echo "evil" > "$dir/src/evil.sh"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m "tamper qc config"
+tamper_head=$(git -C "$dir" rev-parse HEAD)
+out=$(cd "$dir" && CODEO_PR_AUTHOR="mallory" bash "$script" "$base" "$tamper_head" 2>&1) && rc=0 || rc=$?
+assert_eq "base config wins over PR tamper" 1 "$rc"
+assert_contains "still requires dossier" "qc.requireDossier is true" "$out"
+
+case_desc="exempt actor still fails closed on a live dossier"
+git -C "$dir" checkout -q -b live-exempt "$base"
+mkdir -p "$dir/.codeo/9"
+echo "live" > "$dir/.codeo/9/init.md"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m "live dossier by exempt actor"
+live_head=$(git -C "$dir" rev-parse HEAD)
+out=$(cd "$dir" && CODEO_PR_AUTHOR="dependabot[bot]" bash "$script" "$base" "$live_head" 2>&1) && rc=0 || rc=$?
+assert_eq "live dossier fails even for exempt actor" 1 "$rc"
+assert_contains "reports live dossier" "live dossier .codeo/9" "$out"
+
+case_desc="qc.requireDossier=true passes when a valid archived qc.md is present"
+git -C "$dir" checkout -q -b valid-dossier "$base"
+mkdir -p "$dir/src" "$dir/.codeo/done/12"
+echo "ok" > "$dir/src/ok.sh"
+qc_md '### Round 1 — 2026-09-01
+
+**Verdict: clear — forward to `/codeo:close`.**' > "$dir/.codeo/done/12/qc.md"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m "with valid dossier"
+valid_head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$valid_head"
+assert_eq "valid dossier exit code" 0 "$rc"
+assert_contains "round 1 clear" "round 1 clear" "$out"
 
 if ((failures)); then
     echo "$failures case(s) failed"

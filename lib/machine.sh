@@ -43,8 +43,32 @@ codeo_saved_label() {
     if [[ -n $saved && $(codeo_ref_label "$saved") == "$saved" ]]; then printf '%s' "$saved"; fi
 }
 
+# Portable 8-hex-character hash of a string (prefers shasum for macOS/BSD and gnu-free tests).
+codeo_short_path_hash() {
+    local p=$1 h=
+    if command -v shasum > /dev/null 2>&1; then
+        h=$(printf '%s' "$p" | shasum -a 256 | awk '{print $1}')
+    elif command -v sha256sum > /dev/null 2>&1; then # gnu-free: ok
+        h=$(printf '%s' "$p" | sha256sum | awk '{print $1}') # gnu-free: ok
+    elif command -v openssl > /dev/null 2>&1; then
+        h=$(printf '%s' "$p" | openssl dgst -sha256 | awk '{print $NF}')
+    else
+        h=$(printf '%s' "$p" | cksum | awk '{printf "%08x", $1}')
+    fi
+    printf '%s' "${h:0:8}"
+}
+
+# Short physical-path hash of the current checkout so two local checkouts/worktrees on the same host
+# get distinct machine labels while symlinked paths to the same checkout get the same label.
+codeo_local_path_hash() {
+    local top phys
+    top=$(git rev-parse --show-toplevel 2> /dev/null || pwd)
+    phys=$(cd "$top" 2> /dev/null && pwd -P) || phys=$(pwd -P)
+    codeo_short_path_hash "$phys"
+}
+
 codeo_machine_label() {
-    local host=$1 name= saved
+    local host=$1 name= saved base_part path_hash
     if [[ -n ${CODEO_MACHINE:-} ]]; then
         name=$CODEO_MACHINE
     elif [[ $host == web ]] && saved=$(codeo_saved_label) && [[ -n $saved ]]; then
@@ -62,6 +86,11 @@ codeo_machine_label() {
         esac
         [[ -n $name && $name != unknown ]] || name=$({ hostname || uname -n; } 2> /dev/null || true)
         [[ -n $name ]] || name=unknown
+        if [[ $host == local ]]; then
+            path_hash=$(codeo_local_path_hash)
+            base_part=$(codeo_ref_label "$name" | cut -c 1-55)
+            name="${base_part}-${path_hash}"
+        fi
     fi
     codeo_ref_label "$name"
 }

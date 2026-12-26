@@ -49,12 +49,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 # Read in the top-level shell (not inside $(...)) so an unusable config ends the script.
 repo_owner=$(codeo_cfg_required .repo.owner) || exit 1
 repo_name=$(codeo_cfg_required .repo.name) || exit 1
+codeo_valid_slug "$repo_owner" || { echo "board.sh: invalid repo.owner: $repo_owner" >&2; exit 1; }
+codeo_valid_slug "$repo_name" || { echo "board.sh: invalid repo.name: $repo_name" >&2; exit 1; }
 repo=$repo_owner/$repo_name
 if ! codeo_cfg .board >/dev/null; then
     echo "board: not configured"
     exit 3
 fi
 owner=$(codeo_cfg_required .board.owner) || exit 1
+codeo_valid_slug "$owner" || { echo "board.sh: invalid board.owner: $owner" >&2; exit 1; }
 project=$(codeo_cfg_required .board.gateProject) || exit 1
 if projects=$(codeo_cfg '.board.projects[]?'); then
     projects=${projects//$'\n'/ }
@@ -94,20 +97,23 @@ run_gh() {
 # fields.
 lookup() {
     local n=$1
-    # $owner is spliced into the jq program because gh's --jq takes no --arg; it comes from the
-    # project's own config, never from the caller.
-    # --paginate follows projectItems' pageInfo (the one connection with $endCursor); the --jq
-    # filter then runs per page, so a page with none of $owner's items prints the blank row below.
+    # --paginate follows projectItems' pageInfo (the one connection with $endCursor) and streams
+    # one JSON object per page; piping to jq lets us pass $owner via --arg rather than splicing
+    # it into a --jq filter.
     run_gh api graphql --paginate -F o="${repo%/*}" -F r="${repo#*/}" -F n="$n" -f query='
         query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){issue(number:$n){
           url projectItems(first:50,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id
             project{number title owner{... on User{login} ... on Organization{login}}}
             fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}' \
-        --jq '.data.repository.issue as $i
-              | [$i.projectItems.nodes[]
-                  | select(.project.owner.login == "'"$owner"'")] as $its
-              | if ($its | length) == 0 then [$i.url, "", "", "", ""] | @tsv
-                else $its[] | [$i.url, .id, (.fieldValueByName.name // ""), (.project.number | tostring), .project.title] | @tsv end'
+        | jq -r --arg owner "$owner" '
+            .data.repository.issue as $i
+            | if $i == null then ["", "", "", "", ""] | @tsv
+              else
+                [($i.projectItems.nodes // [])[]
+                  | select(.project.owner.login == $owner)] as $its
+                | if ($its | length) == 0 then [($i.url // ""), "", "", "", ""] | @tsv
+                  else $its[] | [($i.url // ""), .id, (.fieldValueByName.name // ""), (.project.number | tostring), .project.title] | @tsv end
+              end'
 }
 
 # Splits a lookup row into url/item/status/pnum/ptitle. The tabs become \x1f first: tab is IFS

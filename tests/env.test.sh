@@ -158,7 +158,24 @@ timeout_bin_prefers_timeout_then_gtimeout() {
     done
 }
 
-for c in env_key_reference_lists_plugin timeout_bin_prefers_timeout_then_gtimeout docs_and_plans_dirs_default_and_override todo_marker_is_refused_for_each_required_key setup_then_validate_refuses_a_repo_without_origin failures_print_exactly_one_line resolves_project_root_from_a_subdirectory missing_config_names_the_file \
+invalid_repo_and_board_slugs_are_refused() {
+    local bad repo err
+    for bad in "." ".." "o/evil" 'o") | env' "bad space"; do
+        repo=$(make_repo "$(jq --arg v "$bad" '.repo.owner = $v' <<<"$good")")
+        if err=$(cd "$repo" && bash "$config_sh" validate 2>&1); then fail "repo.owner=$bad: expected refusal"; fi
+        [[ "$err" == *"invalid repo.owner"* ]] || fail "repo.owner=$bad: unexpected: $err"
+
+        repo=$(make_repo "$(jq --arg v "$bad" '.repo.name = $v' <<<"$good")")
+        if err=$(cd "$repo" && bash "$config_sh" validate 2>&1); then fail "repo.name=$bad: expected refusal"; fi
+        [[ "$err" == *"invalid repo.name"* ]] || fail "repo.name=$bad: unexpected: $err"
+
+        repo=$(make_repo "$(jq --arg v "$bad" '.board = {owner: $v, gateProject: 1}' <<<"$good")")
+        if err=$(cd "$repo" && bash "$config_sh" validate 2>&1); then fail "board.owner=$bad: expected refusal"; fi
+        [[ "$err" == *"invalid board.owner"* ]] || fail "board.owner=$bad: unexpected: $err"
+    done
+}
+
+for c in invalid_repo_and_board_slugs_are_refused env_key_reference_lists_plugin timeout_bin_prefers_timeout_then_gtimeout docs_and_plans_dirs_default_and_override todo_marker_is_refused_for_each_required_key setup_then_validate_refuses_a_repo_without_origin failures_print_exactly_one_line resolves_project_root_from_a_subdirectory missing_config_names_the_file \
     invalid_json_names_the_file newer_schema_is_refused_naming_both_numbers \
     missing_base_branch_names_the_key optional_key_is_empty_with_exit_1_and_get_works \
     no_write_outside_project_or_secrets_dir; do

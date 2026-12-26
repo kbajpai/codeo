@@ -51,6 +51,22 @@ if git merge --no-edit "origin/$base" > /dev/null 2>&1; then
     # Byte order on both sides: sort follows the locale, and some comm (uutils) always compares bytes.
     LC_ALL=C comm -12 <(git diff --name-only "$merge_base" "$before" | LC_ALL=C sort) <(git diff --name-only "$merge_base" "origin/$base" | LC_ALL=C sort) |
         while IFS= read -r path; do echo "sync-main: also changed on $base: $path"; done
+    # Detect plugin.ref / plugin.sha bumps brought in by origin/<base>.
+    state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
+    old_ref=$(git show "$before:$state_rel/config.json" 2>/dev/null | jq -r '.plugin.ref // empty' 2>/dev/null || true)
+    new_ref=$(git show "HEAD:$state_rel/config.json" 2>/dev/null | jq -r '.plugin.ref // empty' 2>/dev/null || true)
+    old_sha=$(git show "$before:$state_rel/config.json" 2>/dev/null | jq -r '.plugin.sha // empty' 2>/dev/null || true)
+    new_sha=$(git show "HEAD:$state_rel/config.json" 2>/dev/null | jq -r '.plugin.sha // empty' 2>/dev/null || true)
+    pin_changes=
+    if [[ $old_ref != "$new_ref" ]]; then
+        pin_changes="plugin.ref: ${old_ref:-unset} -> ${new_ref:-unset}"
+    fi
+    if [[ $old_sha != "$new_sha" ]]; then
+        pin_changes="${pin_changes:+$pin_changes, }plugin.sha: ${old_sha:-unset} -> ${new_sha:-unset}"
+    fi
+    if [[ -n $pin_changes ]]; then
+        echo "sync-main: plugin pin changed on $base ($pin_changes) — update your plugin or rebuild container before continuing"
+    fi
     exit 0
 fi
 

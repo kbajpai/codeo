@@ -4,14 +4,17 @@
 # development, GitHub Actions CI workflows, and codeo gate.
 #
 #   run-suites.sh [--base <ref> --head <ref>] [--suite <name>]... [--runner <host|container|macos|all>]
-#                 [--config <file>] [--dry-run]
+#                 [--config <file>] [--allow-head-config] [--dry-run]
 #   run-suites.sh -h | --help
 #
 # Options:
-#   --base <ref> --head <ref>   select only suites matching <base>...<head> via scripts/scope.sh
+#   --base <ref> --head <ref>   select only suites matching <base>...<head> via scripts/scope.sh;
+#                               reads .codeo/config.json from <base> by default unless --config or
+#                               --allow-head-config is passed
 #   --suite <name>              run only the named suite(s) (repeatable)
 #   --runner <kind>             filter by suites[].runner (host, container, macos, or all; default: all)
 #   --config <file>             read suites from <file> instead of .codeo/config.json
+#   --allow-head-config         with --base/--head, read working-tree .codeo/config.json instead of <base>
 #   --dry-run                   print the suites and commands that would run without executing them
 #
 # Prints "suite: <name> ok", "suite: <name> skip", or "suite: <name> FAIL" per suite.
@@ -34,6 +37,7 @@ base_ref=""
 head_ref=""
 runner_filter="all"
 config_override=""
+allow_head_config=0
 dry_run=0
 suite_filters=()
 
@@ -65,6 +69,10 @@ while (($# > 0)); do
             config_override=$2
             shift 2
             ;;
+        --allow-head-config)
+            allow_head_config=1
+            shift
+            ;;
         --dry-run)
             dry_run=1
             shift
@@ -94,9 +102,27 @@ else
     exit 1
 fi
 
-config=${config_override:-$root/.codeo/config.json}
-if [[ $config != /* ]]; then
-    config=$PWD/$config
+tmp_cfg=""
+trap 'rm -f "${tmp_cfg:-}"' EXIT
+
+if [[ -n $config_override ]]; then
+    config=$config_override
+    if [[ $config != /* ]]; then
+        config=$PWD/$config
+    fi
+elif [[ -n $base_ref && $allow_head_config -eq 0 ]]; then
+    git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+        echo "run-suites: --base requires a git repository" >&2
+        exit 1
+    }
+    tmp_cfg=$(mktemp)
+    if ! git -C "$root" show "$base_ref:.codeo/config.json" >"$tmp_cfg" 2>/dev/null; then
+        echo "run-suites: cannot read .codeo/config.json from $base_ref (pass --allow-head-config or --config to override)" >&2
+        exit 1
+    fi
+    config=$tmp_cfg
+else
+    config=$root/.codeo/config.json
 fi
 [[ -r $config ]] || { echo "run-suites: cannot read $config" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "run-suites: jq is required" >&2; exit 1; }

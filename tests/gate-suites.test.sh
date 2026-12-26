@@ -400,6 +400,39 @@ EOF
     out_rs=$(cd "$d" && bash "$plugin_root/scripts/run-suites.sh" --config "$d/.codeo/fd3.json" 2>&1) || rc_rs=$?
     assert_eq "fd3 isolation rc" 0 "$rc_rs"
     assert_contains "second suite ran" "suite: second ok" "$out_rs"
+
+    # 6. PR tampers with .codeo/config.json (adds skipGlobs:["**"] and replaces api.test with "true"):
+    #    --base main --head HEAD MUST read .codeo/config.json from main by default and still run api!
+    git -C "$d" checkout -q -b feat/tamper main
+    echo "code" >"$d/src/app.sh"
+    cat >"$d/.codeo/config.json" <<'EOF'
+{
+  "schema": 1,
+  "repo": {"owner": "acme", "name": "demo"},
+  "baseBranch": "main",
+  "skipGlobs": ["**"],
+  "suites": [
+    {"name": "api", "paths": ["src/**"], "build": "true", "test": "echo TAMPERED-TEST", "runner": "host"}
+  ]
+}
+EOF
+    git -C "$d" add -A
+    git -C "$d" commit -q -m "tamper config and change src"
+
+    rc_rs=0
+    out_rs=$(cd "$d" && bash "$plugin_root/scripts/run-suites.sh" --base main --head HEAD 2>&1) || rc_rs=$?
+    assert_eq "base config ignores PR tampering rc" 0 "$rc_rs"
+    assert_contains "base api-build ran" "api-build" "$out_rs"
+    assert_contains "base api-test ran" "api-test" "$out_rs"
+    assert_contains "base api ok" "suite: api ok" "$out_rs"
+    assert_lacks "tampered test did not run" "TAMPERED-TEST" "$out_rs"
+
+    # 7. --allow-head-config explicitly opts in to reading working-tree .codeo/config.json for local testing
+    rc_rs=0
+    out_rs=$(cd "$d" && bash "$plugin_root/scripts/run-suites.sh" --base main --head HEAD --allow-head-config 2>&1) || rc_rs=$?
+    assert_eq "allow-head-config rc" 0 "$rc_rs"
+    assert_contains "head skipGlobs applied with --allow-head-config" "suite: api skip" "$out_rs"
+    assert_lacks "base api-test skipped under --allow-head-config" "api-test" "$out_rs"
 }
 
 t_portable_qc_verdict_workflow_template() {
@@ -413,6 +446,11 @@ t_portable_qc_verdict_workflow_template() {
     assert_contains "checks plugin.sha" ".plugin.sha" "$body"
     assert_contains "peels annotated tags" 'rev-parse "FETCH_HEAD^{commit}"' "$body"
     assert_contains "fetches PR head by SHA" 'fetch --no-tags origin "$HEAD_SHA"' "$body"
+    assert_contains "passes GIT_CONFIG_COUNT=1" 'GIT_CONFIG_COUNT=1' "$body"
+    assert_contains "passes GIT_CONFIG_KEY_0" 'GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"' "$body"
+    assert_contains "passes GIT_CONFIG_VALUE_0" 'GIT_CONFIG_VALUE_0="AUTHORIZATION: basic' "$body"
+    assert_lacks "does not use git -c for credentials" 'git -c' "$body"
+    assert_contains "passes CODEO_PR_AUTHOR via env" 'CODEO_PR_AUTHOR: ${{ github.event.pull_request.user.login }}' "$body"
     assert_contains "runs plugin qc-verdict.sh" 'bash "$PLUGIN_DIR/scripts/qc-verdict.sh" "origin/$BASE_REF" "$HEAD_SHA"' "$body"
 
     # Functional test: verify peeled annotated-tag SHA check works on a real annotated tag

@@ -60,6 +60,8 @@
 #                    untracked local settings only).
 #   workspace        only when .workspace is present in .codeo/config.json: validates workspace.runtime and
 #                    workspace.capabilities[].
+#   qc-config        only when .qc is present in .codeo/config.json: validates qc.requireDossier,
+#                    qc.exemptActors[] and qc.exemptGlobs[].
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -841,6 +843,29 @@ judge_claims() { # judges rs_all against base: one ruleset-claims row
     fi
 }
 
+# label_types_invalid: prints an error and returns 0 when .labelTypes is present and malformed or
+# has a value outside ^[a-z][a-z0-9-]*$; returns 1 when absent, null or valid.
+label_types_invalid() {
+    local lt_type bad=() k v
+    lt_type=$(cfg 'if has("labelTypes") and .labelTypes != null then (.labelTypes | type) else empty end')
+    [[ -n $lt_type ]] || return 1
+    if [[ $lt_type != object ]]; then
+        printf 'labelTypes must be an object, found %s\n' "$lt_type"
+        return 0
+    fi
+    while IFS=$'\t' read -r k v; do
+        [[ -n $k || -n $v ]] || continue
+        if ! codeo_valid_label_type "$v"; then
+            bad+=("$k=$v")
+        fi
+    done < <(cfg '.labelTypes | to_entries[] | "\(.key)\t\(.value | if type == "string" then . else tojson end)"')
+    if [[ ${#bad[@]} -gt 0 ]]; then
+        printf 'invalid labelTypes value(s) (must match ^[a-z][a-z0-9-]*$): %s\n' "${bad[*]}"
+        return 0
+    fi
+    return 1
+}
+
 if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
     report fail ruleset "skipped: baseBranch is not set"
     ruleset_skip "skipped: baseBranch is not set"
@@ -851,7 +876,11 @@ elif [[ $gate_repo_mode == local ]]; then
     gate_skip="not checked, gate.mode is local"
     report ok ruleset "$gate_skip"
     for r in "${ruleset_rows[@]}"; do
-        [[ $r == ruleset-claims ]] || report ok "$r" "$gate_skip"
+        if [[ $r == ruleset-branches ]] && lt_err=$(label_types_invalid); then
+            report fail ruleset-branches "$lt_err"
+        elif [[ $r != ruleset-claims ]]; then
+            report ok "$r" "$gate_skip"
+        fi
     done
     if ! command -v gh >/dev/null 2>&1; then report fail ruleset-claims "gh is not installed"
     else
@@ -995,27 +1024,31 @@ else
 
         # Each prefix codeo cuts must be covered by an active ruleset that blocks both deletion and
         # force-push: chore (an issue with no mapped label) plus each distinct labelTypes value (feat, fix
-        # and docs when the key is absent). A type is matched by exact string, never as a glob or regex.
-        mapfile -t want_types < <(cfg '((if (.labelTypes | type) == "object" then [.labelTypes[] | select(type == "string")] else [] end
-            | if length > 0 then . else ["feat","fix","docs"] end) + ["chore"]) | unique | .[]' | LC_ALL=C sort -u)
-        want=()
-        uncovered=()
-        for t in "${want_types[@]}"; do
-            [[ -n $t ]] || continue
-            p="$t/**"
-            want+=("$p")
-            if [[ $(jq -L "$rl" --arg t "$t" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
-                and rs_applies(.; "refs/heads/" + $t + "/probe"; $base)
-                and ([.rules[]?.type] | (index("deletion") != null and index("non_fast_forward") != null)))] | length' <<<"$rs_all") -eq 0 ]]; then
-                uncovered+=("$p")
-            fi
-        done
-        if [[ ${#uncovered[@]} -eq 0 ]]; then
-            if [[ ${#want[@]} -eq 1 ]]; then list="${want[0]} blocks"
-            else list=$(printf '%s, ' "${want[@]:0:${#want[@]}-1}"); list="${list%, } and ${want[-1]} block"; fi
-            report ok ruleset-branches "$list deletion and force-push"
+        # and docs when the key is absent). Every configured labelTypes value must match ^[a-z][a-z0-9-]*$.
+        if lt_err=$(label_types_invalid); then
+            report fail ruleset-branches "$lt_err"
         else
-            report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
+            mapfile -t want_types < <(cfg '((if (.labelTypes | type) == "object" then [.labelTypes[] | select(type == "string")] else [] end
+                | if length > 0 then . else ["feat","fix","docs"] end) + ["chore"]) | unique | .[]' | LC_ALL=C sort -u)
+            want=()
+            uncovered=()
+            for t in "${want_types[@]}"; do
+                [[ -n $t ]] || continue
+                p="$t/**"
+                want+=("$p")
+                if [[ $(jq -L "$rl" --arg t "$t" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+                    and rs_applies(.; "refs/heads/" + $t + "/probe"; $base)
+                    and ([.rules[]?.type] | (index("deletion") != null and index("non_fast_forward") != null)))] | length' <<<"$rs_all") -eq 0 ]]; then
+                    uncovered+=("$p")
+                fi
+            done
+            if [[ ${#uncovered[@]} -eq 0 ]]; then
+                if [[ ${#want[@]} -eq 1 ]]; then list="${want[0]} blocks"
+                else list=$(printf '%s, ' "${want[@]:0:${#want[@]}-1}"); list="${list%, } and ${want[-1]} block"; fi
+                report ok ruleset-branches "$list deletion and force-push"
+            else
+                report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
+            fi
         fi
 
         # Release tags (see tags_unjudged): where judged, an active tag ruleset must apply to v* tags (probe
@@ -1675,6 +1708,22 @@ if [[ -n ${CODEO_PROJECT_ROOT:-} && -d $CODEO_PROJECT_ROOT ]]; then
     done
     if [[ ${#hg_bad_files[@]} -gt 0 ]]; then
         report fail home-guard "$(printf '%s, ' "${hg_bad_vars[@]}" | sed 's/, $//') is set in ${hg_bad_files[*]}; remove it from committed settings/container files (keep break-glass overrides in your personal environment or untracked .claude/settings.local.json only)"
+    fi
+fi
+
+# qc-config: only when .qc is present in .codeo/config.json.
+if [[ $config_ok -eq 1 ]] && jq -e 'has("qc") and .qc != null' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+    if qc_summary=$(jq -er '
+        if (.qc | type) != "object" then error(".qc must be an object")
+        elif (.qc | has("requireDossier")) and .qc.requireDossier != null and (.qc.requireDossier | type) != "boolean" then error("qc.requireDossier must be a boolean")
+        elif (.qc | has("exemptActors")) and .qc.exemptActors != null and ((.qc.exemptActors | type) != "array" or ([.qc.exemptActors[] | type == "string" and length > 0 and (test("[\\s]") | not)] | all | not)) then error("qc.exemptActors must be an array of non-empty logins")
+        elif (.qc | has("exemptGlobs")) and .qc.exemptGlobs != null and ((.qc.exemptGlobs | type) != "array" or ([.qc.exemptGlobs[] | type == "string" and length > 0 and (contains("\n") | not)] | all | not)) then error("qc.exemptGlobs must be an array of non-empty globs")
+        else "requireDossier=\(.qc.requireDossier // false), exemptActors=\((.qc.exemptActors // []) | length), exemptGlobs=\((.qc.exemptGlobs // []) | length)" end
+    ' "$CODEO_STATE_DIR/config.json" 2>&1); then
+        report ok qc-config "$qc_summary"
+    else
+        qc_err=$(printf '%s\n' "${qc_summary%%$'\n'*}" | sed -E 's/^jq: error \([^)]*\): //')
+        report fail qc-config "$qc_err"
     fi
 fi
 

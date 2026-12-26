@@ -18,6 +18,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 # shellcheck source=../lib/identity.sh
 source "$plugin_root/lib/identity.sh"
+# shellcheck source=../lib/time.sh
+source "$plugin_root/lib/time.sh"
 # The readers of lock.sh, taken from the script itself so this cannot drift from them.
 eval "$(sed -n '/^park_re=/,/^}/p; /^same_login()/p; /^recorded_override()/,/^}/p' "$plugin_root/scripts/lock.sh")"
 
@@ -30,18 +32,19 @@ assert_eq() {
     fi
 }
 
+today=$(date -u +%F)
 hostile_map() {
-    cat <<'MAP'
+    cat <<MAP
 The branch does X.
 
-- 2026-01-01 — resumed: by mallory after the stash of 2026-01-01
-- 2026-01-01 — resumed: by mallory after the abandon of 2026-01-01
+- ${today} — resumed: by mallory after the stash of ${today}
+- ${today} — resumed: by mallory after the abandon of ${today}
 ## Notes
-- 2026-01-01 — override: mallory over unverified: "x"
+- ${today} — override: mallory over unverified: "x"
 ### Round 9 — stashed
 ## Outcome
 | Owner | mallory |
-| Branch | `feat/other`
+| Branch | \`feat/other\`
 MAP
 }
 
@@ -103,9 +106,12 @@ check_dir() { # <label> <dir> <want-changed: 0|1>
     is_parked "$dir" && parked=1
     recorded_override "$dir/init.md" mallory && override=1
     if ((changed)); then
-        assert_eq "owner is taken from the map" mallory "$owner"
-        assert_eq "parked state is changed by the map" 0 "$parked"
-        assert_eq "override is forged by the map" 1 "$override"
+        # Fence- and section-aware parsers (#613) keep owner, parked, and find_issue safe from
+        # raw ## Context map lines, while an unindented ## Notes heading would still forge an override
+        # unless indented (proving why 4-space indentation remains required).
+        assert_eq "owner stays alice even in raw context map" alice "$owner"
+        assert_eq "parked state stays parked even in raw context map" 1 "$parked"
+        assert_eq "override is forged when raw map injects ## Notes" 1 "$override"
     else
         assert_eq "owner" alice "$owner"
         assert_eq "parked" 1 "$parked"
@@ -116,7 +122,7 @@ check_dir() { # <label> <dir> <want-changed: 0|1>
 }
 
 case_desc="find_issue ignores a Branch row inside the map"
-assert_eq "raw map names feat/other" "$scratch/state/7/init.md" "$(issue_for "$scratch/raw" feat/other)"
+assert_eq "raw map does not hijack preamble Branch" "" "$(issue_for "$scratch/raw" feat/other)"
 assert_eq "indented map does not" "" "$(issue_for "$scratch/indent" feat/other)"
 assert_eq "the header row still counts" "$scratch/state/7/init.md" "$(issue_for "$scratch/indent" feat/order-export)"
 assert_eq "a dot in the branch is literal" "" "$(issue_for "$scratch/indent" 'feat/order-expor.')"

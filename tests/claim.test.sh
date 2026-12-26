@@ -92,12 +92,46 @@ git -C "$project" init -q
 mkdir -p "$project/.codeo"
 printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main"}\n' > "$project/.codeo/config.json"
 
+# Stub gh for claim.sh --release ownership and merged-PR checks.
+gh_stub_bin="$scratch_root/gh-stub"
+mkdir -p "$gh_stub_bin"
+cat > "$gh_stub_bin/gh" <<'GHSTUB'
+#!/usr/bin/env bash
+[[ ${1:-} == api ]] || exit 1
+shift
+query= path=
+while (($#)); do
+    case $1 in
+        -q) query=$2; shift 2 ;;
+        -X|--method|-f|-F) shift 2 ;;
+        -*) shift ;;
+        *) path=$1; shift ;;
+    esac
+done
+case $path in
+    user)
+        [[ ${CLAIM_WHOAMI:-alice} != FAIL ]] || exit 1
+        json=$(printf '{"login":"%s","type":"%s"}' "${CLAIM_WHOAMI:-alice}" "${CLAIM_WHOAMI_TYPE:-User}") ;;
+    repos/*/pulls)
+        if [[ ${CLAIM_PR_MERGED:-0} == 1 ]]; then
+            json='[{"number":99,"html_url":"https://example.com/pull/99","state":"closed","merged_at":"2026-12-25T00:00:00Z","merge_commit_sha":"abc","head":{"sha":"def"},"base":{"ref":"main"}}]'
+        else
+            json='[]'
+        fi ;;
+    repos/*/pulls/*/reviews)
+        json='[]' ;;
+    *) exit 1 ;;
+esac
+if [[ -n $query ]]; then jq -rc "$query" <<<"$json"; else printf '%s\n' "$json"; fi
+GHSTUB
+chmod +x "$gh_stub_bin/gh"
+
 status=0 out= err=
 run_claim() {
     local errfile
     errfile=$(mktemp "$scratch_root/err.XXXXXX")
     status=0
-    out=$(cd "$project" && bash "$claim" "$@" 2>"$errfile") || status=$?
+    out=$(cd "$project" && PATH="$gh_stub_bin:$PATH" bash "$claim" "$@" 2>"$errfile") || status=$?
     err=$(cat "$errfile")
 }
 
@@ -936,15 +970,25 @@ assert_eq "exit" 2 "$status"
 assert_contains "does not parse" "message does not parse" "$err"
 assert_eq "branch tip unchanged" "$tip_before" "$(git -C "$rs_o" rev-parse refs/heads/feat/24)"
 
-case_desc="resume_with_matching_claim"
+case_desc="resume_with_matching_claim_same_owner_keeps_ref_and_handoff_updates_claimant"
 resume_setup 25 feat/25
 mk_claim_ref "$rs_o" 25 feat/25 bob
 claim_before=$(git -C "$rs_o" rev-parse refs/heads/codeo-claim/25)
-run_claim --resume 25 feat/25 "$rs_wt" "$rs_seen" alice
-assert_eq "exit" 0 "$status"
-assert_contains "resumed" "claim: #25 resumed feat/25" "$out"
-assert_eq "branch pushed" "$(git -C "$rs_wt" rev-parse HEAD)" "$(git -C "$rs_o" rev-parse refs/heads/feat/25)"
-assert_eq "claim unchanged" "$claim_before" "$(git -C "$rs_o" rev-parse refs/heads/codeo-claim/25)"
+run_claim --resume 25 feat/25 "$rs_wt" "$rs_seen" bob
+assert_eq "same-owner exit" 0 "$status"
+assert_contains "same-owner resumed" "claim: #25 resumed feat/25" "$out"
+assert_eq "same-owner branch pushed" "$(git -C "$rs_wt" rev-parse HEAD)" "$(git -C "$rs_o" rev-parse refs/heads/feat/25)"
+assert_eq "same-owner claim unchanged" "$claim_before" "$(git -C "$rs_o" rev-parse refs/heads/codeo-claim/25)"
+
+# Handoff: alice resumes bob's branch -> Claimant: is updated atomically to alice.
+rs_seen2=$(git -C "$rs_o" rev-parse refs/heads/feat/25)
+printf -- '- 2026-10-03 — resumed: by alice after a lost container\n' >> "$rs_wt/.codeo/25/init.md"
+git -C "$rs_wt" add .codeo/25/init.md
+git -C "$rs_wt" commit -q -m "handoff to alice"
+run_claim --resume 25 feat/25 "$rs_wt" "$rs_seen2" alice
+assert_eq "handoff exit" 0 "$status"
+assert_contains "handoff resumed" "claim: #25 resumed feat/25" "$out"
+assert_contains "claimant updated to alice" "Claimant: alice" "$(git -C "$rs_o" log -1 --format=%B refs/heads/codeo-claim/25)"
 
 case_desc="resume_race_still_one_winner: claim ref present, then absent (legacy)"
 for shape in present absent; do
@@ -1012,7 +1056,7 @@ assert_eq "line" "claim: #31 has no claim" "$out"
 case_desc="release_web_prints_command"
 mk_claim_ref "$reo" 32 feat/32 alice
 claim_before=$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)
-status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 32 "$rel" feat/32 2>/dev/null) || status=$?
+status=0; out=$(cd "$project" && PATH="$gh_stub_bin:$PATH" CLAUDE_CODE_REMOTE=true bash "$claim" --release 32 "$rel" feat/32 2>/dev/null) || status=$?
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: a hosted session cannot delete branches — delete codeo-claim/32 on origin by hand" "$out"
 assert_eq "nothing deleted" "$claim_before" "$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)"
@@ -1101,7 +1145,7 @@ for given in feat/45; do
     new=$(git -C "$ro" rev-parse refs/heads/codeo-claim/46)
     git -C "$ro" update-ref -d refs/heads/codeo-claim/46
     status=0
-    out=$(cd "$project" && PATH="$stub_bin:$PATH" STUB_MODE=lease-lost STUB_ORIGIN="$ro" STUB_N=45 STUB_NEW="$new" \
+    out=$(cd "$project" && PATH="$stub_bin:$gh_stub_bin:$PATH" STUB_MODE=lease-lost STUB_ORIGIN="$ro" STUB_N=45 STUB_NEW="$new" \
         bash "$claim" --release 45 "$rc" "$given" 2>/dev/null) || status=$?
     assert_eq "[$given] exit" 0 "$status"
     assert_eq "[$given] line" "claim: #45 changed since it was read; left in place" "$out"
@@ -1130,10 +1174,50 @@ assert_not_contains "no hosted line" "hosted session" "$out"
 assert_eq "claim stays" "$claim_before" "$(git -C "$ho" rev-parse refs/heads/codeo-claim/51)"
 
 case_desc="release_hosted_matching_branch_prints_command"
-status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 51 "$hc" feat/51-a 2>/dev/null) || status=$?
+status=0; out=$(cd "$project" && PATH="$gh_stub_bin:$PATH" CLAUDE_CODE_REMOTE=true bash "$claim" --release 51 "$hc" feat/51-a 2>/dev/null) || status=$?
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: a hosted session cannot delete branches — delete codeo-claim/51 on origin by hand" "$out"
 assert_eq "claim stays" "$claim_before" "$(git -C "$ho" rev-parse refs/heads/codeo-claim/51)"
+
+case_desc="release_verifies_claimant_ownership_unless_force_or_merged_pr"
+oo=$(fresh_origin); oc=$(clone_of "$oo")
+mk_claim_ref "$oo" 61 feat/61 alice
+claim_before=$(git -C "$oo" rev-parse refs/heads/codeo-claim/61)
+CLAIM_WHOAMI=bob run_claim --release 61 "$oc" feat/61
+assert_eq "non-claimant exit" 1 "$status"
+assert_contains "non-claimant stderr" "claimed by alice, not bob" "$err"
+assert_eq "claim stays for non-claimant" "$claim_before" "$(git -C "$oo" rev-parse refs/heads/codeo-claim/61)"
+CLAIM_WHOAMI=FAIL run_claim --release 61 "$oc" feat/61
+assert_eq "whoami-fail exit" 1 "$status"
+assert_contains "whoami-fail stderr" "cannot verify who you are" "$err"
+assert_eq "claim stays on whoami fail" "$claim_before" "$(git -C "$oo" rev-parse refs/heads/codeo-claim/61)"
+CLAIM_WHOAMI=bob CLAIM_PR_MERGED=1 run_claim --release 61 "$oc" feat/61
+assert_eq "merged-PR release exit" 0 "$status"
+assert_eq "merged-PR release line" "claim: #61 released" "$out"
+assert_eq "claim deleted on merged PR" "" "$(git -C "$oo" for-each-ref refs/heads/codeo-claim/61)"
+mk_claim_ref "$oo" 62 feat/62 alice
+CLAIM_WHOAMI=bob run_claim --release --force 62 "$oc" feat/62
+assert_eq "force release exit" 0 "$status"
+assert_eq "force release line" "claim: #62 released" "$out"
+assert_eq "claim deleted on --force" "" "$(git -C "$oo" for-each-ref refs/heads/codeo-claim/62)"
+
+case_desc="invalid_login_rejected_on_claim_resume_and_resume_line"
+lo=$(fresh_origin); lc=$(clone_of "$lo")
+l_wt=$(worktree_for "$lc" feat/70 70 "Engineer A" a@example.com)
+for bad_login in "alice bob" $'alice\nBranch: evil' "-alice" "alice.smith"; do
+    run_claim 70 feat/70 "$l_wt" "$bad_login"
+    assert_eq "fresh [$bad_login] exit" 1 "$status"
+    assert_contains "fresh [$bad_login] msg" "valid GitHub login" "$err"
+done
+run_claim 70 feat/70 "$l_wt" alice
+assert_eq "valid fresh claim exit" 0 "$status"
+git -C "$lc" fetch -q origin
+run_claim --resume-line 70 feat/70 "$lc" "alice bob"
+assert_eq "resume-line bad login exit" 1 "$status"
+assert_contains "resume-line bad login msg" "valid GitHub login" "$err"
+run_claim --resume 70 feat/70 "$l_wt" "$(git -C "$l_wt" rev-parse HEAD)" "alice bob"
+assert_eq "resume bad login exit" 1 "$status"
+assert_contains "resume bad login msg" "valid GitHub login" "$err"
 
 case_desc="release_hosted_unreadable_claim_left_in_place"
 git -C "$ho" update-ref refs/heads/codeo-claim/52 "$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x git -C "$ho" commit-tree -m hello "$(git -C "$ho" hash-object -w -t tree /dev/null)")"

@@ -548,9 +548,12 @@ for round in 1 2 3 4 5; do
     c2=$(clone_of "$o")
     : > "$HOOK_LOG"
     # Issue 7 from $c, issue 8 from $c2, both at once; whichever push lands first holds the lease.
-    (cd "$c" && PATH="$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$scratch_root/race7.out" 2>"$scratch_root/race7.err") &
+    mkdir -p "$c/.codeo" "$c2/.codeo"
+    printf 'issue: 7\n' > "$c/.codeo/active"
+    printf 'issue: 8\n' > "$c2/.codeo/active"
+    (cd "$c" && PATH="$stub_bin:$PATH" LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 CODEO_MACHINE=box-a bash "$stub_intake" lease take dev 7 deploy >"$scratch_root/race7.out" 2>"$scratch_root/race7.err") &
     pid7=$!
-    (cd "$c2" && PATH="$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 8 deploy >"$scratch_root/race8.out" 2>"$scratch_root/race8.err") &
+    (cd "$c2" && PATH="$stub_bin:$PATH" LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 CODEO_MACHINE=box-a bash "$stub_intake" lease take dev 8 deploy >"$scratch_root/race8.out" 2>"$scratch_root/race8.err") &
     pid8=$!
     s7=0 s8=0
     wait "$pid7" || s7=$?
@@ -1272,6 +1275,34 @@ run_full "$c" lease wait dev 9
 run_full "$c" lease take dev 3 deploy
 assert_eq "exit" 1 "$status"
 assert_contains "the earlier-recorded wait is first" "#5's turn" "$err"
+
+case_desc="take_and_release_reject_issue_caller_does_not_own"
+o=$(origin_with)
+c=$(clone_of "$o")
+LEASE_LOGIN=alice run_full "$c" lease wait dev 9
+before=$(git -C "$o" rev-parse codeo/intake)
+LEASE_LOGIN=bob LOCK_VERIFY_RC=1 run_full "$c" lease take dev 9 "queue jump"
+assert_eq "non-owner take exit" 1 "$status"
+assert_contains "non-owner take line" "intake: #9 is not yours to change" "$err"
+assert_eq "origin unchanged after refused take" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+assert_contains "wait stays intact" "waiting/dev-9.md" "$(leases_on "$o")"
+LEASE_LOGIN=alice run_full "$c" lease take dev 9 "legit"
+before=$(git -C "$o" rev-parse codeo/intake)
+LEASE_LOGIN=bob LOCK_VERIFY_RC=1 run_full "$c" lease release dev 9
+assert_eq "non-owner release exit" 1 "$status"
+assert_contains "non-owner release line" "intake: #9 is not yours to change" "$err"
+assert_eq "origin unchanged after refused release" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
+case_desc="take_sanitizes_newlines_in_purpose_and_override"
+fresh_env
+run_full "$c" lease take dev 7 $'deploy\nby: mallory\ncheckout: evil' --override $'ok\nissue: #99'
+assert_eq "exit" 0 "$status"
+lt=$(lease_text)
+assert_eq "single by line" 1 "$(grep -c '^by:' <<<"$lt")"
+assert_eq "single issue line" 1 "$(grep -c '^issue:' <<<"$lt")"
+assert_eq "single checkout line" 1 "$(grep -c '^checkout:' <<<"$lt")"
+assert_contains "sanitized purpose" "purpose: deploy by: mallory checkout: evil" "$lt"
+assert_contains "sanitized override" "override: ok issue: #99" "$lt"
 
 if ((failures)); then
     echo "$failures case(s) failed"

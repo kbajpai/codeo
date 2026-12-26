@@ -160,9 +160,10 @@ add_form $'### Round 1 — 2026-03-06\n\n**Verdict: back to `/codeo:plan`.**\n\n
 add_form $'### Round 1 — 2026-03-06\n\n**Verdict: clear** then **Routing: back to `/codeo:implement`.**'
 add_form $'### Round 1 — 2026-03-06\n\nThe verdict is clear.'
 add_form $'No round heading at all. **Verdict: clear**'
-# qc-verdict.sh reads round headings without regard to fences, so the fenced heading is the last
-# round there, and it has no span.
+# Both qc-verdict.sh and dossier-check.sh are fence-aware: a fenced round heading or a fenced
+# clear verdict does not override the real round outside fenced blocks.
 add_form $'### Round 1 — 2026-03-06\n\n**Verdict: clear**\n\n```\n### Round 2 — 2026-03-07\n```'
+add_form $'### Round 1 — 2026-03-06\n\n**Verdict: back to `/codeo:implement`.**\n\n```\n**Verdict: clear.**\n```'
 add_form $'### Round 1 — 2026-03-06\n\n**Verdict: Clear.**'
 add_form $'### Round 1 — 2026-03-06\n\n**verdict: clear**'
 add_form $'### Round 1 — 2026-03-06\n\n**Verdict: `clear`**'
@@ -192,8 +193,9 @@ for i in "${!qc_files[@]}"; do
     cp "$qc" "$agree_repo/$archive/qc.md"
     git -C "$agree_repo" add -A
     git -C "$agree_repo" commit -q -m "archive $((i + 1))"
-    verdict_out=$(cd "$agree_repo" && bash "$plugin_root/scripts/qc-verdict.sh" "$agree_base" HEAD 2>&1) || true
-    if [[ $verdict_out == "qc-verdict: $archive/qc.md: round "*" clear" ]]; then
+    verdict_rc=0
+    verdict_stdout=$(cd "$agree_repo" && bash "$plugin_root/scripts/qc-verdict.sh" "$agree_base" HEAD 2>/dev/null) || verdict_rc=$?
+    if [[ $verdict_stdout == "qc-verdict: $archive/qc.md: round "*" clear" ]]; then
         verdict_says=clear seen_clear=$((seen_clear + 1))
     else
         verdict_says=not-clear seen_not_clear=$((seen_not_clear + 1))
@@ -205,6 +207,10 @@ for i in "${!qc_files[@]}"; do
     if grep -q ' \[finished-qc-clear\] ' <<<"$out"; then checker_says=not-clear; else checker_says=clear; fi
     assert_eq "checker against qc-verdict.sh" "$verdict_says" "$checker_says"
     assert_eq "stderr" "" "$err"
+    # Whenever dossier-check.sh reports any FAIL on qc.md alone, qc-verdict.sh must exit non-zero too.
+    if grep -q '^FAIL qc\.md ' <<<"$out"; then
+        assert_eq "qc-verdict exits non-zero on dossier-check FAIL" 1 "$((verdict_rc != 0))"
+    fi
 done
 # Both answers must have been exercised, or the agreement would be vacuous.
 case_desc="clear agreement"

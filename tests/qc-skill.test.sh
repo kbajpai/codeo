@@ -269,7 +269,7 @@ else
         git -C "$dir" -c init.defaultBranch=main init -q
         git -C "$dir" commit -q --allow-empty -m base
         mkdir -p "$dir/.codeo/done/1"
-        printf '## Outcome\n\n### Round 1 — 2026-09-01\n\nEvery criterion met.\n\n%s\n\n## Log\n\n- log line\n' \
+        printf '# Issue #1 — qc\n\n## Outcome\n\n### Round 1 — 2026-09-01\n\nEvery criterion met.\n\n%s\n\n## Log\n\n- 2026-09-01 — qc · cost: unavailable\n' \
             "$1" >"$dir/.codeo/done/1/qc.md"
         git -C "$dir" add .codeo
         git -C "$dir" commit -q -m head
