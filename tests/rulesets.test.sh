@@ -61,27 +61,31 @@ run() { out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
 
 # Sets the committed gate.mode to $1 (github or local); "absent" removes it.
 set_mode() {
-    jq --arg m "$1" 'if $m == "absent" then del(.gate.mode) else .gate.mode = $m end' \
+    jq --arg m "$1" 'if $m == "absent" then del(.gate.mode) else .gate.mode = $m end | del(.gate.appId)' \
         "$plugin_root/.codeo/config.json" > "$work/root/.codeo/config.json"
 }
 
 current_mode() { jq -r '.gate.mode // "github"' "$work/root/.codeo/config.json"; }
+current_app_id() { jq -c '.gate.appId // null' "$work/root/.codeo/config.json"; }
 
 # Makes the live state equal to the files as the current mode wants them, plus the extra default keys
 # GitHub returns.
 live_matches() {
     rm -f "$work"/live/*.json "$GH_LOG"
-    local i=0 f mode
+    local i=0 f mode app_id
     mode=$(current_mode)
+    app_id=$(current_app_id)
     echo '[]' > "$work/live/list.json"
     for f in "$work"/root/.github/rulesets/*.json; do
         i=$((i + 1))
-        jq --argjson id "$i" --arg m "$mode" --arg b "${f##*/}" '. + {id:$id, source_type:"Repository"}
-            | if $b == "codeo-gate.json" then .enforcement = (if $m == "local" then "active" else "disabled" end)
+        jq --argjson id "$i" --arg m "$mode" --arg b "${f##*/}" --argjson app_id "$app_id" '. + {id:$id, source_type:"Repository"}
+            | if $b == "codeo-gate.json" then
+                .enforcement = (if $m == "local" then "active" else "disabled" end)
+                | if $app_id != null then
+                    (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |=
+                      map(if .context == "codeo/gate" then . + {integration_id: $app_id} else . end)
+                  else . end
               elif $b == "main-checks.json" then .enforcement = (if $m == "local" then "disabled" else "active" end)
-              elif $b == "default-branch.json" and $m == "local" then
-                (.rules[] | select(.type == "pull_request") | .parameters) |=
-                  (.required_approving_review_count = 0 | .require_code_owner_review = false)
               else . end
             | .rules |= map(if .parameters then .parameters += {extra_default:false} else . end)' "$f" > "$work/live/$i.json"
         jq --slurpfile l "$work/live/list.json" --argjson id "$i" --slurpfile f "$f" -n \
@@ -424,7 +428,7 @@ assert_bodies() {
 
 rulesets_apply_follows_local_mode() {
     apply_to_nothing local
-    assert_bodies active disabled 0 false
+    assert_bodies active disabled 1 true
     set_mode local
 }
 
@@ -445,7 +449,36 @@ rulesets_check_fails_under_the_other_mode() {
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
     grep -qxF 'rulesets: codeo-gate: enforcement differs' <<<"$out" || fail "codeo-gate not named"
     grep -qxF 'rulesets: main-checks: enforcement differs' <<<"$out" || fail "main-checks not named"
-    grep -qxF "rulesets: $default_name: rules differ" <<<"$out" || fail "default branch not named"
+    ! grep -qF "rulesets: $default_name:" <<<"$out" || fail "default branch should be preserved in local mode: $out"
+}
+
+rulesets_gate_app_id_pins_codeo_gate_integration_id() {
+    set_mode local
+    jq '.gate.appId = 98765' "$work/root/.codeo/config.json" > "$work/cfg.tmp" && mv "$work/cfg.tmp" "$work/root/.codeo/config.json"
+    rm -f "$work"/live/*.json "$GH_LOG"
+    echo '[]' > "$work/live/list.json"
+    run apply --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "apply with gate.appId failed: $out"
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]] == [{context:"codeo/gate", integration_id:98765}]' \
+        "$work/live/body-codeo-gate.json" >/dev/null || fail "codeo-gate body did not pin integration_id 98765: $(cat "$work/live/body-codeo-gate.json")"
+
+    live_matches
+    run check --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "check with matching gate.appId failed: $out"
+
+    local id
+    id=$(id_of codeo-gate)
+    jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) = [{"context":"codeo/gate","integration_id":null}]' \
+        "$work/live/$id.json" > "$work/x" && mv "$work/x" "$work/live/$id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "check should fail when live integration_id is null but gate.appId is 98765"
+    grep -qxF 'rulesets: codeo-gate: rules differ' <<<"$out" || fail "missing rules differ for unpinned live check: $out"
+
+    jq '.gate.appId = "bad"' "$work/root/.codeo/config.json" > "$work/cfg.tmp" && mv "$work/cfg.tmp" "$work/root/.codeo/config.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "invalid gate.appId should exit 1"
+    grep -qF 'rulesets: gate.appId must be a positive integer' <<<"$out" || fail "wrong error for bad gate.appId: $out"
+    set_mode local
 }
 
 rulesets_check_requires_the_codeo_gate_context() {
@@ -490,7 +523,7 @@ rulesets_ignore_the_users_own_mode() {
     mkdir -p "$work/xdg/codeo"
     echo '{"acme/widgets":{"mode":"github"}}' > "$work/xdg/codeo/gate.json"
     XDG_CONFIG_HOME="$work/xdg" apply_to_nothing local
-    assert_bodies active disabled 0 false
+    assert_bodies active disabled 1 true
 }
 
 rulesets_invalid_mode_exits_1() {
@@ -610,7 +643,7 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     qc_workflow_job_is_named_qc_verdict qc_workflow_cancels_superseded_runs_per_pr qc_workflow_fetch_step_gets_its_token_through_env \
     actions_policy_file_allows_only_pull_request_target_for_the_qc_workflow \
     ci_workflow_has_no_head_run_qc_verdict_job rulesets_apply_follows_local_mode rulesets_apply_follows_github_mode \
-    rulesets_check_fails_under_the_other_mode rulesets_check_requires_the_codeo_gate_context \
+    rulesets_check_fails_under_the_other_mode rulesets_gate_app_id_pins_codeo_gate_integration_id rulesets_check_requires_the_codeo_gate_context \
     rulesets_check_rejects_pinned_integration_id_or_extra_context_on_codeo_gate \
     rulesets_ignore_the_users_own_mode rulesets_invalid_mode_exits_1 rulesets_codeo_gate_file_has_no_bypass \
     rulesets_apply_stops_at_a_failed_codeo_gate_write_under_local \

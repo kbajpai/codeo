@@ -689,55 +689,69 @@ gate_cfg() { rm -rf "$work/xdg"; jq -c --argjson g "$1" '.gate = $g' <<<"$health
 gate_cfg_mac() { rm -rf "$work/xdg"; jq -c --argjson g "$1" '.gate = $g | .suites += [{"name":"mac","paths":["**"],"build":"true","test":"true","runner":"macos"}]' <<<"$healthy" > .codeo/config.json; }
 gate_user() { mkdir -p "$work/xdg/codeo"; jq -n --argjson v "$1" '{"acme/widgets": $v}' > "$work/xdg/codeo/gate.json"; }
 
-doctor_gate_local_reads_only_the_rulesets_for_claims() {
-    local row
+doctor_gate_local_verifies_all_rulesets_and_codeo_gate_check() {
     gate_cfg '{"mode":"local"}'
     : > "$work/gh.log"
-    GH_LOG="$work/gh.log" run
-    ! grep -q 'rules/branches' "$work/gh.log" || fail "the base branch rules were read: $(cat "$work/gh.log")"
+    GH_LOG="$work/gh.log" GH_CHECKS="codeo/gate" GH_INTEGRATION="none" run
+    grep -q 'rules/branches' "$work/gh.log" || fail "the base branch rules were not read: $(cat "$work/gh.log")"
     grep -q 'rulesets' "$work/gh.log" || fail "the rulesets were not read: $(cat "$work/gh.log")"
-    for row in $gate_rows; do
-        grep -qxF "ok $row: not checked, gate.mode is local" <<<"$out" || fail "no not-checked line for $row: $out"
-    done
+    ! grep -q 'not checked, gate.mode is local' <<<"$out" || fail "a ruleset row was skipped in local mode: $out"
+    grep -q '^ok ruleset: main requires: codeo/gate; warning: no integration_id pinned' <<<"$out" || fail "missing unpinned codeo/gate warning: $out"
+    grep -q '^ok ruleset-base: main has pull_request, non_fast_forward and deletion' <<<"$out" || fail "missing ruleset-base ok: $out"
+    grep -q '^ok ruleset-review: main requires 1 approving review(s), code-owner review on' <<<"$out" || fail "missing ruleset-review ok: $out"
+    grep -q '^ok ruleset-bypass: no actor bypasses main always or exempt' <<<"$out" || fail "missing ruleset-bypass ok: $out"
+    grep -q '^ok ruleset-branches: ' <<<"$out" || fail "missing ruleset-branches ok: $out"
     grep -qxF 'ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "no ok claims row: $out"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
-}
 
-local_rows_unchanged() { # <label>: the six not-checked rows are still there
-    local row
-    for row in $gate_rows; do
-        grep -qxF "ok $row: not checked, gate.mode is local" <<<"$out" || fail "no not-checked line for $row ($1): $out"
-    done
+    # Missing codeo/gate check fails ruleset row in local mode
+    GH_CHECKS="tests" run
+    grep -qxF 'fail ruleset: main does not require: codeo/gate' <<<"$out" || fail "missing codeo/gate not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 when codeo/gate missing: $out"
+
+    # Weakened review count fails ruleset-review in local mode
+    GH_CHECKS="codeo/gate" GH_APPROVALS=0 run
+    grep -q '^fail ruleset-review: ' <<<"$out" || fail "0 approvals not failed in local mode: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 for 0 approvals in local mode: $out"
+
+    # gate.appId verifies integration_id pinning on codeo/gate
+    gate_cfg '{"mode":"local","appId":77777}'
+    GH_CHECKS="codeo/gate" GH_INTEGRATION=77777 run
+    grep -qxF 'ok ruleset: main requires: codeo/gate from integration id 77777' <<<"$out" || fail "matching appId not ok: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0 for matching appId: $out"
+
+    GH_CHECKS="codeo/gate" GH_INTEGRATION="none" run
+    grep -qxF 'fail ruleset: codeo/gate has integration id none, not 77777 (gate.appId)' <<<"$out" || fail "unpinned appId not failed: $out"
+    [[ $rc -eq 1 ]] || fail "expected exit 1 for unpinned appId: $out"
 }
 
 doctor_gate_local_fails_ruleset_claims_when_a_ruleset_blocks_them() {
     gate_cfg '{"mode":"local"}'
-    GH_PREFIXES="refs/heads/**" run
+    GH_CHECKS="codeo/gate" GH_PREFIXES="refs/heads/**" run
     grep -qxF 'fail ruleset-claims: issue branches blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion, non_fast_forward or required_signatures' <<<"$out" || fail "no blocking fail: $out"
-    local_rows_unchanged blocked
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
-    GH_PREFIXES="~ALL" GH_ISSUE_RULES="required_signatures" run
+    GH_CHECKS="codeo/gate" GH_PREFIXES="~ALL" GH_ISSUE_RULES="required_signatures" run
     grep -q '^fail ruleset-claims: issue branches blocks' <<<"$out" || fail "required_signatures not failed: $out"
     [[ $rc -eq 1 ]] || fail "expected exit 1 (signatures), got $rc: $out"
-    GH_PREFIXES="~ALL" GH_ISSUE_RULES="pull_request" run
-    grep -qxF 'ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "pull_request alone not ok: $out"
-    [[ $rc -eq 0 ]] || fail "expected exit 0 (pull_request), got $rc: $out"
+    GH_CHECKS="codeo/gate" GH_PREFIXES="~ALL" GH_ISSUE_RULES="pull_request deletion non_fast_forward" run
+    grep -qxF 'fail ruleset-claims: issue branches blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion, non_fast_forward or required_signatures' <<<"$out" || fail "blocking fail missing: $out"
+    GH_CHECKS="codeo/gate" GH_EXCLUDE="refs/heads/codeo-claim/** refs/heads/codeo-live/**" run
+    grep -qxF 'ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "excluded claims not ok: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
 }
 
 doctor_gate_local_claims_fails_when_the_rulesets_cannot_be_read() {
     local msg
     gate_cfg '{"mode":"local"}'
-    GH_RULESET_LIST_FAIL=1 run
+    GH_CHECKS="codeo/gate" GH_RULESET_LIST_FAIL=1 run
     grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "list unreadable: $out"
-    local_rows_unchanged list
     [[ $rc -eq 1 ]] || fail "expected exit 1 (list), got $rc: $out"
-    GH_RULESET_FAIL=1 run
+    GH_CHECKS="codeo/gate" GH_RULESET_FAIL=1 run
     grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "ruleset unreadable: $out"
     [[ $rc -eq 1 ]] || fail "expected exit 1 (ruleset), got $rc: $out"
     for msg in "gh: API rate limit exceeded (HTTP 403)" "gh: Resource not accessible by integration (HTTP 403)"; do
-        GH_RULESET_LIST_ERR="$msg" run
+        GH_CHECKS="codeo/gate" GH_RULESET_LIST_ERR="$msg" run
         grep -qxF "fail ruleset-claims: could not read rulesets of acme/widgets: $msg" <<<"$out" || fail "no fail for $msg: $out"
-        local_rows_unchanged "$msg"
         [[ $rc -eq 1 ]] || fail "expected exit 1 ($msg), got $rc: $out"
     done
 }
@@ -745,9 +759,11 @@ doctor_gate_local_claims_fails_when_the_rulesets_cannot_be_read() {
 doctor_gate_local_claims_is_ok_when_rulesets_are_unavailable_on_the_plan() {
     local up="Upgrade to GitHub Pro or make this repository public to enable this feature"
     gate_cfg '{"mode":"local"}'
-    GH_RULESET_LIST_ERR="gh: $up. (HTTP 403)" run
+    GH_RULES_ERR="gh: $up. (HTTP 403)" GH_RULESET_LIST_ERR="gh: $up. (HTTP 403)" run
     grep -qxF 'ok ruleset-claims: rulesets are not available for acme/widgets, so none blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "no unavailable ok row: $out"
-    local_rows_unchanged unavailable
+    grep -qxF 'ok ruleset: rulesets are not available on this repository'\''s GitHub plan (HTTP 403)' <<<"$out" || fail "no plan-unavail ruleset row: $out"
+    grep -qxF 'ok ruleset-base: rulesets are not available on this repository'\''s GitHub plan (HTTP 403)' <<<"$out" || fail "no plan-unavail ruleset-base row: $out"
+    grep -qxF 'ok ruleset-review: rulesets are not available on this repository'\''s GitHub plan (HTTP 403)' <<<"$out" || fail "no plan-unavail ruleset-review row: $out"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     GH_RULESET_LIST_ERR="gh: $up." run
     grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "text without HTTP 403 not failed: $out"
@@ -768,34 +784,33 @@ doctor_gate_local_claims_fails_without_gh() {
     gate_cfg '{"mode":"local"}'
     PATH="$(path_without_names gh)" run
     grep -qxF 'fail ruleset-claims: gh is not installed' <<<"$out" || fail "no gh fail: $out"
-    local_rows_unchanged nogh
+    grep -qxF 'fail ruleset: gh is not installed' <<<"$out" || fail "no ruleset gh fail: $out"
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
 }
 
 doctor_gate_local_user_github_still_judges_claims() {
     gate_cfg '{"mode":"local"}'
     gate_user '{"mode":"github"}'
-    GH_PREFIXES="refs/heads/**" run
+    GH_CHECKS="codeo/gate" GH_PREFIXES="refs/heads/**" run
     grep -q '^fail ruleset-claims: issue branches blocks' <<<"$out" || fail "claims not judged: $out"
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
-    local_rows_unchanged "user github"
 }
 
 doctor_gate_row_ok() {
     gate_cfg '{"mode":"local"}'
-    run
+    GH_CHECKS="codeo/gate" run
     grep -qx 'ok gate: local; flock, setsid, git, gh, jq found.*' <<<"$out" || fail "no ok gate row: $out"
     grep -q '^ok gate: .*no Mac' <<<"$out" || fail "the row does not say there is no Mac: $out"
     gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     : > "$work/ssh.log"
-    SSH_LOG="$work/ssh.log" gate_run
+    GH_CHECKS="codeo/gate" SSH_LOG="$work/ssh.log" gate_run
     grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     # With no macos suite configured, tar/ssh are skipped even when macHost is set
     gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'
     : > "$work/ssh.log"
-    SSH_LOG="$work/ssh.log" gate_run
+    GH_CHECKS="codeo/gate" SSH_LOG="$work/ssh.log" gate_run
     grep -q '^ok gate: local; flock, setsid, git, gh, jq found; no macos suite configured' <<<"$out" || fail "expected mac skipped with no macos suite: $out"
     [[ ! -s "$work/ssh.log" ]] || fail "ssh should not run with no macos suite"
 }
@@ -834,7 +849,7 @@ doctor_gate_ignores_a_pin_that_is_not_a_version() {
 doctor_gate_ignores_the_pin_when_there_is_none() {
     gate_cfg '{"mode":"local"}'
     [[ ! -e tools/shellcheck.sh ]] || fail "the scratch project has a tools/shellcheck.sh"
-    run
+    GH_CHECKS="codeo/gate" run
     grep -q '^ok gate: local; ' <<<"$out" || fail "no ok gate row: $out"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
 }
@@ -857,11 +872,11 @@ doctor_gate_row_fails_without_flock() {
 
 doctor_gate_row_fails_without_a_required_tool() {
     gate_cfg '{"mode":"local"}'
-    PATH="$(path_without_names setsid)" run
+    GH_CHECKS="codeo/gate" PATH="$(path_without_names setsid)" run
     grep -qxF 'fail gate: not on PATH: setsid' <<<"$out" || fail "no fail gate row for setsid: $out"
     [[ $rc -ne 0 ]] || fail "expected non-zero without setsid"
     # Non-shell project without a shellcheck preflight succeeds without shellcheck on PATH
-    PATH="$(path_without_names shellcheck)" run
+    GH_CHECKS="codeo/gate" PATH="$(path_without_names shellcheck)" run
     grep -q '^ok gate: local; flock, setsid, git, gh, jq found' <<<"$out" || fail "non-shell repo failed without shellcheck: $out"
     [[ $rc -eq 0 ]] || fail "non-shell repo exited $rc without shellcheck: $out"
 }
@@ -869,11 +884,11 @@ doctor_gate_row_fails_without_a_required_tool() {
 # tar is the Mac gate's: required only when gate.macMode is not off (as gate.sh requires it)
 doctor_gate_row_needs_tar_only_for_a_mac() {
     gate_cfg '{"mode":"local"}'
-    PATH="$(path_without_names tar)" run
+    GH_CHECKS="codeo/gate" PATH="$(path_without_names tar)" run
     grep -q '^ok gate: local; flock, setsid, git, gh, jq found' <<<"$out" || fail "a missing tar failed a gate without a Mac: $out"
     [[ $rc -eq 0 ]] || fail "a missing tar failed doctor without a Mac: $rc: $out"
     gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
-    PATH="$work/sshbin:$(path_without_names tar)" run
+    GH_CHECKS="codeo/gate" PATH="$work/sshbin:$(path_without_names tar)" run
     grep -qxF 'fail gate: not on PATH: tar' <<<"$out" || fail "no fail gate row for tar with a Mac: $out"
     [[ $rc -ne 0 ]] || fail "expected non-zero without tar and with a Mac"
 }
@@ -897,7 +912,7 @@ doctor_gate_row_warns_without_timeout() {
     local saved=$PATH
     gate_cfg '{"mode":"local"}'
     PATH="$(path_without "$work/no-timeouts-gate" timeout gtimeout)"
-    run
+    GH_CHECKS="codeo/gate" run
     PATH=$saved
     grep -q '^ok gate: .*warning: no timeout or gtimeout' <<<"$out" || fail "no timeout warning: $out"
     [[ $rc -eq 0 ]] || fail "a missing timeout failed doctor: $rc"
@@ -905,19 +920,19 @@ doctor_gate_row_warns_without_timeout() {
 
 doctor_gate_row_required_mac_unreachable_fails() {
     gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"required"}'
-    GATE_SSH_RC=255 gate_run
+    GH_CHECKS="codeo/gate" GATE_SSH_RC=255 gate_run
     grep -qxF 'fail gate: build-mac does not answer ssh (macMode required)' <<<"$out" || fail "no fail gate row: $out"
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    PATH="$(path_without_names ssh)" run
+    GH_CHECKS="codeo/gate" PATH="$(path_without_names ssh)" run
     grep -qxF 'fail gate: ssh is not installed (macMode required)' <<<"$out" || fail "no fail gate row without ssh: $out"
 }
 
 doctor_gate_row_advisory_mac_unreachable_is_unverified() {
     gate_cfg_mac '{"mode":"local","macHost":"build-mac","macMode":"advisory"}'
-    GATE_SSH_RC=255 gate_run
+    GH_CHECKS="codeo/gate" GATE_SSH_RC=255 gate_run
     grep -qxF 'ok gate: build-mac does not answer ssh (macMode advisory)' <<<"$out" || fail "no unverified gate row: $out"
     [[ $rc -eq 0 ]] || fail "an advisory Mac failed doctor: $rc"
-    GATE_SSH_RC=255 gate_run --markdown
+    GH_CHECKS="codeo/gate" GATE_SSH_RC=255 gate_run --markdown
     grep -q '^| gate | ⚠️ |' <<<"$out" || fail "the row is not marked unverified: $out"
 }
 
@@ -927,9 +942,9 @@ gate_marked() {
     local kind=$1; shift
     : > "$work/marker"
     case $kind in
-        docker) CODEO_DOCKERENV="$work/marker" gate_run "$@" ;;
-        container) CODEO_CONTAINERENV="$work/marker" gate_run "$@" ;;
-        sandbox) CODEO_SANDBOX_MARK="$work/marker" gate_run "$@" ;;
+        docker) GH_CHECKS="codeo/gate" CODEO_DOCKERENV="$work/marker" gate_run "$@" ;;
+        container) GH_CHECKS="codeo/gate" CODEO_CONTAINERENV="$work/marker" gate_run "$@" ;;
+        sandbox) GH_CHECKS="codeo/gate" CODEO_SANDBOX_MARK="$work/marker" gate_run "$@" ;;
     esac
 }
 gate_skipped_row='ok gate: local; settings valid; host-only checks skipped inside a container (codeo gate runs on the host; run /codeo:doctor there)'
@@ -952,7 +967,7 @@ doctor_gate_in_a_container_skips_the_host_probes() {
 doctor_gate_in_a_container_skips_the_tool_probes() {
     gate_cfg '{"mode":"local"}'
     : > "$work/marker"
-    PATH="$work/sshbin:$(path_without_names flock)" CODEO_DOCKERENV="$work/marker" run
+    GH_CHECKS="codeo/gate" PATH="$work/sshbin:$(path_without_names flock)" CODEO_DOCKERENV="$work/marker" run
     grep -qxF "$gate_skipped_row" <<<"$out" || fail "a missing flock failed the gate row in a container: $out"
     [[ $rc -eq 0 ]] || fail "a missing flock failed doctor in a container: $rc"
 }
@@ -1065,9 +1080,9 @@ doctor_gate_user_github_over_a_local_repository() {
     gate_cfg '{"mode":"local"}'
     gate_user '{"mode":"github"}'
     : > "$work/gh.log"
-    GH_LOG="$work/gh.log" run
-    ! grep -q 'rules/branches' "$work/gh.log" || fail "a ruleset read was started: $(cat "$work/gh.log")"
-    gate_all_skipped "user github over local"
+    GH_LOG="$work/gh.log" GH_CHECKS="codeo/gate" run
+    grep -q 'rules/branches' "$work/gh.log" || fail "base branch rules were not read: $(cat "$work/gh.log")"
+    grep -q '^ok ruleset: main requires: codeo/gate' <<<"$out" || fail "ruleset row did not follow committed local mode: $out"
     ! grep -q 'your user setting' <<<"$out" || fail "a user-setting suffix printed: $out"
     ! grep -q '^[a-z]* gate:' <<<"$out" || fail "a gate row printed: $out"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
@@ -1076,8 +1091,8 @@ doctor_gate_user_github_over_a_local_repository() {
 doctor_gate_user_local_over_a_local_repository_has_no_user_suffix() {
     gate_cfg '{"mode":"local"}'
     gate_user '{"mode":"local"}'
-    run
-    gate_all_skipped "user local over local"
+    GH_CHECKS="codeo/gate" run
+    grep -q '^ok ruleset: main requires: codeo/gate' <<<"$out" || fail "ruleset row missing codeo/gate: $out"
     ! grep -q 'your user setting' <<<"$out" || fail "a user-setting suffix printed: $out"
     grep -q '^ok gate: local;' <<<"$out" || fail "no gate row: $out"
 }
@@ -1111,12 +1126,11 @@ doctor_gate_user_file_invalid_is_a_gate_fail() {
         gate_cfg "{\"mode\":\"$m\"}"
         mkdir -p "$work/xdg/codeo"
         echo '{not json' > "$work/xdg/codeo/gate.json"
-        run
+        if [[ $m == local ]]; then GH_CHECKS="codeo/gate" run; else run; fi
         [[ $(grep -c '^[a-z]* gate:' <<<"$out") -eq 1 ]] || fail "not exactly one gate row ($m): $out"
         grep -q "^fail gate: .*$work/xdg/codeo/gate.json" <<<"$out" || fail "no fail gate row naming the path ($m): $out"
         [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc ($m): $out"
-        if [[ $m == local ]]; then gate_all_skipped "$m"
-        else grep -q '^ok ruleset-base: ' <<<"$out" || fail "ruleset rows ($m): $out"; fi
+        grep -q '^ok ruleset-base: ' <<<"$out" || fail "ruleset rows ($m): $out"
         ! grep -q 'your user setting' <<<"$out" || fail "a user-setting suffix printed ($m): $out"
     done
 }
@@ -1137,9 +1151,14 @@ doctor_gate_without_a_user_file_changes_nothing() {
 }
 
 doctor_config_keys_accepts_the_gate_keys() {
-    gate_cfg '{"mode":"local","macHost":"m","macMode":"off","prReview":"off","queueLabel":"q"}'
-    run
+    gate_cfg '{"mode":"local","macHost":"m","macMode":"off","prReview":"off","queueLabel":"q","appId":12345,"requireApproval":true,"allowHostRunner":true}'
+    GH_CHECKS="codeo/gate" GH_INTEGRATION=12345 run
     grep -q '^ok config-keys: ' <<<"$out" || fail "the gate keys were refused: $out"
+
+    # Multi-dev requireApproval with runner: "host" fails gate row unless allowHostRunner: true
+    gate_cfg '{"mode":"local","requireApproval":true}'
+    GH_CHECKS="codeo/gate" run
+    grep -q '^fail gate: multi-developer repo (gate.requireApproval active) has runner "host"' <<<"$out" || fail "multidev host runner not flagged by doctor: $out"
 }
 
 doctor_gate_docs_name_the_row() {
@@ -1186,7 +1205,6 @@ helpers=(
     gate_user
     gate_marked
     gate_all_skipped
-    local_rows_unchanged
 )
 
 doctor_gate_docs_describe_the_container_skip() {
@@ -1296,7 +1314,7 @@ cases=(
     doctor_host_service_silent_names_a_broken_setup
     doctor_skill_is_cheap_and_names_no_row_counts
     doctor_docs_describe_the_new_rows
-    doctor_gate_local_reads_only_the_rulesets_for_claims
+    doctor_gate_local_verifies_all_rulesets_and_codeo_gate_check
     doctor_gate_local_fails_ruleset_claims_when_a_ruleset_blocks_them
     doctor_gate_local_claims_fails_when_the_rulesets_cannot_be_read
     doctor_gate_local_claims_is_ok_when_rulesets_are_unavailable_on_the_plan
