@@ -15,15 +15,37 @@ set -euo pipefail
 # shellcheck source=git-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
-gate() {
-    local tool existing
+preflight() {
+    local tool
     [[ $(uname -s) == Linux ]] || { echo "skip: not Linux"; return 1; }
     command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null || { echo "skip: passwordless sudo (sudo -n true) is not available"; return 1; }
-    existing=$(getent passwd | cut -d: -f1 | grep -m1 '^codeo-agy-' || true)
-    [[ -z $existing ]] || { echo "skip: a codeo-agy-* user already exists ($existing); not touching it"; return 1; }
-    for tool in useradd userdel runuser; do
+    for tool in useradd userdel runuser flock; do
         command -v "$tool" >/dev/null 2>&1 || [[ -x /usr/sbin/$tool || -x /sbin/$tool ]] || { echo "skip: $tool is not installed"; return 1; }
     done
+}
+if ! preflight; then
+    echo "all cases passed"
+    exit 0
+fi
+
+# Serialize concurrent runs on the same machine: every case creates/deletes real OS users in the
+# shared /etc/passwd and boundary_reap deletes any codeo-agy-* user owned by this uid whose state
+# file is not in this run's scratch XDG_STATE_HOME. Holding fd 6 across the pre-existing-user check
+# through EXIT cleanup prevents an overlapping run from reaping this run's live user or colliding on
+# host-wide getent/reap assertions.
+_real_home=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)
+_lock_dir=${_real_home:-${HOME:-}}/.local/state/codeo
+if [[ -z ${_real_home:-${HOME:-}} ]] || ! (umask 077 && mkdir -p -- "$_lock_dir") 2>/dev/null || [[ ! -w $_lock_dir ]]; then
+    _lock_dir=/tmp
+fi
+_lock_file=$_lock_dir/codeo-agy-boundary-real-test-$(id -u).lock
+exec 6>"$_lock_file"
+flock 6
+
+gate() {
+    local existing
+    existing=$(getent passwd | cut -d: -f1 | grep -m1 '^codeo-agy-' || true)
+    [[ -z $existing ]] || { echo "skip: a codeo-agy-* user already exists ($existing); not touching it"; return 1; }
 }
 if ! gate; then
     echo "all cases passed"
@@ -43,7 +65,7 @@ cleanup() {
     # a case left a background session or helper behind
     jobs -p | xargs -r kill -KILL 2>/dev/null || true
     # the user may still exist (a case stopped early or a SIGKILL): the reap removes it, then the tree
-    "$cli" reap >/dev/null 2>&1 || true
+    "$cli" reap 6>&- >/dev/null 2>&1 || true
     sudo -n rm -rf -- "$root" 2>/dev/null || rm -rf "$root"
 }
 trap cleanup EXIT
@@ -414,7 +436,7 @@ case_nothing_left_interrupt() {
         fresh_scratch
         session_exec "$p" "$leave_sleeper"'wait' &
         pid=$!
-        for ((i = 0; i < 100; i++)); do
+        for ((i = 0; i < 600; i++)); do
             [[ -s $root/scratch/sleeper ]] && break
             sleep 0.1
         done
@@ -436,7 +458,7 @@ case_sigkill_then_reap() {
         fresh_scratch
         session_exec "$p" "$leave_sleeper"'wait' &
         pid=$!
-        for ((i = 0; i < 100; i++)); do
+        for ((i = 0; i < 600; i++)); do
             [[ -s $root/scratch/sleeper ]] && break
             sleep 0.1
         done
@@ -488,8 +510,9 @@ for c in cannot_write scratch_under_a_private_parent stage_copy_readable_and_han
     no_sudo_for_the_user nothing_left_success nothing_left_failure nothing_left_interrupt sigkill_then_reap \
     handback_does_not_follow_symlinks sweep_does_not_follow_symlinks; do
     case_desc=$c
-    # a background subshell: errexit is dead inside an `if` or `||` context, alive here
-    (set -euo pipefail; "case_$c") &
+    # a background subshell: errexit is dead inside an `if` or `||` context, alive here; close fd 6 so
+    # no case, session or orphaned body inherits the host serialization lock
+    (set -euo pipefail; "case_$c") 6>&- &
     wait $! || fail "the case itself stopped with status $?"
 done
 

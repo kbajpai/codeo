@@ -570,7 +570,7 @@ gate_cleanup() {
 # Takes the lock (fd 9) without waiting, then writes gate.run. Returns 75 and prints the holder when busy.
 # Children started by a run must be started with 9>&- so that they never keep the lock.
 gate_lock_take() {
-    local pr=$1 state pid hpr
+    local pr=${1:-} phase=${2:-starting} state pid hpr
     state=$(gate_state_dir) || exit "$EX_USAGE"
     mkdir -p "$state" || die "cannot create $state"
     exec 9> "$state/gate.lock"
@@ -578,7 +578,11 @@ gate_lock_take() {
         pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         if [[ -n $pid ]]; then
-            echo "codeo gate: busy: PR #${hpr:-?} by pid $pid"
+            if [[ $hpr =~ ^[1-9][0-9]*$ ]]; then
+                echo "codeo gate: busy: PR #$hpr by pid $pid"
+            else
+                echo "codeo gate: busy: another run holds the lock (pid $pid)"
+            fi
         else
             echo "codeo gate: busy: another run holds the lock"
         fi
@@ -592,7 +596,7 @@ gate_lock_take() {
     gate_run_started=$(date +%s)
     gate_run_t0=$SECONDS
     wt_cleanup # sweep what a crashed run left
-    gate_run_write "starting"
+    gate_run_write "$phase"
     return 0
 }
 
@@ -1760,6 +1764,7 @@ proof_comment() {
 run_pr() {
     # $1 PR number, $2 mode (merge, dry-run or no-merge)
     local pr=$1 mode=$2 rc n
+    gate_run_pr=$pr
     RUN_START=$SECONDS
     while IFS= read -r n; do
         [[ -n $n ]] && unset "$n"
@@ -1941,7 +1946,7 @@ cmd_next() {
     gate_require_local "next"
     gate_prereqs
     gate_install_traps
-    gate_lock_take "-" || exit "$EX_BUSY"
+    gate_lock_take "" "checking queue" || exit "$EX_BUSY"
     gate_repo_load
     local pr rc=0
     queued_pr || exit "$?"
@@ -1954,7 +1959,9 @@ cmd_next() {
         fi
         exit "$gate_idle_rc"
     fi
-    printf 'pid=%s\npr=%s\nstarted=%s\n' "$$" "$pr" "$(date +%s)" > "$gate_run_file"
+    gate_run_pr=$pr
+    gate_run_started=$(date +%s)
+    gate_run_write "starting"
     echo "codeo gate: next: PR #$pr"
     run_pr "$pr" merge || rc=$?
     # A failure whose label could not be taken off leaves the PR at the head of the queue: it is the same kind of
@@ -2137,17 +2144,20 @@ cmd_status() {
         pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         since=$(sed -n 's/^started=//p' "$state/gate.run" 2> /dev/null | head -n 1)
-        local phase
+        local phase holder=""
         phase=$(sed -n 's/^phase=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         if [[ $since =~ ^[0-9]+$ ]]; then
             since=$(gate_when "$since")
         else
             since=unknown
         fi
+        if [[ $hpr =~ ^[1-9][0-9]*$ ]]; then
+            holder="PR #$hpr, "
+        fi
         if [[ -n $phase ]]; then
-            echo "codeo gate: lock: busy: PR #${hpr:-?}, phase: $phase, pid ${pid:-?}, since $since"
+            echo "codeo gate: lock: busy: ${holder}phase: $phase, pid ${pid:-?}, since $since"
         else
-            echo "codeo gate: lock: busy: PR #${hpr:-?}, pid ${pid:-?}, since $since"
+            echo "codeo gate: lock: busy: ${holder}pid ${pid:-?}, since $since"
         fi
     else
         echo "codeo gate: lock: free"

@@ -150,7 +150,9 @@ if [[ -n ${SSH_DETACH:-} ]]; then
 else
     sh -c "$last" <"$fifo" &
 fi
-wait $!
+rpid=$!
+printf '%s\n' "$rpid" >>"$here/ssh-remote.pids"
+wait "$rpid"
 SSHSTUB
     chmod +x "$stubs/ssh"
     # gh answers pr view and the permission read from files under $GH_STATE, and logs every call

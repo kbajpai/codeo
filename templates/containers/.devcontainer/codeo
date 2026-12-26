@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 259
+# codeo-template: 263
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -4452,11 +4452,12 @@ rm_volume_gate() {
 # container is checked for unsaved work first; --force skips the refusal and removes even when the check cannot
 # run. A container of another owner is removed only with --override, which is recorded first; --force never replaces
 # it.
-# rm_compose_sidecars <name> <sidecar-hint>: tear down per-issue Compose sidecars and networks after removing the
-# issue container whenever a cached compose file exists (in home_dir or serve_home) OR sidecar containers for <name>
-# were present in the container listing. Non-fatal on failure.
+# rm_compose_sidecars <name> <has-other-containers>: tear down per-issue Compose sidecars and networks after
+# removing the issue container whenever a cached compose file exists (in home_dir or serve_home) OR another
+# container labelled com.docker.compose.project=<name> exists. Never assumes Compose container naming.
+# Non-fatal on failure.
 rm_compose_sidecars() {
-    local name=$1 hint=${2:-0} hdir="" shome="" cfile="" cid nid
+    local name=$1 has_other=${2:-0} hdir="" shome="" cfile="" cids="" cid nid
     hdir=$(home_dir 2>/dev/null) || hdir=""
     shome=$(serve_home 2>/dev/null) || shome=""
     if [[ -n "$hdir" && -f "$hdir/.compose-$name.yml" ]]; then
@@ -4464,13 +4465,16 @@ rm_compose_sidecars() {
     elif [[ -n "$shome" && -f "$shome/.compose-$name.yml" ]]; then
         cfile="$shome/.compose-$name.yml"
     fi
-    [[ -n "$cfile" || "$hint" == 1 ]] || return 0
     if [[ -n "$cfile" ]]; then
         docker compose -p "$name" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
             docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
         rm -f "$cfile"
-    else
+    elif [[ "$has_other" == 1 ]]; then
+        cids=$(docker ps -aq --filter "label=com.docker.compose.project=$name" 2>/dev/null </dev/null || true)
+        [[ -n "$cids" ]] || return 0
         docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+    else
+        return 0
     fi
     # Fallback cleanup for any remaining sidecar containers or networks labelled with this Compose project.
     while IFS= read -r cid; do
@@ -4484,7 +4488,7 @@ rm_compose_sidecars() {
 }
 
 cmd_rm() {
-    local n="" force="" gated="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image="" compose_hint=0
+    local n="" force="" gated="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image="" other_containers=0 ps_line=""
     local -a went=()
     while [[ $# -gt 0 ]]; do
         a=$1
@@ -4567,9 +4571,12 @@ cmd_rm() {
     fi
     resolve_name "$n"
     name=$resolved_name
-    if [[ -n "$resolve_ps_out" ]] && grep -q "^${name}-" <<<"$resolve_ps_out"; then
-        compose_hint=1
-    fi
+    while IFS= read -r ps_line; do
+        if [[ -n "$ps_line" && "$ps_line" != "$name" ]]; then
+            other_containers=1
+            break
+        fi
+    done <<<"$resolve_ps_out"
     # Whose it is is read before anything else touches the container (with none listed, its volume);
     # --force never lifts the refusal. An override is on the issue before anything is touched.
     if [[ "$resolved_missing" == 1 ]]; then
@@ -4661,7 +4668,7 @@ cmd_rm() {
         listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || die "could not remove container $name"
         ! grep -qxF "$name" <<<"$listing" || die "could not remove container $name"
     fi
-    rm_compose_sidecars "$name" "$compose_hint"
+    rm_compose_sidecars "$name" "$other_containers"
     if [[ -n "$keep_volume" ]]; then
         # A bind-mounted container usually has no volume of its name: say nothing then.
         if docker volume inspect "$name" >/dev/null 2>&1 </dev/null; then
@@ -4977,16 +4984,23 @@ upd_agy_plugin_ver() {
 }
 
 # upd_sync_plugin <tag>: bring the host codeo plugin into line with <tag> in each of Claude Code and agy that is
-# installed on the host and already has codeo at a different version. The downloaded installer runs once, with no
-# --engine and no CODEO_HOST_MODE, so that it picks every CLI that has codeo. Under --check, reports what would
-# update and sets upd_extra_changes=1 without writing. Never fails or rolls back the CLI update.
+# installed on the host and already has codeo at a different version. On a single-engine host, the downloaded
+# installer runs once with no --engine and no CODEO_HOST_MODE and never fails the CLI update. When both engines
+# have codeo installed, each stale engine runs its own installer invocation (--engine claude, then --engine agy)
+# so a failure in one does not stop the other; the output names which engine updated and which failed, and
+# upd_plugin_failed=1 makes cmd_update exit non-zero without rolling back the CLI update. Under --check, reports
+# what would update and sets upd_extra_changes=1 without writing.
 upd_extra_changes=0
+upd_plugin_failed=0
 upd_home_c=""
 upd_sync_plugin() {
-    local tag=$1 cur agy want what inst out rc=0 last got want_hash
+    local tag=$1 cur_raw agy_raw cur agy both_engines=0 want what inst out rc=0 last got want_hash
     [[ -z "$upd_cli_only" && "$(upd_mode)" == releases && -n "$tag" ]] || return 0
-    cur=$(upd_host_plugin_ver)
-    agy=$(upd_agy_plugin_ver)
+    cur_raw=$(upd_host_plugin_ver)
+    agy_raw=$(upd_agy_plugin_ver)
+    [[ -n "$cur_raw" && -n "$agy_raw" ]] && both_engines=1
+    cur=$cur_raw
+    agy=$agy_raw
     want=${tag#v}
     [[ "$cur" != "$want" ]] || cur=""
     [[ "$agy" != "$want" ]] || agy=""
@@ -5003,7 +5017,12 @@ upd_sync_plugin() {
     inst=$upd_tmp/install.sh
     if ! upd_fetch install.sh "$inst" || [[ ! -s "$inst" || "$(head -c2 "$inst")" != "#!" ]]; then
         prog_transient_clear
-        upd_note "could not download install.sh to update the host plugin to $tag"
+        if [[ $both_engines -eq 1 ]]; then
+            echo "codeo: could not download install.sh to update the host plugins to $tag" >&2 || true
+            upd_plugin_failed=1
+        else
+            upd_note "could not download install.sh to update the host plugin to $tag"
+        fi
         return 0
     fi
     if [[ -n "$upd_have_sums" && -n "${upd_sums[install.sh]-}" ]]; then
@@ -5011,9 +5030,47 @@ upd_sync_plugin() {
         got=$(upd_hash "$inst" 2>/dev/null || true)
         if [[ "$got" != "$want_hash" ]]; then
             prog_transient_clear
-            upd_note "install.sh does not match SHA256SUMS; host plugin was not updated"
+            if [[ $both_engines -eq 1 ]]; then
+                echo "codeo: install.sh does not match SHA256SUMS; host plugins were not updated" >&2 || true
+                upd_plugin_failed=1
+            else
+                upd_note "install.sh does not match SHA256SUMS; host plugin was not updated"
+            fi
             return 0
         fi
+    fi
+    if [[ $both_engines -eq 1 ]]; then
+        if [[ -n "$cur" ]]; then
+            rc=0
+            out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" --engine claude 2>&1 </dev/null) || rc=$?
+            prog_transient_clear
+            if [[ $rc -eq 0 ]]; then
+                upd_say "host Claude plugin v$cur → $tag"
+                upd_say "restart any Claude Code sessions already open to load the plugins"
+            else
+                last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
+                echo "codeo: could not update host Claude plugin to $tag${last:+: $last}" >&2 || true
+                upd_plugin_failed=1
+            fi
+        fi
+        if [[ -n "$agy" ]]; then
+            [[ -z "$cur" || -n "$upd_quiet" ]] || prog_transient_start "updating host agy plugin to $tag..."
+            rc=0
+            out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" --engine agy 2>&1 </dev/null) || rc=$?
+            prog_transient_clear
+            if [[ $rc -eq 0 && "$(upd_agy_plugin_ver)" == "$want" ]]; then
+                upd_say "host agy plugin v$agy → $tag"
+                upd_say "restart any agy sessions already open to load the plugins"
+            elif [[ $rc -eq 0 ]]; then
+                echo "codeo: host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)" >&2 || true
+                upd_plugin_failed=1
+            else
+                last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
+                echo "codeo: could not update host agy plugin to $tag${last:+: $last}" >&2 || true
+                upd_plugin_failed=1
+            fi
+        fi
+        return 0
     fi
     out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" 2>&1 </dev/null) || rc=$?
     prog_transient_clear
@@ -5511,6 +5568,7 @@ cmd_update() {
     local dir self self_dir f name new_ver rc fnum=0 helpers_only=0
     if [[ "$proj_codename" != "$proj_builtin_codename" ]]; then helpers_only=1; fi
     upd_extra_changes=0
+    upd_plugin_failed=0
     upd_home_c=""
     dir=$(home_dir)
     SECONDS=0
@@ -5669,6 +5727,9 @@ cmd_update() {
         fi
         upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
+        if [[ "$upd_plugin_failed" -ne 0 ]]; then
+            return 1
+        fi
         [[ -n "$upd_quiet" || -n "$upd_check" ]] || prog_done_summary "$SECONDS"
         return 0
     fi
@@ -5730,6 +5791,9 @@ cmd_update() {
     upd_sync_homes
     upd_drift_summary "$new_ver"
     upd_plugin_line "$new_ver"
+    if [[ "$upd_plugin_failed" -ne 0 ]]; then
+        return 1
+    fi
     [[ -n "$upd_quiet" ]] || prog_done_summary "$SECONDS"
 }
 
@@ -7293,17 +7357,19 @@ with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
 When the project it targets did not come from the current directory,
 it first changes to that project's recorded checkout,
 and exits 2 when the checkout is missing.
-Inside a dev container it refuses to publish and prints the release preview
+Inside a dev container or sandbox it refuses to publish
+and prints the release preview
 (same as \fB\-\-preview\fR) along with the host command to run.
 There is no \fB\-\-yes\fR flag: a live publish always requires interactive
 confirmation on a terminal.
+\fB\-\-dry\-run\fR and \fB\-\-prepare\-only\fR cannot be combined.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
 (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR
 and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR,
-\fBcodeo engine\fR, \fB\-\-engine\fR, \fBcodeo project\fR, \fBcodeo help\fR,
+\fBcodeo engine\fR, \fB\-\-engine\fR, \fB\-\-runtime\fR, \fBcodeo project\fR, \fBcodeo help\fR,
 \fBcodeo completion\fR,
 \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR
 (\fBhome\fR), \fBcodeo open\fR (\fBhome\fR)
@@ -7376,7 +7442,7 @@ or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR,
 .TP
 \fB\-\-date\fR \fIYYYY\-MM\-DD\fR
 With \fBrelease\fR: override the release date stamped into \fBCHANGELOG.md\fR
-and this man page (default today).
+and this man page (default today, UTC).
 .TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
 List what \fBupdate\fR would change, host plugin or home checkout included
@@ -7428,7 +7494,8 @@ when the host has tags, without probing (\fBserve hosts\fR).
 \fB\-\-prepare\-only\fR
 With \fBrelease\fR: prepare, open, and gate the release pull request, print
 the full release summary, and exit 0 without merging or publishing
-(non\-TTY safe; re\-run \fBcodeo release\fR \fIvX.Y.Z\fR on an interactive
+(non\-TTY safe when \fIvX.Y.Z\fR is given or an open release pull request
+is resumed; re\-run \fBcodeo release\fR \fIvX.Y.Z\fR on an interactive
 host terminal to approve, merge, and publish).
 .TP
 \fB\-\-preview\fR
@@ -7510,7 +7577,8 @@ or \fBconfig get\fR of a key your own settings do not hold.
 .B 2
 A usage error, or an engine in \fBCODEO_HOST_MODE\fR or saved
 that is neither \fBclaude\fR nor \fBagy\fR
-(\fBgate\fR and \fBupdate\fR do not exit 2 for such a \fBCODEO_HOST_MODE\fR);
+(\fBgate\fR, \fBrelease\fR and \fBupdate\fR
+do not exit 2 for such a \fBCODEO_HOST_MODE\fR);
 for \fBgate\fR also an invalid setting, a missing prerequisite,
 a refused pull request, or that the effective \fBgate.mode\fR is not
 \fBlocal\fR.
@@ -7518,6 +7586,8 @@ a refused pull request, or that the effective \fBgate.mode\fR is not
 .B 3
 \fBgate\fR: the pull request head or the base branch moved during the run;
 nothing was merged.
+For \fBrelease\fR, the base branch or the release pull request moved during
+validation; nothing was merged.
 .TP
 .B 4
 \fBgate\fR: an infrastructure failure, such as no codeo plugin found
@@ -7528,6 +7598,7 @@ or one without bash 4.3,
 a required review that did not run, the merge call itself,
 or, for \fBnext\fR and \fBwatch\fR, a failed gate whose label \fBgh\fR
 could not remove).
+For \fBrelease\fR, no codeo plugin found.
 .TP
 .B 75
 \fBgate\fR: another run holds the lock.
@@ -7570,7 +7641,8 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CLAUDE_CONFIG_DIR
 Claude Code's configuration directory (default \fB$HOME/.claude\fR),
-where \fBcodeo gate\fR and \fBcodeo update\fR look up the installed plugin.
+where \fBcodeo gate\fR, \fBcodeo release\fR and \fBcodeo update\fR
+look up the installed plugin.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts for a container or sandbox,
