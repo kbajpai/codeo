@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 43
+# codeo-template: 44
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -7,7 +7,7 @@
 # material and host data reach docker only on stdin, to a constant script; nothing from pool.conf reaches a shell
 # unquoted (each field is checked against a strict rule on every read).
 #
-#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]
+#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]
 set -euo pipefail
 _pool_orig_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
 export LC_ALL=C
@@ -21,7 +21,7 @@ die() {
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]'
+        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]'
         echo "Try 'codeo-pool.sh --help' for more information."
     } >&2
     exit 2
@@ -1408,28 +1408,54 @@ cmd_pick() {
     die "no pool host matches${want_host:+ host '$want_host'}${want_caps:+ capabilities [$want_caps]}"
 }
 
-# cmd_start [--project <codename>] [--runtime container|worktree] <host> <N> <branch>: start an issue workspace
-# directly on a pool worker over the engineer's SSH login.
+# cmd_start [--project <codename>] [--runtime container|worktree] [--engine claude|agy] [--rebuild]
+# [--allow-privileged] [--verbose] <host> <N> <branch>: start an issue workspace directly on a pool worker
+# over the engineer's SSH login.
 cmd_start() {
-    local proj="" pflag="" runtime=container
+    local proj="" pflag="" runtime=container runtime_set="" engine_val="" rebuild="" allow_priv="" verbose=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
+            --) shift; break ;;
             --project)
-                [[ $# -ge 2 ]] || usage
+                [[ $# -ge 2 && -z "$proj" ]] || usage
                 valid_codename "$2" || die "bad project codename"
                 proj=$2
                 pflag="--project $proj "
                 shift 2
                 ;;
             --runtime)
-                [[ $# -ge 2 && ( "$2" == container || "$2" == worktree ) ]] || usage
+                [[ $# -ge 2 && -z "$runtime_set" && ( "$2" == container || "$2" == worktree ) ]] || usage
                 runtime=$2
+                runtime_set=1
                 shift 2
                 ;;
+            --engine)
+                [[ $# -ge 2 && -z "$engine_val" && ( "$2" == claude || "$2" == agy ) ]] || usage
+                engine_val=$2
+                shift 2
+                ;;
+            --rebuild)
+                [[ -z "$rebuild" ]] || usage
+                rebuild=1
+                shift
+                ;;
+            --allow-privileged)
+                [[ -z "$allow_priv" ]] || usage
+                allow_priv=1
+                shift
+                ;;
+            --verbose)
+                [[ -z "$verbose" ]] || usage
+                verbose=1
+                shift
+                ;;
+            -*) usage ;;
             *) break ;;
         esac
     done
     [[ $# -eq 3 ]] || usage
+    [[ "$runtime" == container || -z "$rebuild" ]] || die "--rebuild applies only to a container" 2
+    [[ "$runtime" == container || -z "$allow_priv" ]] || die "--allow-privileged applies only to a container" 2
     local host=$1 n=$2 branch=$3 entries name user address port _caps found=0
     valid_pool_name "$host" || die "bad host name"
     valid_issue "$n" || die "bad issue number"
@@ -1450,9 +1476,35 @@ cmd_start() {
             docker_config) [[ -z "$v" ]] || { valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_CONFIG=$v "; } ;;
         esac
     done <<<"$envout"
+    local extra_flags="" forwarded=""
+    if [[ -n "$engine_val" ]]; then
+        extra_flags="${extra_flags} --engine $engine_val"
+        forwarded="${forwarded:+$forwarded, }--engine"
+    fi
+    if [[ -n "$rebuild" ]]; then
+        extra_flags="${extra_flags} --rebuild"
+        forwarded="${forwarded:+$forwarded, }--rebuild"
+    fi
+    if [[ -n "$allow_priv" ]]; then
+        extra_flags="${extra_flags} --allow-privileged"
+        forwarded="${forwarded:+$forwarded, }--allow-privileged"
+    fi
+    if [[ -n "$verbose" ]]; then
+        extra_flags="${extra_flags} --verbose"
+        forwarded="${forwarded:+$forwarded, }--verbose"
+    fi
     set -- -o BatchMode=yes -o ConnectTimeout=10
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
-    ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}issue $n $branch --$runtime --yes'" </dev/null
+    local rc=0
+    ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}issue $n $branch --$runtime --yes${extra_flags}'" </dev/null || rc=$?
+    if ((rc == 2)); then
+        if [[ -n "$forwarded" ]]; then
+            die "$host rejected the start command ($forwarded); $host may be running an older codeo — run codeo update on $host"
+        else
+            die "$host rejected the start command; $host may be running an older codeo — run codeo update on $host"
+        fi
+    fi
+    return "$rc"
 }
 
 # cmd_list [--verbose] [--project <codename>]: query every worker in pool.conf for its caller-owned issue containers
@@ -1616,7 +1668,7 @@ main() {
             cmd_run "$@"
             ;;
         start)
-            [[ $# -ge 3 && $# -le 7 ]] || usage
+            [[ $# -ge 3 && $# -le 12 ]] || usage
             cmd_start "$@"
             ;;
         pick)
