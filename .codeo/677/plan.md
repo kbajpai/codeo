@@ -1,0 +1,120 @@
+# Issue #677 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/677 |
+| Branch | `fix/677-gate-cannot-merge-solo-repository` |
+| Updated | 2026-12-26 |
+
+## Where this stands
+
+Round 1. The code, the tests, the docs and the live rulesets are read; nothing is drafted yet.
+Four questions are open: two about scope (Q1, Q2) and two overlaps with other workflows (Q3, Q4).
+The draft plan follows once they are answered.
+
+## Questions
+
+### Q1 — Does `codeo release`'s own merge get the same guard, or is it left alone?
+
+`issue.md` lists "release.sh merge path" among the five additions, but the filed Key Requirements
+only say that `--no-merge` must still validate an unapproved pull request. `scripts/release.sh`
+merges with REST `PUT /repos/{owner}/{repo}/pulls/<n>/merge` (`merge_release_pr`), which has no
+`--admin` flag. `gh pr merge --admin` only skips a check gh makes on its own side, so GitHub most
+likely applies the admin bypass to the REST call by itself. I could not confirm that without
+merging a real pull request.
+
+**Why it matters:** if the release merge is in scope, the solo check and the pre-bypass conditions
+move into a shared file (`lib/gate-bypass.sh`) that both `scripts/gate.sh` and `scripts/release.sh`
+call, `release.sh` refuses before step 5's 20-minute gate run when the conditions fail, its summary
+records the bypass, and `tests/release-runner.test.sh` gains cases. If it is not, the logic stays
+inside `scripts/gate.sh`, `release.sh` is untouched, and `docs/gate.md` only notes that a release
+merge on a solo repository relies on GitHub applying the bypass, with no conditions checked.
+**Options:** same guard in `release.sh`, in this pull request (my recommendation: otherwise the
+release path bypasses the review rule with none of the conditions the gate enforces) · leave
+`release.sh` alone and document it · file it as its own issue through `/codeo:issue`.
+
+**Answer:**
+
+### Q2 — How does this fix's own pull request get merged, and is that the live proof of the first acceptance criterion?
+
+The gatekeeper runs its installed codeo (1.12.0), not the pull request's, so the installed gate
+cannot merge #677's own pull request while `main` requires a review: it would run every suite, post
+`success`, fail the merge and exit 4. The tests in this plan use the `gh` stub, so they prove the
+logic but not that GitHub accepts the bypass.
+
+**Why it matters:** it decides whether the plan carries a last step for you to run on the host,
+and what `/codeo:qc` can count as proof of "merges a passing pull request". With the first option
+the plan ends with a host step that runs this branch's `scripts/gate.sh` against its own pull
+request, and that merge is the live proof. With the second there is no host step, and the first
+live proof is the next pull request after a release that contains this fix.
+**Options:** run the gate from this branch's checkout on the host for this one pull request (my
+recommendation: it changes no ruleset, which the issue puts out of scope, and proves the bypass on
+GitHub; it needs a checkout of this branch on the host) · turn the review rule off, merge with the
+installed gate, turn it back on · something else you have in mind.
+
+**Answer:**
+
+### Q3 — Overlap with #665 on `glob:changelog.d/**`
+
+#665 (`fix/665-close-codeo-docs-docs-branch`, assignee kbajpai, step plan) lists `changelog.d/**`
+in its footprint, and this plan will too: `CONTRIBUTING.md` requires the changelog entry at
+`changelog.d/677.md` and the footprint to name `changelog.d/**`. The two workflows write different
+files (`changelog.d/665.md` and `changelog.d/677.md`).
+
+**Why it matters:** *proceed and coordinate* records `beside #665` and the plan goes ahead;
+*sequence after #665* makes this plan wait for #665 to merge; *re-scope* would drop the changelog
+entry, which `CONTRIBUTING.md` does not allow.
+**Options:** proceed and coordinate (my recommendation: one file per issue, so the branches cannot
+conflict) · sequence after #665 · re-scope.
+
+**Answer:**
+
+### Q4 — Overlap with #676 on `glob:changelog.d/**`
+
+#676 (`fix/676-doctor-do-not-fail-ruleset`, assignee kbajpai, step plan) lists `changelog.d/**` in
+its footprint, as this plan will. The files differ (`changelog.d/676.md` and `changelog.d/677.md`).
+This plan stays out of #676's other files: it does not touch `scripts/doctor.sh` or
+`docs/troubleshooting.md`.
+
+**Why it matters:** as in Q3: *proceed and coordinate* records `beside #676` and the plan goes
+ahead; *sequence after #676* makes this plan wait for #676 to merge; *re-scope* would drop the
+changelog entry.
+**Options:** proceed and coordinate (my recommendation, for the same reason as Q3) · sequence
+after #676 · re-scope.
+
+**Answer:**
+
+## Notes
+
+Decisions I intend to make without asking; say so under any answer if one is wrong.
+
+- **What counts as "the review rule blocks the merge":** the pull request's `reviewDecision` is
+  `REVIEW_REQUIRED`. `APPROVED` or empty merges as today, without `--admin`. `CHANGES_REQUESTED`
+  always refuses.
+- **Where the conditions are read:** live from GitHub, never from the committed ruleset files, and
+  anything unreadable counts as not holding. Solo: paginated `collaborators`, exactly one entry with
+  `permissions.push == true` and `type == "User"`. Admin bypass present and `codeo/gate` not
+  bypassable: each active ruleset's `current_user_can_bypass` and `bypass_actors`. Other required
+  checks: the pull request's status roll-up, required entries only, `codeo/gate` itself left out.
+  Unresolved threads: the pull request's review threads, paginated. Checked live on 2026-12-26:
+  one push-capable user, the review ruleset reports `pull_requests_only`, `codeo-gate` reports
+  `never` with no bypass actor.
+- **When they are checked:** three times in a merging run: at the first trust check (the early
+  refusal, exit 2, nothing written, so `next` skips it), after the trusted settings are reloaded
+  from the base branch, and at the last re-check before `success` is posted. `--no-merge` and
+  `--dry-run` skip all three.
+- **A condition that stops holding mid-run:** exit 2, `codeo/gate` set to `error` with a
+  description naming the condition, label kept, no comment. `success` is posted only after the last
+  check passes.
+- **One pull request**, with tests in a new `tests/gate-solo.test.sh` and the `gh` stub extended in
+  `tests/fixtures/gate-lib.sh`.
+- The existing refusals that can leave `pending` behind after the trusted reload (an approval lost
+  mid-run under `gate.requireApproval`, say) are not changed here.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-26 — Q1-Q4 raised · cost: codeo 1.12.0 · 3m · fable-5-2 131k in + 1.6M cached / 16k out · time: model 2m44s · tools 0m07s · network 0m03s · engineer 0m00s · idle 0m00s · wall 2m54s · on linux-aarch64
