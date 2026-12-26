@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is planned and approved; the footprint is being checked.
+Round 2 is planned and approved; nothing is open. Next is `/codeo:implement`, once the round 2 plan file is committed.
 
 ## Questions
 
@@ -121,15 +121,6 @@ Decisions I intend to make without asking; say so under any answer if one is wro
 - The existing refusals that can leave `pending` behind after the trusted reload (an approval lost
   mid-run under `gate.requireApproval`, say) are not changed here.
 
-### Footprint
-
-```
-files:      lib/gate-bypass.sh, scripts/gate.sh, scripts/release.sh, tests/gate-bypass.test.sh, tests/gate-solo.test.sh, tests/fixtures/gate-lib.sh, tests/release-runner.test.sh, tests/rulesets.test.sh, tools/rulesets.sh, .github/CODEOWNERS, docs/gate.md, docs/configuration.md, docs/plans/2026-12-26-gate-solo-admin-bypass-677.md, docs/plans/2026-12-26-gate-solo-admin-bypass-677-round-2.md, changelog.d/**
-wiki:       none
-exclusive:  none
-sequenced:  beside #665 — glob:changelog.d/** (Q3); beside #676 — glob:changelog.d/** (Q4)
-```
-
 ## Outcome
 
 **Plan:** `docs/plans/2026-12-26-gate-solo-admin-bypass-677.md` (an executable plan under `docs/plans/`), approved 2026-12-26.
@@ -144,7 +135,33 @@ sequenced:  beside #665 — glob:changelog.d/** (Q3); beside #676 — glob:chang
 
 **Intake questions:** none were open.
 
+### Round 2
+
+2026-12-26
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/2026-12-26-gate-solo-admin-bypass-677-round-2.md` (an executable plan under `docs/plans/`), approved 2026-12-26.
+
+**Decided** (approved with the draft):
+- F1: classic protection's `checks[]` is read with `app_id`; a pinned check needs a check run of that app.
+- F2: only a pull request rule that demands a review makes a review ruleset.
+- F3: a bypassable ruleset that requires an up-to-date branch or disallows squash is refused. Rejected: comparing head with base; only listing limits.
+- F4: documentation only; the `pending` left by an approval withdrawn under `requireApproval` predates this work.
+- F7: the `github`-mode relaxation in release stays, tested (F6) and documented. F8: "only user with push access". F9: release reads the gate mode again after approval.
+
+**Documentation the plan changes:** `docs/gate.md`.
+
+### Footprint
+
+```
+files:      lib/gate-bypass.sh, scripts/gate.sh, scripts/release.sh, tests/gate-bypass.test.sh, tests/gate-solo.test.sh, tests/fixtures/gate-lib.sh, tests/release-runner.test.sh, tests/rulesets.test.sh, tools/rulesets.sh, .github/CODEOWNERS, docs/gate.md, docs/configuration.md, docs/plans/2026-12-26-gate-solo-admin-bypass-677.md, docs/plans/2026-12-26-gate-solo-admin-bypass-677-round-2.md, changelog.d/**
+wiki:       none
+exclusive:  none
+sequenced:  beside #665 — glob:changelog.d/** (Q3); beside #676 — glob:changelog.d/** (Q4)
+```
+
 ## Log
 
 - 2026-12-26 — Q1-Q4 raised · cost: codeo 1.12.0 · 3m · fable-5-2 131k in + 1.6M cached / 16k out · time: model 2m44s · tools 0m07s · network 0m03s · engineer 0m00s · idle 0m00s · wall 2m54s · on linux-aarch64
 - 2026-12-26 — planned: docs/plans/2026-12-26-gate-solo-admin-bypass-677.md · cost: codeo 1.12.0 · 28m · fable-5-2 137k in + 1.8M cached / 17k out · sonnet-5-6 184k in + 1.3M cached / 23k out · time: model 5m16s · tools 0m09s · network 0m12s · engineer 22m53s · idle 0m00s · wall 28m30s · on linux-aarch64
+- 2026-12-26 — planned: docs/plans/2026-12-26-gate-solo-admin-bypass-677-round-2.md · cost: codeo 1.12.0 · 3m · fable-5-2 218k in + 896k cached / 13k out · sonnet-5-6 41k in + 436k cached / 3k out · time: model 2m24s · tools 0m03s · network 0m07s · engineer 0m12s · idle 0m00s · wall 2m46s · on linux-aarch64
