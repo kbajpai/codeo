@@ -166,7 +166,7 @@ t_update_adopted_project_follows_its_base_branch() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     expect_branch_urls
-    grep -q '^Fetched 8 files' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q '^Fetched 9 files' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     [[ -e "$(update_man)" ]] || fail "man page not installed"
@@ -314,13 +314,13 @@ t_update_usage_errors() {
     [[ "$cm_status" -eq 100 ]] || fail "accepted options: exit $cm_status: $cm_err"
 }
 
-# update_keys: the eight repo paths codeo update fetches.
+# update_keys: the nine repo paths codeo update fetches.
 update_keys() {
     printf '%s\n' .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
-        .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh
+        .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh
 }
 
-# update_sums: serve a SHA256SUMS listing the right hash of each of the eight bodies (hashed on the host).
+# update_sums: serve a SHA256SUMS listing the right hash of each of the nine bodies (hashed on the host).
 update_sums() {
     bash "$cm_dir/mksums.sh" >"$cm_dir/body_SHA256SUMS"
 }
@@ -338,7 +338,7 @@ t_update_verifies_every_download() {
     cm_run update
     expect_update_ok
     [[ "$(grep -m1 '^curl ' "$cm_dir/calls")" == *"/v1.0.14/SHA256SUMS" ]] || fail "SHA256SUMS not fetched first: $(cat "$cm_dir/calls")"
-    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 9 ]] || fail "want nine curl calls"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 10 ]] || fail "want ten curl calls"
 }
 
 t_update_checksum_mismatch_changes_nothing() {
@@ -461,7 +461,7 @@ t_update_shasum_fallback() {
 
 t_update_failure_at_any_mv_changes_nothing() {
     local n before
-    for n in 1 2 3 4 5 6 8; do
+    for n in 1 2 3 4 5 6 7 9; do
         update_setup "$current-$n"
         echo "$n" >"$cm_dir/mv_fail_at"
         before=$(update_snapshot)
@@ -475,7 +475,7 @@ t_update_failure_at_any_mv_changes_nothing() {
 # "interrupted" line, and leave every installed file as it was.
 t_update_signal_during_swap_changes_nothing() {
     local n before
-    for n in 1 2 3 4 5 6 7 8; do
+    for n in 1 2 3 4 5 6 7 8 9; do
         update_setup "$current-$n"
         echo "$n INT" >"$cm_dir/mv_sig_at"
         before=$(update_snapshot)
@@ -499,7 +499,7 @@ t_update_signal_during_swap_changes_nothing() {
 # A Ctrl-C that kills the mv itself (status 130, 143 for TERM) is an interrupt too: roll back, exit with the signal.
 t_update_interrupt_inside_mv_changes_nothing() {
     local n before
-    for n in 1 2 3 4 5 6 7 8; do
+    for n in 1 2 3 4 5 6 7 8 9; do
         update_setup "$current-$n"
         echo "$n" >"$cm_dir/mv_int_at"
         before=$(update_snapshot)
@@ -525,7 +525,7 @@ t_update_rollback_failure_names_files() {
     echo "3 4" >"$cm_dir/mv_fail_at"
     cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh is new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-serve.sh, codeo-pool.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
+    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh is new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-serve.sh, codeo-pool.sh, codeo-worktree.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
         fail "stderr: $cm_err"
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "stderr is not one line"
     [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"

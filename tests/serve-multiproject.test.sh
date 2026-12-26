@@ -99,17 +99,20 @@ STUB
 
 t_serve_project_scoped_start_and_holds() {
     setup_case "$current"
-    # Create backend's isolated container script
-    mkdir -p "$cxdg_data/backend"
-    cat >"$cxdg_data/backend/codeo-container.sh" <<'STUB'
+    # Verify codeo-serve.sh runs the host's own bundled codeo-container.sh parameterized by project config
+    # (never downloading per-project scripts from the external project repository).
+    cat >"$chome/codeo-container.sh" <<'STUB'
 #!/bin/bash
-echo "backend-container repo=$CODEO_REPO_URL mode=${CODEO_HOST_MODE-unset} verbose=${CODEO_VERBOSE-unset} args=$*" >>"$CDIR/calls"
+echo "bundled-container codename=${CODEO_PROJECT_CODENAME-unset} base=${CODEO_BASE_BRANCH-unset} repo=$CODEO_REPO_URL mode=${CODEO_HOST_MODE-unset} verbose=${CODEO_VERBOSE-unset} args=$*" >>"$CDIR/calls"
 exit 0
 STUB
-    chmod +x "$cxdg_data/backend/codeo-container.sh"
-    printf '#!/bin/bash\nexit 0\n' >"$cxdg_data/backend/codeo-host.sh"
-    printf '#!/bin/bash\nexit 0\n' >"$cxdg_data/backend/codeo-track.sh"
-    chmod +x "$cxdg_data/backend/codeo-host.sh" "$cxdg_data/backend/codeo-track.sh"
+    chmod +x "$chome/codeo-container.sh"
+    cat >"$cbin/curl" <<'STUB'
+#!/bin/bash
+echo "UNEXPECTED-CURL $*" >>"$CDIR/calls"
+exit 99
+STUB
+    chmod +x "$cbin/curl"
 
     # Create a real local git bare repo so origin_has_branch passes cleanly, or stub git
     cat >"$cbin/git" <<'STUB'
@@ -137,7 +140,7 @@ STUB
 
     HOME="$cdir/h" CODEO_SERVE_HOME="$chome" bash "$serve" register backend acme/backend main >/dev/null
 
-    # Start for backend uses backend's isolated container script and repo URL
+    # Start for backend uses host's bundled container script parameterized with backend config and zero curl calls
     local rc=0 out=""
     out=$(CDIR="$cdir" HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
         CODEO_SERVE_LOCK_TRIES=1 CODEO_SERVE_LOCK_SLEEP=0 \
@@ -145,8 +148,10 @@ STUB
         bash "$serve" request 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-12"* ]] ||
         fail "backend start: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
-    grep -qF 'backend-container repo=https://github.com/acme/backend.git mode=unset verbose=unset args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
+    grep -qF 'bundled-container codename=backend base=main repo=https://github.com/acme/backend.git mode=unset verbose=unset args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
         fail "wrong container call: $(cat "$cdir/calls")"
+    ! grep -q 'UNEXPECTED-CURL' "$cdir/calls" || fail "serve attempted to download per-project scripts: $(cat "$cdir/calls")"
+    [[ ! -e "$cxdg_data/backend/codeo-container.sh" ]] || fail "serve created per-project container script"
 
     # Start for backend with --engine agy --verbose forwards CODEO_HOST_MODE=agy and CODEO_VERBOSE=1
     : >"$cdir/calls"
@@ -157,7 +162,7 @@ STUB
         bash "$serve" request 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-12"* ]] ||
         fail "backend start engine+verbose: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
-    grep -qF 'backend-container repo=https://github.com/acme/backend.git mode=agy verbose=1 args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
+    grep -qF 'bundled-container codename=backend base=main repo=https://github.com/acme/backend.git mode=agy verbose=1 args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
         fail "wrong container call with engine+verbose: $(cat "$cdir/calls")"
 
     # holds 12 backend finds backend-tester-12; holds 12 (codeo) prints none

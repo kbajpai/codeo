@@ -41,9 +41,12 @@ assert_not_contains() {
     [[ "$hay" != *"$needle"* ]] || fail "$label: [$hay] unexpectedly contains [$needle]"
 }
 
-# Build a stub `claude` executable that logs argv, cwd, and env, and answers according to CLAUDE_STUB_MODE.
-stub="$scratch/stub-claude"
-cat >"$stub" <<'STUB'
+# Build a stub `claude` executable on PATH that logs argv, cwd, and env, and answers according to CLAUDE_STUB_MODE.
+mkdir -p "$scratch/stubbin"
+stub_path="$scratch/stubbin/stub-claude"
+export PATH="$scratch/stubbin:$PATH"
+stub="stub-claude"
+cat >"$stub_path" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ -n "${STUB_CLAUDE_LOG:-}" ]]; then
@@ -109,7 +112,7 @@ case "${STUB_CLAUDE_MODE:-findings}" in
         ;;
 esac
 STUB
-chmod +x "$stub"
+chmod +x "$stub_path"
 
 make_repo() {
     local d="$scratch/$1"
@@ -309,8 +312,15 @@ t_exit_codes_redaction_and_isolation() {
     assert_eq "refused input exit 15" 15 "$rc"
     assert_contains "refused prefix" "claude not run: refused input" "$err"
 
-    # Exit 10: missing command
+    # Exit 2: command with '/' is rejected
     jq '.review.claude.command = "/nonexistent/no-such-claude"' "$d/.codeo/config.json" >"$d/.codeo/c.tmp" && mv "$d/.codeo/c.tmp" "$d/.codeo/config.json"
+    rc=0
+    err=$(cd "$d" && CODEO_HOST_MODE=claude bash "$review" manifest --backend claude qc "$inp" 2>&1 >/dev/null) || rc=$?
+    assert_eq "slash command exit 2" 2 "$rc"
+    assert_contains "slash command msg" "must be a bare executable name on PATH" "$err"
+
+    # Exit 10: missing bare command on PATH
+    jq '.review.claude.command = "no-such-claude-bin"' "$d/.codeo/config.json" >"$d/.codeo/c.tmp" && mv "$d/.codeo/c.tmp" "$d/.codeo/config.json"
     rc=0
     err=$(cd "$d" && CODEO_HOST_MODE=claude bash "$review" manifest --backend claude qc "$inp" 2>&1 >/dev/null) || rc=$?
     assert_eq "not installed exit 10" 10 "$rc"

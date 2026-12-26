@@ -29,6 +29,10 @@ mkdir -p "$HOME" "$TMPDIR"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export CODEO_CROSS_ENGINE=1
 PATH="$(path_without "$scratch/realpath" agy)"
+mkdir -p "$scratch/bin"
+printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$stub" > "$scratch/bin/stub-agy"
+chmod +x "$scratch/bin/stub-agy"
+PATH="$scratch/bin:$PATH"
 export PATH
 
 failures=0
@@ -55,7 +59,7 @@ make_repo() {
     dir=$(mktemp -d -p "$scratch")
     git -C "$dir" -c init.defaultBranch=main init -q
     mkdir -p "$dir/.codeo"
-    jq -n --arg cmd "$stub" --argjson extra "$extra" \
+    jq -n --arg cmd "stub-agy" --argjson extra "$extra" \
         '{schema:1,repo:{owner:"o",name:"n"},baseBranch:"main",review:({agy:{command:$cmd}} + (if $extra == null then {} else $extra end))}' \
         > "$dir/.codeo/config.json"
     echo "clean file" > "$dir/app.sh"
@@ -165,7 +169,7 @@ t_secret_content_scanning_inputs_and_pr_diffs() {
 
     # repoContext strips sensitive files from exported repository copy
     local repo2 log
-    repo2=$(make_repo '{"agy":{"command":"'"$stub"'","repoContext":true}}')
+    repo2=$(make_repo '{"agy":{"command":"stub-agy","repoContext":true}}')
     echo "SECRET=1" > "$repo2/.env.local"
     echo "dummy" > "$repo2/server.key"
     git -C "$repo2" add -f .env.local server.key && git -C "$repo2" commit -q -m "committed sensitive"
@@ -182,7 +186,8 @@ t_agy_failure_detail_redacts_secrets_on_exit_13() {
     case_desc=agy_failure_detail_redacts_secrets_on_exit_13
     local repo work fake_agy err rc=0
     work=$(mktemp -d -p "$scratch")
-    fake_agy="$work/fail-agy"
+    mkdir -p "$work/bin"
+    fake_agy="$work/bin/fail-agy"
     cat > "$fake_agy" <<'EOF'
 #!/usr/bin/env bash
 cat >&2 <<'ERR'
@@ -194,9 +199,9 @@ ERR
 exit 1
 EOF
     chmod +x "$fake_agy"
-    repo=$(make_repo '{"agy":{"command":"'"$fake_agy"'"}}')
+    repo=$(make_repo '{"agy":{"command":"fail-agy"}}')
     echo "clean" > "$work/crit.md"
-    err=$(cd "$repo" && bash "$review" run qc "$work/crit.md" 2>&1 >/dev/null) || rc=$?
+    err=$(cd "$repo" && PATH="$work/bin:$PATH" bash "$review" run qc "$work/crit.md" 2>&1 >/dev/null) || rc=$?
     assert_eq "exit 13" 13 "$rc"
     assert_contains "agy not run" "codeo: agy not run: agy error — " "$err"
     assert_not_contains "no pem body" "MIIEowIBAAKCAQEAsecretpembody999" "$err"
@@ -217,7 +222,8 @@ t_concurrent_conversation_dbs_preserved_when_no_answer() {
     mine="22222222-2222-2222-2222-222222222222"
     other="33333333-3333-3333-3333-333333333333"
     : > "$cdir/$old.db"
-    fake_agy="$work/agy-two-conv"
+    mkdir -p "$work/bin"
+    fake_agy="$work/bin/agy-two-conv"
     cat > "$fake_agy" <<EOF
 #!/usr/bin/env bash
 : > "$cdir/$mine.db"
@@ -225,9 +231,9 @@ t_concurrent_conversation_dbs_preserved_when_no_answer() {
 exit 1
 EOF
     chmod +x "$fake_agy"
-    repo=$(make_repo '{"agy":{"command":"'"$fake_agy"'"}}')
+    repo=$(make_repo '{"agy":{"command":"agy-two-conv"}}')
     echo "clean" > "$work/crit.md"
-    HOME="$fake_home" bash -c "cd $(printf '%q' "$repo") && bash $(printf '%q' "$review") run qc $(printf '%q' "$work/crit.md")" >/dev/null 2>&1 || rc=$?
+    HOME="$fake_home" PATH="$work/bin:$PATH" bash -c "cd $(printf '%q' "$repo") && bash $(printf '%q' "$review") run qc $(printf '%q' "$work/crit.md")" >/dev/null 2>&1 || rc=$?
     assert_eq "exit 13" 13 "$rc"
     assert_eq "old db kept" yes "$([[ -f "$cdir/$old.db" ]] && echo yes || echo no)"
     assert_eq "mine db preserved (ambiguous)" yes "$([[ -f "$cdir/$mine.db" ]] && echo yes || echo no)"

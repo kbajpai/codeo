@@ -543,7 +543,7 @@ for f in .claude-plugin/plugin.json .codeo/config.json; do
     assert_clean
 done
 
-covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
+covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-track.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
 sum_paths() { sed 's/^[0-9a-f]*  //' "$1/SHA256SUMS"; }
 
 case_desc=prepare_writes_verifiable_sums
@@ -553,7 +553,7 @@ assert_eq "rc" 0 "$rc"
 verify_rc=0
 verify_sums "$repo" || verify_rc=$?
 assert_eq "SHA256SUMS verifies" 0 "$verify_rc"
-assert_eq "line count" 9 "$(wc -l < "$repo/SHA256SUMS" | tr -d ' ')"
+assert_eq "line count" 10 "$(wc -l < "$repo/SHA256SUMS" | tr -d ' ')"
 sort_rc=0
 sum_paths "$repo" | LC_ALL=C sort -c 2>/dev/null || sort_rc=$?
 assert_eq "sorted" 0 "$sort_rc"
@@ -592,7 +592,7 @@ from_script=$(sed -n '/^COVERED=(/,/)/p' "$plugin_root/tools/release.sh" | tr '\
     sed -E 's/^COVERED=\((.*)\) *$/\1/' | tr -s ' ' '\n' | sed '/^$/d')
 want=$(printf '%s\n' "$from_update" .devcontainer/codeo.1 install.sh | LC_ALL=C sort)
 assert_eq "covered" "$want" "$(printf '%s\n' "$from_script" | LC_ALL=C sort)"
-assert_eq "covered count" 9 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
+assert_eq "covered count" 10 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
 
 case_desc=release_docs_name_the_script
 checklist=$(cat "$plugin_root/docs/release-checklist.md")
