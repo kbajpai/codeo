@@ -19,11 +19,12 @@
 #
 # The rulesets follow the committed .gate.mode of .codeo/config.json ("github" or "local"; absent
 # is "github"; a person's own gate settings are never read):
-#   codeo-gate.json      enforcement: local active, github disabled
+#   codeo-gate.json      enforcement: local active, github disabled; pins codeo/gate integration_id
+#                        to gate.appId when set in .codeo/config.json
 #   main-checks.json     enforcement: local disabled, github active; required_status_checks reflects
 #                        ci.requiredChecks when set in .codeo/config.json
-#   default-branch.json  pull_request: local requires 0 approvals and no code-owner review,
-#                        github keeps what the file says
+#   default-branch.json  keeps required_approving_review_count and require_code_owner_review as
+#                        declared in the file in both local and github modes
 #
 # Exit codes: 0 ok, 1 difference or failure, 2 usage error.
 set -euo pipefail
@@ -94,6 +95,15 @@ if [[ -e "$cfg" ]]; then
         || { echo "rulesets: ci.requiredChecks must be an array of non-empty strings" >&2; exit 1; }
 fi
 
+app_id_json='null'
+if [[ -e "$cfg" ]]; then
+    app_id_json=$(jq -c 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null then
+        if (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then .gate.appId
+        else error("bad") end
+      else null end' "$cfg" 2>/dev/null) \
+        || { echo "rulesets: gate.appId must be a positive integer" >&2; exit 1; }
+fi
+
 shopt -s nullglob
 files=("$root"/.github/rulesets/*.json)
 [[ ${#files[@]} -gt 0 ]] || { echo "rulesets: no ruleset files under .github/rulesets" >&2; exit 1; }
@@ -108,11 +118,16 @@ for i in "${!files[@]}"; do
         exit 1
     fi
     copy="$copies/$bname"
-    jq --arg mode "$mode" --arg file "$bname" --argjson req "$req_checks_json" '
+    jq --arg mode "$mode" --arg file "$bname" --argjson req "$req_checks_json" --argjson app_id "$app_id_json" '
         if type != "object" or (has("name") | not) or (has("target") | not) or (has("enforcement") | not) or (has("rules") | not) then
             error("invalid ruleset shape")
         else . end
-        | if $file == "codeo-gate.json" then .enforcement = (if $mode == "local" then "active" else "disabled" end)
+        | if $file == "codeo-gate.json" then
+            .enforcement = (if $mode == "local" then "active" else "disabled" end)
+            | if $app_id != null then
+                (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |=
+                  map(if .context == "codeo/gate" then . + {integration_id: $app_id} else . end)
+              else . end
           elif $file == "main-checks.json" then
             .enforcement = (if $mode == "local" then "disabled" else "active" end)
             | if ($req | length) > 0 then
@@ -123,9 +138,6 @@ for i in "${!files[@]}"; do
                   ))
                 )
               else . end
-          elif $file == "default-branch.json" and $mode == "local" then
-            (.rules[] | select(.type == "pull_request") | .parameters) |=
-                (.required_approving_review_count = 0 | .require_code_owner_review = false)
           else . end' "$f" > "$copy" 2>/dev/null && [[ -s "$copy" ]] || { echo "rulesets: cannot read $bname" >&2; exit 1; }
     files[i]=$copy
 done

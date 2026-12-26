@@ -47,10 +47,11 @@
 #                    /.dockerenv, /run/.containerenv and ~/.codeo-sandbox) none of those probes runs: the
 #                    settings and the user file are still validated, and the row is unverified,
 #                    "host-only checks skipped inside a container". The ruleset rows
-#                    follow the committed gate.mode, not the effective one: under a committed local, ruleset and the five
-#                    ruleset-* rows (base, review, bypass, branches, tags) are printed ok, `not checked, gate.mode is
-#                    local`, the base branch's rules are not read, and ruleset-claims is read and judged (the rulesets
-#                    list, not the base branch's rules).
+#                    follow the committed gate.mode, not the effective one: under a committed local, all ruleset
+#                    checks (base, review, bypass, branches, tags, claims) remain active, with `ruleset` checking
+#                    `codeo/gate` (and optional `gate.appId` integration_id pinning) instead of `ci.requiredChecks`;
+#                    when GitHub reports HTTP 403 because rulesets are unavailable on the repository's plan, local
+#                    mode reports them as unverified (`ok` in plain text) while github mode fails.
 #   tools            only in a dev container, and only when the config lists tools.
 #   agy              only when the configured review.agy.command is found or any review.agy.* key is set. Fails only
 #                    for an invalid review.agy.* setting; installed or not, signed in or not and the model are
@@ -353,9 +354,8 @@ if [[ $config_ok -eq 1 ]]; then
             done <<<"$projects"
         fi
         [[ $(cfg '.issue.priority == true') != true ]] || fetch_start -q labels gh api --paginate "repos/$repo/labels" -q '.[].name'
-        # The rulesets list is always read (ruleset-claims is judged under every mode); the committed gate.mode
-        # local keeps no ruleset on the base branch, so the base branch's effective rules are not read there.
-        [[ $gate_repo_mode == local ]] || fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
+        # Both the base branch's effective rules and the rulesets list are read under every committed gate.mode.
+        fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
         fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
         fetch_start repo-meta gh api "repos/$repo"
         # actions-policy: only when .github/workflows/qc-verdict.yml uses pull_request_target.
@@ -929,24 +929,6 @@ if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
 elif [[ $config_ok -eq 0 ]]; then
     report fail ruleset "skipped: config is unusable"
     ruleset_skip "skipped: config is unusable"
-elif [[ $gate_repo_mode == local ]]; then
-    gate_skip="not checked, gate.mode is local"
-    report ok ruleset "$gate_skip"
-    for r in "${ruleset_rows[@]}"; do
-        if [[ $r == ruleset-branches ]] && lt_err=$(label_types_invalid); then
-            report fail ruleset-branches "$lt_err"
-        elif [[ $r != ruleset-claims ]]; then
-            report ok "$r" "$gate_skip"
-        fi
-    done
-    if ! command -v gh >/dev/null 2>&1; then report fail ruleset-claims "gh is not installed"
-    else
-        read_rulesets
-        if [[ -n $rs_err && -n $rs_unavail ]]; then
-            report ok ruleset-claims "rulesets are not available for $repo, so none blocks codeo-claim/** or codeo-live/**"
-        elif [[ -n $rs_err ]]; then report fail ruleset-claims "$rs_err"
-        else judge_claims; fi
-    fi
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
     ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
@@ -959,43 +941,71 @@ else
     if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rules"; then
         rules_read_ok=1
         have=$(jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' <<<"$rules")
-        missing=() wrongid=()
-        while IFS= read -r c; do
-            grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
-        done <<<"$required"
-        # qc-verdict is reported by this plugin's workflow, so it must come from GitHub Actions; any other
-        # required check must name an integration, since a check with none can be satisfied by any status.
-        while IFS= read -r c; do
-            [[ -n "$c" ]] || continue
-            if [[ "${c%%$'\t'*}" == qc-verdict ]]; then
-                wrongid+=("qc-verdict has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
-            else
-                wrongid+=("${c%%$'\t'*} has no integration id: pin it to the app that reports it")
+        if [[ $gate_repo_mode == local ]]; then
+            gate_app_id=""
+            gate_app_id_bad=0
+            if [[ $(jq -r 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null then "set" else "unset" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == set ]]; then
+                gate_app_id=$(jq -r 'if (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then (.gate.appId | tostring) else "BAD" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null)
+                [[ $gate_app_id != BAD ]] || gate_app_id_bad=1
             fi
-        done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
-            [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
-            | map(select(.context as $c | ($req | split("\n") | index($c)) != null
-                and (if .context == "qc-verdict" then (.integration_id // null) != $want else (.integration_id // null) == null end)))
-            | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
-        detail=""
-        [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
-        if [[ ${#wrongid[@]} -gt 0 ]]; then
-            detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
-        fi
-        if [[ -z "$detail" ]]; then
-            list=$(tr '\n' ' ' <<<"$required" | sed 's/ $//')
-            if [[ "$(jq -r --argjson want "$actions_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id != $want)] | length' <<<"$rules")" -eq 0 ]]; then
-                rs_ok_msg="$base requires: $list from GitHub Actions"
+            if [[ $gate_app_id_bad -eq 1 ]]; then
+                report fail ruleset "gate.appId must be a positive integer"
+            elif ! grep -Fxq -- "codeo/gate" <<<"$have"; then
+                report fail ruleset "$base does not require: codeo/gate"
+            elif [[ -n $gate_app_id ]]; then
+                if [[ $(jq -r --argjson want "$gate_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "codeo/gate" and (.integration_id // null) == $want)] | length' <<<"$rules") -gt 0 ]]; then
+                    report ok ruleset "$base requires: codeo/gate from integration id $gate_app_id"
+                else
+                    got_id=$(jq -r '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "codeo/gate") | (.integration_id // "none" | tostring)] | first // "none"' <<<"$rules")
+                    report fail ruleset "codeo/gate has integration id $got_id, not $gate_app_id (gate.appId)"
+                fi
             else
-                rs_ok_msg="$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
-            fi
-            if [[ $(jq '[.[] | select(.type == "required_status_checks" and .parameters.strict_required_status_checks_policy == true)] | length' <<<"$rules") -gt 0 ]]; then
-                report ok ruleset "$rs_ok_msg"
-            else
-                report unverified ruleset "$rs_ok_msg; warning: strict_required_status_checks_policy is disabled"
+                got_id=$(jq -r '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "codeo/gate") | .integration_id | select(. != null) | tostring] | first // empty' <<<"$rules")
+                if [[ -n $got_id ]]; then
+                    report ok ruleset "$base requires: codeo/gate from integration id $got_id"
+                else
+                    report unverified ruleset "$base requires: codeo/gate; warning: no integration_id pinned (set gate.appId to pin a GitHub App)"
+                fi
             fi
         else
-            report fail ruleset "$detail"
+            missing=() wrongid=()
+            while IFS= read -r c; do
+                grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
+            done <<<"$required"
+            # qc-verdict is reported by this plugin's workflow, so it must come from GitHub Actions; any other
+            # required check must name an integration, since a check with none can be satisfied by any status.
+            while IFS= read -r c; do
+                [[ -n "$c" ]] || continue
+                if [[ "${c%%$'\t'*}" == qc-verdict ]]; then
+                    wrongid+=("qc-verdict has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+                else
+                    wrongid+=("${c%%$'\t'*} has no integration id: pin it to the app that reports it")
+                fi
+            done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
+                [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
+                | map(select(.context as $c | ($req | split("\n") | index($c)) != null
+                    and (if .context == "qc-verdict" then (.integration_id // null) != $want else (.integration_id // null) == null end)))
+                | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
+            detail=""
+            [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
+            if [[ ${#wrongid[@]} -gt 0 ]]; then
+                detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
+            fi
+            if [[ -z "$detail" ]]; then
+                list=$(tr '\n' ' ' <<<"$required" | sed 's/ $//')
+                if [[ "$(jq -r --argjson want "$actions_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id != $want)] | length' <<<"$rules")" -eq 0 ]]; then
+                    rs_ok_msg="$base requires: $list from GitHub Actions"
+                else
+                    rs_ok_msg="$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
+                fi
+                if [[ $(jq '[.[] | select(.type == "required_status_checks" and .parameters.strict_required_status_checks_policy == true)] | length' <<<"$rules") -gt 0 ]]; then
+                    report ok ruleset "$rs_ok_msg"
+                else
+                    report unverified ruleset "$rs_ok_msg; warning: strict_required_status_checks_policy is disabled"
+                fi
+            else
+                report fail ruleset "$detail"
+            fi
         fi
 
         lacks=()
@@ -1067,10 +1077,17 @@ else
             report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
         fi
     else
-        msg="could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
-        report fail ruleset "$msg"
-        report fail ruleset-base "$msg"
-        report fail ruleset-review "$msg"
+        if [[ $gate_repo_mode == local && $rules == *"HTTP 403"* && $rules == *"Upgrade to GitHub Pro or make this repository public to enable this feature"* ]]; then
+            plan_msg="rulesets are not available on this repository's GitHub plan (HTTP 403)"
+            report unverified ruleset "$plan_msg"
+            report unverified ruleset-base "$plan_msg"
+            report unverified ruleset-review "$plan_msg"
+        else
+            msg="could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
+            report fail ruleset "$msg"
+            report fail ruleset-base "$msg"
+            report fail ruleset-review "$msg"
+        fi
     fi
 
     # The rulesets themselves: the list (every page of it) carries no conditions or bypass actors, so each one is
@@ -1079,10 +1096,22 @@ else
     # visible to repository admins only; a ruleset without the key was read by a non-admin.
     read_rulesets
     if [[ -n "$rs_err" ]]; then
-        report fail ruleset-bypass "$rs_err"
-        report fail ruleset-branches "$rs_err"
-        if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report fail ruleset-tags "$rs_err"; fi
-        report fail ruleset-claims "$rs_err"
+        if [[ $gate_repo_mode == local && -n $rs_unavail ]]; then
+            plan_msg="rulesets are not available on this repository's GitHub plan (HTTP 403)"
+            report unverified ruleset-bypass "$plan_msg"
+            if lt_err=$(label_types_invalid); then
+                report fail ruleset-branches "$lt_err"
+            else
+                report unverified ruleset-branches "$plan_msg"
+            fi
+            if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report unverified ruleset-tags "$plan_msg"; fi
+            report ok ruleset-claims "rulesets are not available for $repo, so none blocks codeo-claim/** or codeo-live/**"
+        else
+            report fail ruleset-bypass "$rs_err"
+            report fail ruleset-branches "$rs_err"
+            if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report fail ruleset-tags "$rs_err"; fi
+            report fail ruleset-claims "$rs_err"
+        fi
     else
         rl="$CODEO_PLUGIN_ROOT/lib"
         # Rulesets that are active branch rulesets applying to the base branch.
@@ -1148,9 +1177,7 @@ fi
 # commit-signing: advisory check for required_signatures on baseBranch (and codeo-claim/**, codeo-live/** exclusions).
 # Always unverified (never fail) when disabled or unavailable on GitHub Free plans.
 if [[ $config_ok -eq 1 ]]; then
-    if [[ $gate_repo_mode == local ]]; then
-        report ok commit-signing "not checked, gate.mode is local"
-    elif ! command -v gh >/dev/null 2>&1; then
+    if ! command -v gh >/dev/null 2>&1; then
         report unverified commit-signing "cannot verify, gh is not installed"
     elif [[ $rules_read_ok -eq 0 ]]; then
         if [[ $rules == *"HTTP 403"* && $rules == *"Upgrade to GitHub Pro or make this repository public"* ]]; then
@@ -1288,6 +1315,15 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         report fail gate "gate.mode must be \"github\" or \"local\", not \"$gate_mode\""
     elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
         report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"
+    elif { [[ $(jq -r 'if (.gate | type) == "object" and .gate.requireApproval == true then "true"
+        elif (.gate | type) == "object" and .gate.requireApproval == false then "false"
+        else "auto" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == true ]] \
+        || { [[ $(jq -r 'if (.gate | type) == "object" and (.gate | has("requireApproval")) then "set" else "auto" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == auto ]] \
+             && [[ -f "$CODEO_PROJECT_ROOT/.github/rulesets/default-branch.json" ]] \
+             && jq -e '([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1 and ((.bypass_actors // []) | length) == 0' "$CODEO_PROJECT_ROOT/.github/rulesets/default-branch.json" >/dev/null 2>&1; }; } \
+        && jq -e '[.suites[]? | select((.runner // "host") == "host")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 \
+        && [[ $(jq -r 'if (.gate | type) == "object" and .gate.allowHostRunner == true then "true" else "false" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) != true ]]; then
+        report fail gate 'multi-developer repo (gate.requireApproval active) has runner "host" suite(s); switch to runner "container", gate.mode "github", or set gate.allowHostRunner: true'
     elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} || -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
         # codeo gate runs on the host: its tools and the Mac are not this container's to probe.
         report unverified gate "local; settings valid; host-only checks skipped inside a container (codeo gate runs on the host; run /codeo:doctor there)"

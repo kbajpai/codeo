@@ -57,11 +57,11 @@ t_adopted_repo_uses_plugin_qc_verdict_without_repo_copy() {
 }
 
 t_path_scoping_skips_unmatched_suites_and_skips_macos_ssh() {
-    local suites='[
-        {"name":"backend","paths":["src/api/**"],"build":"true","test":"echo BACKEND >>\"$GATE_LOG\"","runner":"host"},
-        {"name":"docs","paths":["docs/**"],"build":"true","test":"echo DOCS >>\"$GATE_LOG\"","runner":"host"},
-        {"name":"ios","paths":["ios/**"],"build":"true","test":"echo IOS >>\"$GATE_LOG\"","runner":"macos"}
-    ]'
+    local suites="[
+        {\"name\":\"backend\",\"paths\":[\"src/api/**\"],\"build\":\"true\",\"test\":\"echo BACKEND >>'$scratch/gate.log'\",\"runner\":\"host\"},
+        {\"name\":\"docs\",\"paths\":[\"docs/**\"],\"build\":\"true\",\"test\":\"echo DOCS >>'$scratch/gate.log'\",\"runner\":\"host\"},
+        {\"name\":\"ios\",\"paths\":[\"ios/**\"],\"build\":\"true\",\"test\":\"echo IOS >>'$scratch/gate.log'\",\"runner\":\"macos\"}
+    ]"
     gate_setup '{"mode":"local","macHost":"studio","macMode":"required"}' "$suites"
 
     # 1. PR touching ONLY docs/guide.md runs ONLY docs, skips backend, makes ZERO ssh calls to Mac!
@@ -135,6 +135,15 @@ case "$1" in
         echo "[1/1] api.test ok (0s)"
         exit 0
         ;;
+    images)
+        if [[ -n ${STUB_STALE_IMAGES:-} ]]; then
+            printf '%s\n' "$STUB_STALE_IMAGES"
+        fi
+        exit 0
+        ;;
+    rmi)
+        exit 0
+        ;;
     compose | rm | ps | network)
         exit 0
         ;;
@@ -143,18 +152,24 @@ exit 0
 DSTUB
     chmod +x "$stubs/docker"
 
-    # 1. Green container run with Compose sidecars (and --project-directory in main_wt!)
+    # 1. Green container run with Compose sidecars (and --project-directory in main_wt!), hardened flags, and stale image pruning
     gate_pr 7 "api/main.py=ok"
-    gate_run run 7
+    STUB_STALE_IMAGES="codeo-gate-o-r:000000000000" gate_run run 7
     assert_eq "container pass rc" 0 "$rc"
     local dlog
     dlog=$(cat "$DOCKER_LOG")
     assert_contains "docker build ran" "docker build -f " "$dlog"
+    assert_contains "docker build uses main_wt" "/main-" "$(grep '^docker build ' "$DOCKER_LOG")"
+    assert_contains "stale image pruned" "docker rmi codeo-gate-o-r:000000000000" "$dlog"
     assert_contains "compose up ran" "docker compose -p codeo-gate-7-api -f " "$dlog"
     assert_contains "compose project-directory set" "--project-directory " "$dlog"
     assert_contains "compose up --remove-orphans" "up -d --remove-orphans" "$dlog"
+    assert_contains "docker run cap-drop=ALL" "--cap-drop=ALL" "$dlog"
+    assert_contains "docker run no-new-privileges" "--security-opt=no-new-privileges" "$dlog"
+    assert_contains "docker run pids-limit" "--pids-limit=512" "$dlog"
     assert_contains "docker run resource limits" "--memory=6g --cpus=2 --shm-size=1g" "$dlog"
     assert_contains "docker run compose network" "--network codeo-gate-7-api_default" "$dlog"
+    assert_contains "docker run isolated suite worktree" "/trial-7-api:/workspaces/r" "$dlog"
     assert_contains "docker run build & test passed" "echo build-api echo test-api" "$dlog"
     assert_contains "compose down ran" "down -v --remove-orphans" "$dlog"
     assert_contains "proof has api pass" "| api | pass |" "$(gh_comments 7)"
@@ -168,11 +183,43 @@ DSTUB
     assert_contains "compose down after fail" "down -v --remove-orphans" "$(cat "$DOCKER_LOG")"
     assert_lacks "cached image reused without rebuild" "docker build -f " "$(cat "$DOCKER_LOG")"
 
-    # 3. Symlink .devcontainer/Dockerfile is rejected cleanly
-    gate_pr 9 ".devcontainer/Dockerfile->/etc/hosts"
+    # 3a. By default, PR tampering with .devcontainer/Dockerfile (even a symlink!) is IGNORED (builds $main_wt!)
+    : >"$DOCKER_LOG"
+    rm -f "${DOCKER_LOG}.built"
+    gate_pr 9 ".devcontainer/Dockerfile->/etc/hosts" "api/main.py=ok"
     gate_run run 9 --dry-run
-    assert_eq "symlink dockerfile rc" 1 "$rc"
-    assert_contains "symlink dockerfile msg" "must not be a symbolic link" "$err"
+    assert_eq "default ignores PR symlink dockerfile rc" 0 "$rc"
+    assert_contains "default builds main_wt Dockerfile" "/main-" "$(grep '^docker build ' "$DOCKER_LOG")"
+
+    # 3b. With explicit --allow-pr-dockerfile, PR symlink .devcontainer/Dockerfile IS rejected cleanly,
+    #     and a regular PR .devcontainer/Dockerfile IS built from $trial_wt.
+    gate_run run 9 --dry-run --allow-pr-dockerfile
+    assert_eq "allow-pr-dockerfile symlink rc" 1 "$rc"
+    assert_contains "allow-pr-dockerfile symlink msg" "must not be a symbolic link" "$err"
+
+    : >"$DOCKER_LOG"
+    rm -f "${DOCKER_LOG}.built"
+    gate_pr 10 ".devcontainer/Dockerfile=FROM alpine:3.20" "api/main.py=ok"
+    gate_run run 10 --dry-run --allow-pr-dockerfile
+    assert_eq "allow-pr-dockerfile regular rc" 0 "$rc"
+    assert_contains "allow-pr-dockerfile builds trial_wt" "/trial-10/" "$(grep '^docker build ' "$DOCKER_LOG")"
+
+    # 3c. Container suite without Compose sidecar uses --network=none!
+    jq 'del(.container.composeFile)' "$work/.codeo/config.json" >"$work/.codeo/config.tmp"
+    mv "$work/.codeo/config.tmp" "$work/.codeo/config.json"
+    git -C "$work" add .codeo/config.json
+    git -C "$work" commit -q -m "no composeFile"
+    git -C "$work" push -q origin main 2>/dev/null
+    : >"$DOCKER_LOG"
+    gate_pr 11 "api/no-compose.py=ok"
+    gate_run run 11 --dry-run
+    assert_eq "no-compose container rc" 0 "$rc"
+    assert_contains "network=none without compose" "--network=none" "$(cat "$DOCKER_LOG")"
+    jq '.container.composeFile = ".devcontainer/compose.yml"' "$work/.codeo/config.json" >"$work/.codeo/config.tmp"
+    mv "$work/.codeo/config.tmp" "$work/.codeo/config.json"
+    git -C "$work" add .codeo/config.json
+    git -C "$work" commit -q -m "restore composeFile"
+    git -C "$work" push -q origin main 2>/dev/null
 
     # 4. Stopped Docker daemon exits 4 (EX_INFRA), NOT PR failure 1
     STUB_DOCKER_DOWN=1 gate_run run 8 --dry-run
@@ -229,13 +276,13 @@ t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak() {
     local suites='[{"name":"ios","paths":["ios/**"],"build":"bash ios/build.sh","test":"bash ios/test.sh","runner":"macos","cacheDirs":["DerivedData"]}]'
     gate_setup '{"mode":"local","macHost":"studio","macMode":"required"}' "$suites"
     mkdir -p "$work/ios"
-    cat >"$work/ios/build.sh" <<'EOF'
+    cat >"$work/ios/build.sh" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-[[ -n "${CODEO_GATE_CACHE_DIR:-}" ]] || { echo "CODEO_GATE_CACHE_DIR unset" >&2; exit 1; }
+[[ -n "\${CODEO_GATE_CACHE_DIR:-}" ]] || { echo "CODEO_GATE_CACHE_DIR unset" >&2; exit 1; }
 [[ -L DerivedData ]] || { echo "DerivedData symlink missing" >&2; exit 1; }
 if [[ -f DerivedData/warm.txt ]]; then
-    echo "CACHE_HIT:$(cat DerivedData/warm.txt)" >>"$GATE_LOG"
+    echo "CACHE_HIT:\$(cat DerivedData/warm.txt)" >>"$GATE_LOG"
 else
     echo "CACHE_MISS" >>"$GATE_LOG"
     echo "from-pr7" >DerivedData/warm.txt
@@ -246,7 +293,7 @@ if [[ -e leaked.txt ]]; then
 fi
 echo "dirty" >leaked.txt
 EOF
-    printf '#!/usr/bin/env bash\necho "IOS_TEST_OK" >>"$GATE_LOG"\n' >"$work/ios/test.sh"
+    printf '#!/usr/bin/env bash\necho "IOS_TEST_OK" >>"%s"\n' "$GATE_LOG" >"$work/ios/test.sh"
     chmod +x "$work/ios/build.sh" "$work/ios/test.sh"
     git -C "$work" add -A
     git -C "$work" commit -q -m "add ios macos suite"
@@ -319,7 +366,7 @@ t_gate_fails_closed_on_bad_suites_schema_and_build_precedence() {
     gate_run run 7 --dry-run
     assert_eq "failing build not masked by test ||" 1 "$rc"
 
-    gate_setup '{"mode":"local"}' '[{"name":"app","paths":["**"],"build":"echo build-ok # trailing comment","test":"echo TEST_RAN >>\"$GATE_LOG\""}]'
+    gate_setup '{"mode":"local"}' "[{\"name\":\"app\",\"paths\":[\"**\"],\"build\":\"echo build-ok # trailing comment\",\"test\":\"echo TEST_RAN >>'$scratch/gate.log'\"}]"
     : >"$GATE_LOG"
     gate_pr 7 "a.txt=1"
     gate_run run 7 --dry-run
@@ -527,6 +574,17 @@ EOF
     assert_contains "non-array cacheDirs fails closed in doctor" "fail suites: invalid suites configuration" "$doc_out"
 }
 
+t_host_suites_isolate_trial_wt_between_suites() {
+    local suites='[
+        {"name":"first","paths":["**"],"build":"true","test":"echo poisoned > mutated.txt; echo changed >> README","runner":"host"},
+        {"name":"second","paths":["**"],"build":"true","test":"test ! -e mutated.txt && grep -qxF base README","runner":"host"}
+    ]'
+    gate_setup '{"mode":"local"}' "$suites"
+    gate_pr 7 "a.txt=1"
+    gate_run run 7 --dry-run
+    assert_eq "second suite saw clean trial_wt" 0 "$rc"
+}
+
 cases=(
     t_gate_has_no_hardcoded_codeo_checks
     t_adopted_repo_uses_plugin_qc_verdict_without_repo_copy
@@ -534,6 +592,7 @@ cases=(
     t_container_runner_builds_runs_compose_and_cleans_up
     t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak
     t_gate_fails_closed_on_bad_suites_schema_and_build_precedence
+    t_host_suites_isolate_trial_wt_between_suites
     t_run_suites_generic_scoping_filtering_and_dry_run
     t_portable_qc_verdict_workflow_template
     t_doctor_checks_only_configured_runner_prerequisites

@@ -4,7 +4,8 @@
 # and suites.tsv (unit-separator-delimited matched macos suites: name, build, test, cacheDirs).
 # It holds no credential and keeps no git working-tree state: <dir> is a temporary directory the caller removes.
 # Configured cacheDirs persist under ${XDG_CACHE_HOME:-$HOME/.cache}/codeo-gate/<repo-slug>/<suite>/ without
-# leaking git working-tree state between PRs.
+# leaking git working-tree state between PRs; each suite acquires an exclusive flock on
+# <cache-base>/<suite>.lock before touching shared cacheDirs, and suite commands run under a strict env -i allowlist.
 #
 #   gate-mac.sh <dir> <sha> [<repo-slug>]
 #
@@ -102,6 +103,7 @@ trap '\''if [[ -n "$pid" ]]; then
     kill -KILL -- "-$pid" 2> /dev/null
     wait "$pid" 2> /dev/null
 fi
+exec 8>&- 2> /dev/null || true
 exit 143'\'' HUP INT TERM
 
 cache_base=${XDG_CACHE_HOME:-}
@@ -148,16 +150,28 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname sbuild stest scaches || [[ -n ${sname
     case $sname in
         . | .. | *[!A-Za-z0-9._-]*) echo "gate-mac: invalid suite name: $sname" >&2; exit 3 ;;
     esac
+    mkdir -p "$cache_base" 2> /dev/null || { echo "gate-mac: cannot create cache dir $cache_base" >&2; exit 3; }
+    suite_lock="$cache_base/$sname.lock"
+    exec 8>"$suite_lock" || { echo "gate-mac: cannot open lock file $suite_lock" >&2; exit 3; }
+    flock 8 </dev/null 3<&- &
+    pid=$!
+    wait "$pid" || {
+        echo "gate-mac: cannot lock $repo_slug/$sname" >&2
+        pid=""
+        exec 8>&- 2> /dev/null || true
+        exit 3
+    }
+    pid=""
     suite_cache="$cache_base/$sname"
     if [[ -n $scaches ]]; then
-        mkdir -p "$suite_cache" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache" >&2; exit 3; }
+        mkdir -p "$suite_cache" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache" >&2; exec 8>&- 2> /dev/null || true; exit 3; }
         old_ifs=$IFS
         IFS=,
         for cdir in $scaches; do
             IFS=$old_ifs
             [[ -n $cdir ]] || continue
-            valid_cache_rel "$cdir" || { echo "gate-mac: invalid cacheDir: $cdir" >&2; exit 3; }
-            mkdir -p "$suite_cache/$cdir" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache/$cdir" >&2; exit 3; }
+            valid_cache_rel "$cdir" || { echo "gate-mac: invalid cacheDir: $cdir" >&2; exec 8>&- 2> /dev/null || true; exit 3; }
+            mkdir -p "$suite_cache/$cdir" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache/$cdir" >&2; exec 8>&- 2> /dev/null || true; exit 3; }
             # Symlink persistent cache into the fresh checkout only when absent, untracked, and no ancestor is a symlink.
             if ancestors_safe "$dir/repo" "$cdir" \
                 && [[ ! -e "$dir/repo/$cdir" && ! -L "$dir/repo/$cdir" ]] \
@@ -168,19 +182,30 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname sbuild stest scaches || [[ -n ${sname
         done
         IFS=$old_ifs
     fi
+    mac_env=(-i)
+    while IFS= read -r _mvar; do
+        case $_mvar in
+            PATH | HOME | LANG | LC_* | TERM | TMPDIR | USER | LOGNAME | XDG_* | TZ | SHELL | NO_COLOR | CI | CODEO_TEST_JOBS | CODEO_TEST_TIMES)
+                mac_env+=("$_mvar=${!_mvar}")
+                ;;
+        esac
+    done < <(compgen -e)
+    mac_env+=("CODEO_GATE_CACHE_DIR=$suite_cache")
     for cmd in "$sbuild" "$stest"; do
         [[ -n $cmd && $cmd != true ]] || continue
-        CODEO_GATE_CACHE_DIR="$suite_cache" bash -c "$cmd" </dev/null 3<&- &
+        env "${mac_env[@]}" bash -c "$cmd" </dev/null 3<&- 8>&- &
         pid=$!
         wait "$pid"
         rc=$?
         pid=""
         if [[ $rc -ne 0 ]]; then
+            exec 8>&- 2> /dev/null || true
             echo "gate-mac: suite $sname FAIL (exit $rc)" >&2
             case $rc in 3 | 124 | 137 | 255) exit 1 ;; esac
             exit "$rc"
         fi
     done
+    exec 8>&- 2> /dev/null || true
     ran=$((ran + 1))
 done 3<"$dir/suites.tsv"
 
