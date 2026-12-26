@@ -123,6 +123,15 @@ Decisions I intend to make without asking; say so under any answer if one is wro
 - The existing refusals that can leave `pending` behind after the trusted reload (an approval lost
   mid-run under `gate.requireApproval`, say) are not changed here.
 
+### Footprint
+
+```
+files:      lib/gate-bypass.sh, scripts/gate.sh, scripts/release.sh, tests/gate-bypass.test.sh, tests/gate-solo.test.sh, tests/fixtures/gate-lib.sh, tests/release-runner.test.sh, tests/rulesets.test.sh, tools/rulesets.sh, .github/CODEOWNERS, docs/gate.md, docs/configuration.md, docs/plans/2026-12-26-gate-solo-admin-bypass-677.md, changelog.d/**
+wiki:       none
+exclusive:  none
+sequenced:  beside #665 — glob:changelog.d/** (Q3); beside #676 — glob:changelog.d/** (Q4)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
