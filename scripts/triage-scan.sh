@@ -26,8 +26,9 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 die() { echo "triage-scan: $*" >&2; exit 1; }
-usage="usage: triage-scan.sh list | scanned | open | settle <issue>…"
+usage="usage: triage-scan.sh list | scanned | open | settle <issue>… | row <fingerprint> <item> <decision> [date]"
 
 mode=${1:-}
 case $mode in
@@ -37,8 +38,24 @@ case $mode in
         (($#)) || die "$usage"
         for n; do [[ $n =~ ^[0-9]+$ ]] || die "$usage (not an issue number: $n)"; done
         ;;
+    row)
+        shift
+        (($# == 3 || $# == 4)) || die "$usage"
+        ;;
     *) die "$usage" ;;
 esac
+
+if [[ $mode == row ]]; then
+    fp=$1 item=$2 decision=$3 row_date=${4:-${CODEO_TODAY:-$(date -u +%F)}}
+    [[ -n $fp ]] || die "fingerprint must not be empty"
+    [[ $fp != *'|'* && $fp != *$'\n'* && $fp != *$'\r'* && $fp != *'`'* ]] || die "fingerprint must not contain |, backticks, or newlines"
+    [[ $row_date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "date must be YYYY-MM-DD, got '$row_date'"
+    item_safe=$(codeo_md_cell "$item")
+    dec_safe=$(codeo_md_cell "$decision")
+    # shellcheck disable=SC2016
+    printf '| `%s` | %s | %s | %s |\n' "$fp" "$item_safe" "$dec_safe" "$row_date"
+    exit 0
+fi
 
 cd "$(git rev-parse --show-toplevel)"
 base=$(codeo_base_branch)
@@ -61,16 +78,19 @@ scanned_numbers() {
 }
 
 # The issue numbers with an open fingerprint in the chosen ledger, lexically sorted and unique: a qc: or implement:
-# fingerprint with a weak row and no firm row.
+# fingerprint with a weak row and no firm row. Escaped pipes (`\|`) stay inside their cell; raw pipes
+# inside a cell are read conservatively from the Decision column on.
 open_numbers() {
-    ledger_text "$1" | awk '
+    ledger_text "$1" | tr -d '\r' | awk '
         function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
         {
-            n = split($0, f, "|")
+            line = $0
+            gsub(/\\\|/, "\001", line)
+            n = split(line, f, "|")
             if (n < 5) next
             fp = trim(f[2]); gsub(/`/, "", fp)
             if (fp !~ /^(qc|implement):[0-9]+:/) next
-            # A "|" in a cell splits it; read every fragment from the Decision on conservatively.
+            # A raw "|" in a cell splits it; read every fragment from the Decision on conservatively.
             # Standard 4-column rows have n >= 6 (f[4]..f[n-2] are Decision fragments); a compact
             # 3-column row without an Item cell has n == 5, so its Decision sits at f[3] = f[n-2].
             isweak = 0
@@ -95,6 +115,7 @@ fi
 
 if [[ $mode == settle ]]; then
     today=${CODEO_TODAY:-$(date -u +%F)}
+    [[ $today =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "CODEO_TODAY must be YYYY-MM-DD, got '$today'"
     open_now=$(open_numbers union)
     for n; do
         if grep -qx -- "$n" <<<"$open_now"; then

@@ -317,48 +317,51 @@ case_desc="commit_keeps_files_the_clone_lacks"
 o=$(fresh_origin)
 a=$(clone_of "$o")
 b=$(clone_of "$o")
-dossier "$a" x/one.md "one"
-run "$a" commit x "docs: a"
-dossier "$b" x/two.md "two"
-run "$b" commit x "docs: b"
+dossier "$a" 12/one.md "one"
+run "$a" commit 12 "docs: a"
+dossier "$b" 12/two.md "two"
+run "$b" commit 12 "docs: b"
 assert_eq "exit" 0 "$status"
-assert_eq "origin has both" $'.codeo/intake/x/one.md\n.codeo/intake/x/two.md' "$(on_origin "$o")"
+assert_eq "origin has both" $'.codeo/intake/12/one.md\n.codeo/intake/12/two.md' "$(on_origin "$o")"
 
 case_desc="commit_still_updates_a_changed_file"
-dossier "$b" x/two.md "two, rewritten"
-run "$b" commit x "docs: b again"
+dossier "$b" 12/two.md "two, rewritten"
+run "$b" commit 12 "docs: b again"
 assert_eq "exit" 0 "$status"
-assert_eq "new text" "two, rewritten" "$(show_origin "$o" x/two.md)"
-assert_contains "one.md still there" ".codeo/intake/x/one.md" "$(on_origin "$o")"
+assert_eq "new text" "two, rewritten" "$(show_origin "$o" 12/two.md)"
+assert_contains "one.md still there" ".codeo/intake/12/one.md" "$(on_origin "$o")"
 
-case_desc="a_refused_commit_keeps_its_local_commit"
+case_desc="a_refused_commit_does_not_wedge_local_intake"
 o=$(fresh_origin)
 c=$(clone_of "$o")
 dossier "$c" 42/issue.md "hi"
 refuse_intake "$o"
-run "$c" commit 42 "docs(codeo): issue dossier for #42"
+CODEO_INTAKE_BACKOFF=0 run "$c" commit 42 "docs(codeo): issue dossier for #42"
 assert_eq "exit" 3 "$status"
-assert_contains "says so" "committed locally but not on origin" "$err"
-assert_eq "local branch holds the dossier" ".codeo/intake/42/issue.md" "$(git -C "$c" ls-tree -r --name-only refs/heads/codeo/intake -- .codeo/intake/42)"
+assert_contains "says so" "no commit reached origin, and local codeo/intake was not advanced" "$err"
+assert_eq "local branch not created/advanced" "" "$(git -C "$c" rev-parse -q --verify refs/heads/codeo/intake || true)"
+assert_eq "working tree file still intact" "hi" "$(cat "$c/.codeo/intake/42/issue.md")"
 
-case_desc="a_diverged_branch_is_rebuilt_only_over_its_own_paths"
-# c's refused commit of 42 sits locally; origin then gains 43 from another clone.
+case_desc="failed_commit_does_not_block_subsequent_commits_after_origin_advances"
+# After c's failed push of 42, origin gains 43 from another clone; c can cleanly commit 42 or 50 without wedging.
 rm "$o/.git/hooks/pre-receive"
 other=$(clone_of "$o")
 dossier "$other" 43/issue.md "theirs"
 run "$other" commit 43 "theirs"
 run "$c" commit 42 "docs(codeo): issue dossier for #42"
-assert_eq "re-adding its own path: exit" 0 "$status"
+assert_eq "re-adding 42: exit" 0 "$status"
 assert_eq "origin has both" $'.codeo/intake/42/issue.md\n.codeo/intake/43/issue.md' "$(on_origin "$o")"
 refuse_intake "$o"
 dossier "$c" 50/issue.md "unpushed"
-run "$c" commit 50 "unpushed"
+CODEO_INTAKE_BACKOFF=0 run "$c" commit 50 "unpushed"
+assert_eq "refused 50 exit" 3 "$status"
 rm "$o/.git/hooks/pre-receive"
 dossier "$other" 44/issue.md "theirs again"
 run "$other" commit 44 "theirs again"
+dossier "$c" 42/issue.md "updated 42"
 run "$c" commit 42 "another"
-assert_eq "another path's unpushed commit: exit" 1 "$status"
-assert_contains "says so" "local codeo/intake has unpushed commits touching .codeo/intake/50/issue.md; reconcile them by hand" "$err"
+assert_eq "local branch was not wedged by failed 50 push" 0 "$status"
+assert_contains "42 updated on origin" "updated 42" "$(show_origin "$o" 42/issue.md)"
 
 # --- restore ----------------------------------------------------------------------------------------
 
@@ -890,6 +893,70 @@ dossier "$c" 42/issue.md "filed"
 run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it.Alice
 assert_eq "exit" 0 "$status"
 assert_eq "only the filed dossier" ".codeo/intake/42/issue.md" "$(on_origin "$o")"
+
+case_desc="commit_and_drop_reject_disallowed_paths"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" 42/issue.md "valid"
+for bad in leases leases/stolen .. . 42/sub triage/sub arbitrary "new-a/b.alice"; do
+    run "$c" commit "$bad" "bad dir"
+    assert_eq "commit [$bad] exit" 1 "$status"
+    assert_contains "commit [$bad] msg" "invalid directory" "$err"
+    run "$c" commit 42 "bad drop" --drop "$bad"
+    assert_eq "drop [$bad] exit" 1 "$status"
+    assert_contains "drop [$bad] msg" "invalid --drop directory" "$err"
+done
+assert_eq "origin untouched" "" "$(git -C "$o" branch --list codeo/intake)"
+
+case_desc="commit_of_drafts_and_runs_rejects_unverified_web_login"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it.alice/issue.md "draft"
+CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=alice GH_STUB_USER=FAIL run "$c" commit new-fix-it.alice "draft"
+assert_eq "unverified draft commit exit" 1 "$status"
+assert_contains "unverified draft msg" "is not verified" "$err"
+dossier "$c" triage/$today.alice.md "run"
+CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=alice GH_STUB_USER=FAIL run "$c" commit triage "triage"
+assert_eq "unverified triage commit exit" 1 "$status"
+assert_contains "unverified triage msg" "is not verified" "$err"
+dossier "$c" cleanup/$today.alice.md "cleanup"
+CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=alice GH_STUB_USER=FAIL run "$c" commit cleanup "cleanup"
+assert_eq "unverified cleanup commit exit" 1 "$status"
+assert_contains "unverified cleanup msg" "is not verified" "$err"
+assert_eq "origin untouched" "" "$(git -C "$o" branch --list codeo/intake)"
+
+case_desc="commit_retries_up_to_6_attempts_under_contention"
+o=$(fresh_origin)
+a=$(clone_of "$o"); b=$(clone_of "$o")
+dossier "$a" 1/a.md "a"
+run "$a" commit 1 "init"
+git -C "$b" fetch -q origin
+dossier "$a" 2/a.md "from a"
+count_file="$scratch_root/race-count"
+printf '0\n' > "$count_file"
+real_git=$(command -v git)
+race4_bin="$scratch_root/race4-bin"
+mkdir -p "$race4_bin"
+cat > "$race4_bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == push ]]; then
+    cnt=\$(cat "$count_file")
+    if ((cnt < 4)); then
+        printf '%d\n' \$((cnt + 1)) > "$count_file"
+        mkdir -p "$b/.codeo/intake/\$((10 + cnt))"
+        printf 'racer %d\n' "\$cnt" > "$b/.codeo/intake/\$((10 + cnt))/r.md"
+        (cd "$b" && CODEO_INTAKE_BACKOFF=0 PATH="$PATH" bash "$intake" commit "\$((10 + cnt))" "racer \$cnt" >/dev/null 2>&1)
+    fi
+fi
+exec "$real_git" "\$@"
+STUB
+chmod +x "$race4_bin/git"
+status=0
+out=$(cd "$a" && CODEO_INTAKE_BACKOFF=0 PATH="$race4_bin:$PATH" bash "$intake" commit 2 "from a" 2>"$scratch_root/stderr") || status=$?
+err=$(cat "$scratch_root/stderr")
+assert_eq "4-collision retry succeeds within 6 attempts" 0 "$status"
+assert_contains "a's dossier landed" ".codeo/intake/2/a.md" "$(on_origin "$o")"
+assert_contains "attempt 4 retried" "push refused (attempt 4)" "$err"
 
 if ((failures)); then
     echo "$failures case(s) failed"

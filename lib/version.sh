@@ -41,6 +41,9 @@
 #   codeo_skew_warn M        read stamp lines on stdin, print one stderr line when the newest is newer than
 #                            this plugin or unreadable; silent when this plugin's version is not X.Y.Z.
 
+# shellcheck source=markdown.sh
+source "$(dirname "${BASH_SOURCE[0]}")/markdown.sh"
+
 codeo_version() {
     local root v f
     root=${CODEO_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
@@ -92,22 +95,7 @@ codeo_version_cmp() {
 # codeo_stamps_of   read the text of ONE dossier file on stdin, print the stamp of each bullet under its
 # `## Log` heading, one per line (see the header). Fence state is local to the call.
 codeo_stamps_of() {
-    tr -d '\r' | awk '
-        function lead(s) { match(s, /^ ? ? ?/); return substr(s, RLENGTH + 1) }
-        function run(s, ch,   n) { n = 0; while (substr(s, n + 1, 1) == ch) n++; return n }
-        {
-            r = lead($0)
-            ch = substr(r, 1, 1)
-            if (ch == "`" || ch == "~") {
-                n = run(r, ch)
-                if (fch == "" && n >= 3) { fch = ch; flen = n; next }
-                if (fch == ch && n >= flen && substr(r, n + 1) ~ /^ *$/) { fch = ""; flen = 0; next }
-            }
-            if (fch != "") next
-            if ($0 ~ /^## Log[ \t]*$/) { inlog = 1; next }
-            if ($0 ~ /^## /) { inlog = 0; next }
-            if (inlog) print
-        }' | sed -nE 's/^- .* · cost: codeo (v?[0-9][0-9A-Za-z._-]*)( ·.*)?$/\1/p'
+    codeo_md_section Log | sed -nE 's/^- .* · cost: codeo (v?[0-9][0-9A-Za-z._-]*)( ·.*)?$/\1/p'
 }
 
 # codeo_lock_stamp_of   read the text of the lock file on stdin, print the value of its first `codeo: <v>`

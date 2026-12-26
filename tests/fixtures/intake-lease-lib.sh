@@ -241,12 +241,16 @@ run_full() {
     : > "$HOOK_LOG"
     : > "$CHANGE_LOG"
     err_file=$scratch_root/stderr
-    # wait and release-all need the issue's verified owner: unless a case says otherwise, this checkout's
-    # lock names the issue and the stubbed lock.sh verify passes (LOCK_VERIFY_RC=1 refuses it).
+    # take, release, steal, wait and release-all all require the issue's verified owner: unless a case
+    # says otherwise, this checkout's lock names the issue and the stubbed lock.sh verify passes
+    # (LOCK_VERIFY_RC=1 or NO_LOCK=1 refuses it).
     local bin=$intake rc= saved=
-    if [[ ${1:-} == lease && $bin == "$real_intake" ]]; then
+    if [[ ${1:-} == lease ]]; then
         local n=
-        case ${2:-} in wait) n=${4:-} ;; release-all) n=${3:-} ;; take | release | steal) [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]] && n=${4:-} ;; esac
+        case ${2:-} in
+            take | release | wait | steal) n=${4:-} ;;
+            release-all) n=${3:-} ;;
+        esac
         if [[ -n $n && -z ${NO_LOCK:-} ]]; then
             # The case's own lock file, if any, comes back afterwards.
             saved=$scratch_root/active.saved
@@ -255,9 +259,14 @@ run_full() {
             mkdir -p "$clone/.codeo"
             printf 'issue: %s\n' "$n" > "$clone/.codeo/active"
         fi
-        case ${2:-} in wait | release-all) bin=$stub_intake rc=${LOCK_VERIFY_RC:-0} ;; take | release | steal) [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]] && bin=$stub_intake ;; esac
+        case ${2:-} in
+            take | release | wait | steal | release-all)
+                bin=$stub_intake
+                rc=${LOCK_VERIFY_RC:-0}
+                ;;
+        esac
     fi
-    out=$(cd "$clone" && CODEO_MACHINE=${CHECKOUT:-box-a} PATH="$stub_bin:$PATH" env ${rc:+LOCK_VERIFY_RC=$rc} bash "$bin" "$@" 2>"$err_file") || status=$?
+    out=$(cd "$clone" && CODEO_MACHINE=${CHECKOUT:-box-a} CODEO_INTAKE_BACKOFF=${CODEO_INTAKE_BACKOFF:-0} PATH="$stub_bin:$PATH" env ${rc:+LOCK_VERIFY_RC=$rc} bash "$bin" "$@" 2>"$err_file") || status=$?
     err=$(cat "$err_file")
     if [[ -n $saved ]]; then
         if [[ $saved == none ]]; then rm -f "$clone/.codeo/active"; else cp "$saved" "$clone/.codeo/active"; fi

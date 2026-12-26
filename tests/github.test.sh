@@ -309,11 +309,21 @@ if grep -q 'orgs/' "$calls_log"; then assert_eq "no org call" "none" "made one";
 case_desc="user login (GET /user succeeds)"
 reset_case
 write_fixture GET "user" <<'JSON'
-{"login":"kbajpai"}
+{"login":"kbajpai","type":"User"}
 JSON
 if out=$(bash "$script" user login 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 0 "$rc"
 assert_eq "login" "kbajpai" "$out"
+
+case_desc="user login rejects non-User accounts (Bot, Organization, missing type)"
+for bad_json in '{"login":"acme-bot[bot]","type":"Bot"}' '{"login":"acme","type":"Organization"}' '{"login":"x"}'; do
+    reset_case
+    write_fixture GET "user" <<<"$bad_json"
+    if out=$(bash "$script" user login 2>"$err_file"); then rc=0; else rc=$?; fi
+    assert_eq "non-User exit ($bad_json)" 1 "$rc"
+    assert_eq "non-User stdout ($bad_json)" "" "$out"
+    assert_contains "non-User stderr ($bad_json)" "not a person" "$(cat "$err_file")"
+done
 
 case_desc="user login (GET /user 403s, CODEO_GITHUB_LOGIN set)"
 reset_case
@@ -802,7 +812,7 @@ assert_contains "stderr names the failure" "label create priority: high" "$(cat 
 
 printf 'live: 104 m\n' > "$scratch_dir/live-msg.txt"
 own_login() { write_fixture GET user <<'JSON'
-{"login":"alice"}
+{"login":"alice","type":"User"}
 JSON
 }
 ref_fixtures() {

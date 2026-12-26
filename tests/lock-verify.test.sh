@@ -292,7 +292,8 @@ assert_contains "msg" "could not check" "$err"
 assert_eq "nothing recorded" 0 "$(grep -c 'override:' "$repo/.codeo/38/init.md")"
 
 hosted() { GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN="${1:-alice}" run_verify --no-live --recorded-override; }
-rec_line() { printf -- '- 2026-12-05 — override: %s over unverified: "x"\n' "$1"; }
+today_utc=$(date -u +%Y-%m-%d)
+rec_line() { printf -- '- %s — override: %s over unverified: "x"\n' "${2:-$today_utc}" "$1"; }
 
 case_desc="recorded_override_carries_for_same_login"
 setup alice "$(printf '\n## Notes\n\n'; rec_line alice)"; write_lock alice
@@ -320,11 +321,28 @@ hosted alice
 assert_eq "exit" 1 "$rc"
 assert_contains "msg" "is not verified (hosted web session)" "$err"
 
-case_desc="recorded_override_on_unreadable_init_refuses"
-setup alice "$(printf '\n## Notes\n\n'; rec_line alice)"; write_lock alice
-rm -f "$repo/.codeo/38/init.md"
+case_desc="recorded_override_local_uncommitted_only_refuses"
+setup alice; write_lock alice
+printf '\n## Notes\n\n%s\n' "$(rec_line alice)" >> "$repo/.codeo/38/init.md"
 hosted alice
-assert_eq "exit" 1 "$rc"
+assert_eq "uncommitted local override refused" 1 "$rc"
+assert_contains "msg" "is not verified (hosted web session)" "$err"
+
+case_desc="recorded_override_expired_or_future_refuses"
+setup alice "$(printf '\n## Notes\n\n'; rec_line alice 2020-01-01)"; write_lock alice
+hosted alice
+assert_eq "expired override refused" 1 "$rc"
+assert_contains "expired msg" "is not verified (hosted web session)" "$err"
+setup alice "$(printf '\n## Notes\n\n'; rec_line alice 2099-01-01)"; write_lock alice
+hosted alice
+assert_eq "future override refused" 1 "$rc"
+assert_contains "future msg" "is not verified (hosted web session)" "$err"
+
+case_desc="recorded_override_inside_fenced_code_block_refuses"
+setup alice "$(printf '\n## Notes\n\n```markdown\n%s\n```\n' "$(rec_line alice)")"; write_lock alice
+hosted alice
+assert_eq "fenced override refused" 1 "$rc"
+assert_contains "fenced msg" "is not verified (hosted web session)" "$err"
 
 case_desc="verified User login still passes"
 setup carol; write_lock carol
@@ -707,11 +725,11 @@ mkdir -p "$dev_plugin/.claude-plugin"
 cp -R "$stub_plugin/scripts" "$stub_plugin/lib" "$dev_plugin/"
 jq '.version = "1.0.14-dev"' "$plugin_root/.claude-plugin/plugin.json" > "$dev_plugin/.claude-plugin/plugin.json"
 
-case_desc="skew: a development version skips the check and passes a good stamp"
+case_desc="skew: a development version skips the check with a warning and passes a good stamp"
 setup alice; write_stamped_lock 1.0.13
 script="$dev_plugin/scripts/lock.sh" run_verify
 assert_eq "exit" 0 "$rc"
-assert_eq "stderr empty" "" "$err"
+assert_contains "stderr warns skew skipped" "version skew check skipped" "$err"
 assert_contains "stdout" "verified #38 as alice" "$out"
 
 
@@ -750,13 +768,26 @@ assert_eq "one line" 1 "$(grep -c 'confirmed:' "$repo/.codeo/38/init.md")"
 notes_at=$(grep -n '^## Notes' "$repo/.codeo/38/init.md" | cut -d: -f1)
 outcome_at=$(grep -n '^## Outcome' "$repo/.codeo/38/init.md" | cut -d: -f1)
 [[ -n $notes_at && $notes_at -lt $outcome_at ]] || { echo "FAIL: $case_desc — ## Notes not before ## Outcome"; failures=$((failures + 1)); }
-assert_eq "remembered" "$(printf '38\tbob\tm1')" "$(cat "$(confirmed_file)")"
+cf_content=$(cat "$(confirmed_file)")
+[[ $cf_content =~ ^38$'\t'bob$'\t'm1$'\t'[0-9]+$ ]] || { echo "FAIL: $case_desc — remembered format: got [$cf_content]"; failures=$((failures + 1)); }
 
 case_desc="confirmed_session_not_asked_again"
 LIVE_STUB_ROWS=$bob_row run_verify
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr" "" "$err"
 assert_eq "no second note" 1 "$(grep -c 'confirmed:' "$repo/.codeo/38/init.md")"
+
+case_desc="expired_or_legacy_confirmed_session_asks_again"
+printf '38\tbob\tm1\t1000\n' > "$(confirmed_file)"
+LIVE_STUB_ROWS=$bob_row run_verify
+assert_eq "expired exit 3" 3 "$rc"
+assert_contains "expired names bob" "bob on m1" "$err"
+printf '38\tbob\tm1\n' > "$(confirmed_file)"
+LIVE_STUB_ROWS=$bob_row run_verify
+assert_eq "legacy no-ts exit 3" 3 "$rc"
+assert_contains "legacy names bob" "bob on m1" "$err"
+# Restore fresh confirmation for the next test case (a_new_session_after_confirm_asks_again).
+printf '38\tbob\tm1\t%s\n' "$(date -u +%s)" > "$(confirmed_file)"
 
 case_desc="a_new_session_after_confirm_asks_again"
 LIVE_STUB_ROWS='bob\tm1\tcontainer\t120\ncarol\tm2\tlocal\t10' run_verify
