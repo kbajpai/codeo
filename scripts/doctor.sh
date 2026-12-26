@@ -2,10 +2,14 @@
 # Checks the project is ready to run codeo. Prints one `ok|fail <check>: <detail>` line per check,
 # runs every check even after a failure, and exits non-zero if any failed.
 #
-#   doctor.sh [--markdown] [-h|--help]
+#   doctor.sh [--markdown] [--run-probes] [-h|--help]
 #
 # --help (or -h) prints the usage and the exit statuses on stdout and exits 0; an unknown argument prints
-# `usage: doctor.sh [--markdown]` on stderr and exits 2.
+# `usage: doctor.sh [--markdown] [--run-probes]` on stderr and exits 2.
+#
+# By default doctor.sh is read-only with respect to unmerged working-tree code: it does not execute
+# suites[].preflight commands, and only executes .devcontainer/scripts/{home-launch,image-check}.sh when
+# they match committed origin/<baseBranch>. Pass --run-probes to explicitly execute working-tree probes.
 #
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
@@ -77,27 +81,30 @@ set -uo pipefail
 
 help_text() {
     cat <<'HELP'
-usage: doctor.sh [--markdown] [-h|--help]
+usage: doctor.sh [--markdown] [--run-probes] [-h|--help]
 
 Checks the project is ready to run codeo and prints one `ok|fail <check>: <detail>` line per check.
 
-  --markdown   print the checks once, after the last one, as a Markdown table (Check, Status, Detail)
-  -h, --help   print this help and exit
+  --markdown     print the checks once, after the last one, as a Markdown table (Check, Status, Detail)
+  --run-probes   execute working-tree suite preflights and modified .devcontainer/scripts probes
+  -h, --help     print this help and exit
 
 Exit status: 0 all rows ok or unverified, 1 a check failed, 2 usage.
 HELP
 }
 
 markdown=0
+run_probes=0
 for arg in "$@"; do
     case $arg in
     --markdown) markdown=1 ;;
+    --run-probes) run_probes=1 ;;
     -h | --help)
         help_text
         exit 0
         ;;
     *)
-        echo "usage: doctor.sh [--markdown]" >&2
+        echo "usage: doctor.sh [--markdown] [--run-probes]" >&2
         exit 2
         ;;
     esac
@@ -266,6 +273,36 @@ fetch_get() {
     fetch_out=$(cat "$fetch_dir/$key.out" 2>/dev/null) || fetch_out=""
 }
 
+# doctor_trusted_base: resolve the trusted origin base branch (preferring origin/HEAD over working-tree config).
+doctor_trusted_base() {
+    local head_ref="" b="" cfg_b=""
+    head_ref=$(git -C "$CODEO_PROJECT_ROOT" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    head_ref=${head_ref#refs/remotes/origin/}
+    if [[ -n "$head_ref" && "$head_ref" != -* && "$head_ref" != *..* ]]; then
+        cfg_b=$(git -C "$CODEO_PROJECT_ROOT" show "origin/$head_ref:.codeo/config.json" 2>/dev/null | jq -r '.baseBranch // empty' 2>/dev/null || true)
+        if [[ -n "$cfg_b" && "$cfg_b" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$cfg_b" != *..* ]]; then
+            b=$cfg_b
+        else
+            b=$head_ref
+        fi
+    fi
+    if [[ -z "$b" && -n "${base:-}" && "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$base" != *..* ]]; then
+        b=$base
+    fi
+    printf '%s\n' "${b:-main}"
+}
+
+# doctor_matches_base <rel-path>: return 0 iff working-tree <rel-path> matches committed origin/<trusted_base>:<rel-path>.
+doctor_matches_base() {
+    local rel=$1 tb base_blob wt_blob
+    [[ -n "${CODEO_PROJECT_ROOT:-}" && -f "$CODEO_PROJECT_ROOT/$rel" ]] || return 1
+    tb=$(doctor_trusted_base)
+    base_blob=$(git -C "$CODEO_PROJECT_ROOT" rev-parse -q --verify "origin/$tb:$rel" 2>/dev/null || true)
+    [[ -n "$base_blob" ]] || return 1
+    wt_blob=$(git -C "$CODEO_PROJECT_ROOT" hash-object -- "$CODEO_PROJECT_ROOT/$rel" 2>/dev/null || true)
+    [[ -n "$wt_blob" && "$base_blob" == "$wt_blob" ]]
+}
+
 # Wave 1: what the config allows to be read now. Values are computed once here and the checks below reuse them.
 fetch_gh=0
 command -v gh >/dev/null 2>&1 && fetch_gh=1
@@ -276,9 +313,10 @@ board_owner="" projects="" gate="" gate_mode="" gate_repo_mode="" gate_user_err=
 repo="" base="" base_enc=""
 allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
+claude_review_rc=0 claude_review_diag=""
 host_mode="" agy_allowed=0 agy_cross_rc=0 agy_cross_err=""
 host_mode=$(codeo_host_mode 2>/dev/null) || host_mode=claude
-hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh" hs_bin="" hs_start=0
+hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh" hs_bin="" hs_start=0 hs_untrusted=0
 if [[ $config_ok -eq 1 ]]; then
     board_owner=$(cfg '.board.owner // empty')
     projects=$(cfg '.board.projects[]?')
@@ -360,15 +398,18 @@ if [[ $config_ok -eq 1 ]]; then
     agy_settings=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>"$agy_err") || agy_settings_rc=$?
     agy_diag=$(head -n 1 "$agy_err" 2>/dev/null) || agy_diag=""
     [[ $agy_err == /dev/null ]] || rm -f "$agy_err"
+    # Also validate review.claude.* settings when present so `/` in review.claude.command is caught even when default backend is agy.
+    if [[ $agy_settings_rc -eq 0 ]] && jq -e '(.review | type == "object") and (.review | has("claude")) and .review.claude != null' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+        claude_err=$(mktemp "$fetch_dir/claude-rev.XXXXXX") || claude_err=/dev/null
+        bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings --backend claude >/dev/null 2>"$claude_err" || claude_review_rc=$?
+        claude_review_diag=$(head -n 1 "$claude_err" 2>/dev/null) || claude_review_diag=""
+        [[ $claude_err == /dev/null ]] || rm -f "$claude_err"
+    fi
     agy_cmd=$(sed -n 's/^command=//p' <<<"$agy_settings")
-    if [[ $agy_settings_rc -eq 0 ]]; then
+    if [[ $agy_settings_rc -eq 0 && $claude_review_rc -eq 0 ]]; then
         agy_keys=$(jq -r '(.review.agy // {}) | if type == "object" then keys | length else 0 end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || agy_keys=0
-        if [[ -n "$agy_cmd" ]]; then
-            if [[ "$agy_cmd" == */* ]]; then
-                [[ -f "$agy_cmd" && -x "$agy_cmd" ]] && agy_found=1
-            elif command -v -- "$agy_cmd" >/dev/null 2>&1; then
-                agy_found=1
-            fi
+        if [[ -n "$agy_cmd" ]] && command -v -- "$agy_cmd" >/dev/null 2>&1; then
+            agy_found=1
         fi
         if [[ $agy_allowed -eq 1 && ( $host_mode == agy || $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ) ]]; then
             # Bounded by timeout, or gtimeout when timeout is absent, or a pure-bash watchdog when neither is on PATH.
@@ -393,14 +434,19 @@ if [[ $config_ok -eq 1 ]]; then
 fi
 
 # host-service: only inside a container (not a sandbox) whose clone ships home-launch.sh and whose serve directory exists;
-# the ping is bounded, and with neither timeout nor gtimeout on PATH it is not run.
+# the ping is bounded, and with neither timeout nor gtimeout on PATH it is not run. Working-tree home-launch.sh is only
+# executed when --run-probes is passed or its blob matches committed origin/<baseBranch>.
 if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
     && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -d ${CODEO_SERVE_DIR:-${HOME:-}/.config/codeo-serve} && -f $hs_script ]]; then
     hs_start=1
-    hs_bin=$(codeo_timeout_bin)
-    # stdout is the read's output; stderr goes to its own file, because the row tells the two apart.
-    hs_run() { CODEO_POOL_TIMEOUT=10 "$hs_bin" 40 bash "$hs_script" ping 2>"$fetch_dir/hostservice.err"; }
-    [[ -z $hs_bin ]] || fetch_start -q hostservice hs_run
+    if [[ $run_probes -eq 1 ]] || doctor_matches_base ".devcontainer/scripts/home-launch.sh"; then
+        hs_bin=$(codeo_timeout_bin)
+        # stdout is the read's output; stderr goes to its own file, because the row tells the two apart.
+        hs_run() { CODEO_POOL_TIMEOUT=10 "$hs_bin" 40 bash "$hs_script" ping 2>"$fetch_dir/hostservice.err"; }
+        [[ -z $hs_bin ]] || fetch_start -q hostservice hs_run
+    else
+        hs_untrusted=1
+    fi
 fi
 
 # exec_word <command>: the first word after any leading KEY=VAL assignments; nothing when none is left.
@@ -1305,22 +1351,30 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
                 command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
             fi
         fi
+        gate_has_preflight=$(jq -r '[.suites[]? | select((.runner // "host") == "host" and (.preflight // "") != "")] | length' "$CODEO_STATE_DIR/config.json" 2>/dev/null || echo 0)
+        gate_preflight_skipped=0
         if [[ ${#gate_miss[@]} -gt 0 ]]; then
             report fail gate "not on PATH: ${gate_miss[*]}"
         elif ! setsid --wait true >/dev/null 2>&1 </dev/null; then
             # --wait (util-linux 2.24 or later), probed as gate.sh does
             report fail gate "setsid --wait is required (util-linux 2.24 or later)"
-        elif ! gate_pre_err=$(gate_host_preflight_check); then
+        elif [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 1 ]] && ! gate_pre_err=$(gate_host_preflight_check); then
             report fail gate "$gate_pre_err"
         else
             gate_tools_str=$(printf '%s, ' "${gate_found[@]}")
             gate_tools_str="${gate_tools_str%, }"
             gate_tail=""
-            [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
+            if [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 0 ]]; then
+                gate_preflight_skipped=1
+                gate_tail="; suite preflight skipped (read-only; pass --run-probes to run)"
+            fi
+            [[ -n $(codeo_timeout_bin) ]] || gate_tail="${gate_tail}; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
+            gate_ok_status=ok
+            [[ $gate_preflight_skipped -eq 0 ]] || gate_ok_status=unverified
             if [[ $gate_macmode == off ]]; then
-                report ok gate "local; $gate_tools_str found; no Mac$gate_tail"
+                report "$gate_ok_status" gate "local; $gate_tools_str found; no Mac$gate_tail"
             elif [[ $gate_need_mac -eq 0 ]]; then
-                report ok gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)$gate_tail"
+                report "$gate_ok_status" gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)$gate_tail"
             elif ! command -v ssh >/dev/null 2>&1; then
                 gate_msg="ssh is not installed (macMode $gate_macmode)"
                 gate_mac_state=bad
@@ -1329,7 +1383,7 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
                 ui_step_start "ssh" "probing $gate_host..."
                 if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 "$gate_host" true >/dev/null 2>&1 </dev/null; then
                     ui_step_done "ssh" "$gate_host reachable"
-                    report ok gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
+                    report "$gate_ok_status" gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
                 else
                     ui_step_fail "ssh" "$gate_host did not answer"
                     gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
@@ -1621,9 +1675,12 @@ if [[ $config_ok -eq 1 ]]; then
     elif [[ $agy_settings_rc -ne 0 ]]; then
         [[ -n "$agy_diag" ]] || agy_diag="review.sh settings failed"
         report fail agy "${agy_diag#codeo: }"
+    elif [[ $claude_review_rc -ne 0 ]]; then
+        [[ -n "$claude_review_diag" ]] || claude_review_diag="review.sh settings --backend claude failed"
+        report fail agy "${claude_review_diag#codeo: }"
     elif [[ $agy_allowed -eq 0 ]]; then
         if [[ "${agy_keys:-0}" =~ ^[1-9][0-9]*$ || ${#agy_default_files[@]} -gt 0 ]]; then
-            agy_msg="skipped (single-engine claude mode; set CODEO_CROSS_ENGINE=1 or review.crossEngine=true to opt in)"
+            agy_msg="skipped (single-engine claude mode; set CODEO_CROSS_ENGINE=1 or {\"crossEngine\": true} in ~/.config/codeo/review.json to opt in)"
             if [[ ${#agy_default_files[@]} -gt 0 ]]; then
                 agy_msg="$agy_msg; warning: CODEO_REVIEW_DEFAULT is set in ${agy_default_files[*]} (keep it in the engineer's personal environment, not committed container files)"
             fi
@@ -1736,7 +1793,9 @@ fi
 # `home-launch.sh ping` asks every configured host (exit 0 when one answers, 3 when no service answers, 1 when refused or
 # misconfigured). Silence is unverified (a sleeping worker is not a broken setup); a refused or malformed configuration fails.
 if [[ $hs_start -eq 1 ]]; then
-    if [[ -z $hs_bin ]]; then
+    if [[ $hs_untrusted -eq 1 ]]; then
+        report unverified host-service "not checked: working-tree .devcontainer/scripts/home-launch.sh differs from origin/$(doctor_trusted_base); pass --run-probes to run"
+    elif [[ -z $hs_bin ]]; then
         report unverified host-service "not checked: no timeout or gtimeout on PATH"
     else
         fetch_get hostservice
@@ -1787,7 +1846,9 @@ fi
 img_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/image-check.sh"
 if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
     && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -f $img_script ]]; then
-    if img_out=$(bash "$img_script" "$CODEO_PROJECT_ROOT" 2>&1); then
+    if [[ $run_probes -eq 0 ]] && ! doctor_matches_base ".devcontainer/scripts/image-check.sh"; then
+        report unverified image "not checked: working-tree .devcontainer/scripts/image-check.sh differs from origin/$(doctor_trusted_base); pass --run-probes to run"
+    elif img_out=$(bash "$img_script" "$CODEO_PROJECT_ROOT" 2>&1); then
         img_line=${img_out%%$'\n'*}
         case $img_line in
             mismatch:\ *) report fail image "${img_line#mismatch: }" ;;

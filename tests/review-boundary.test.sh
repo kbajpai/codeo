@@ -27,19 +27,24 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"
-stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+stub_real="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+mkdir -p "$scratch/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$stub_real" > "$scratch/stubbin/stub-agy"
+chmod +x "$scratch/stubbin/stub-agy"
+stub="stub-agy"
 # shellcheck source=fixtures/path-without.sh
 source "$plugin_root/tests/fixtures/path-without.sh"
 # shellcheck source=fixtures/agy-boundary-shims.sh
 source "$plugin_root/tests/fixtures/agy-boundary-shims.sh"
 
 # A real agy may sit on this machine's PATH; no case may reach it.
+mkdir -p "$scratch/stubbin"
 PATH="$(path_without "$scratch/realpath" agy)"
 export PATH
 shims=$scratch/shim
 shims_install "$shims"
 calls=$shims/calls.log
-PATH=$shims/bin:$PATH
+PATH=$scratch/stubbin:$shims/bin:$PATH
 export PATH
 
 failures=0
@@ -82,7 +87,7 @@ new_repo() {
 agy_log=$scratch/agy.log
 new_agy() {
     local f
-    f=$(mktemp -p "$scratch" agy.XXXXXX)
+    f=$(mktemp -p "$scratch/stubbin" agy.XXXXXX)
     {
         printf '#!/bin/sh\n{\n    pwd -P\n'
         # shellcheck disable=SC2016 # the wrapper expands these, not this test
@@ -91,10 +96,10 @@ new_agy() {
         printf '    echo "as=${SHIM_AS_USER:-none}"\n    printf '"'"'arg=%%s\\n'"'"' "$@"\n} >> %q\n' "$agy_log"
         printf '%s\n' "${2:-:}"
         # shellcheck disable=SC2016
-        printf 'AGY_STUB_MODE=%s exec %q "$@"\n' "$1" "$stub"
+        printf 'AGY_STUB_MODE=%s exec %q "$@"\n' "$1" "$stub_real"
     } > "$f"
     chmod 755 "$f"
-    echo "$f"
+    echo "${f##*/}"
 }
 
 # last_call: the last logged call that is not a find: review.sh's own cleanup runs find (remove_tree) after
@@ -403,14 +408,14 @@ case_fallback_cleanup_does_not_follow_a_replaced_directory() {
 case_group_is_ended_before_boundary_down() {
     local repo agy pid i first_pkill term_line
     reset_world
-    agy=$(mktemp -p "$scratch" agy.XXXXXX)
+    agy=$(mktemp -p "$scratch/stubbin" agy.XXXXXX)
     {
         printf '#!/bin/sh\necho started >> %q\n' "$agy_log"
         printf "trap 'echo agy-terminated >> %q; exit 0' TERM\n" "$calls"
         printf 'while :; do sleep 0.1; done\n'
     } > "$agy"
     chmod 755 "$agy"
-    repo=$(new_repo "$agy")
+    repo=$(new_repo "${agy##*/}")
     (cd "$repo" && exec bash "$script" run --boundary a qc file.txt > /dev/null 2> "$scratch/err") &
     pid=$!
     for ((i = 0; i < 100; i++)); do

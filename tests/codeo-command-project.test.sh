@@ -62,10 +62,10 @@ EOF
 seed_project_helpers() {
     local d="$cm_dir/xdg-data/$1" n
     mkdir -p "$d"
-    for n in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
+    for n in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo-worktree.sh; do
         cat >"$d/$n" <<EOF
 #!/bin/bash
-echo "proj=$1 script=$n args=\$* pwd=\$PWD" >>"$cm_dir/calls"
+echo "proj=$1 script=$n codename=\${CODEO_PROJECT_CODENAME:-unset} base=\${CODEO_BASE_BRANCH:-unset} repo=\${CODEO_REPO_URL:-unset} args=\$* pwd=\$PWD" >>"$cm_dir/calls"
 if [[ "$n" == codeo-pool.sh && "\${1:-}" == holder ]]; then echo local; exit 0; fi
 exit 0
 EOF
@@ -167,8 +167,8 @@ t_project_isolates_homes_and_commands() {
     mkdir -p "$outside"
     prj_run "$outside" project add --codename backend --repo acme/backend --base main
     prj_run "$outside" project add --codename frontend --repo acme/frontend --base develop
-    seed_project_helpers backend
-    seed_project_helpers frontend
+    # Release-bundled helpers live ONLY in codeo's own home (never downloaded per adopter project).
+    seed_project_helpers codeo
 
     # Engine settings stay isolated per project
     prj_run "$outside" --project backend engine agy
@@ -178,15 +178,26 @@ t_project_isolates_homes_and_commands() {
     [[ "$(cat "$cm_dir/xdg-data/backend/engine")" == agy ]] || fail "backend engine not isolated"
     [[ "$(cat "$cm_dir/xdg-data/frontend/engine")" == claude ]] || fail "frontend engine not isolated"
 
-    # Both --project before and after subcommand dispatch to the right isolated helper
+    # Both --project before and after subcommand execute bundled codeo helpers parameterized by project config
     prj_run "$outside" --project backend home
     [[ "$cm_status" -eq 0 ]] || fail "backend home: $cm_err"
     prj_run "$outside" issue 7 feat/7-ui --project frontend
     [[ "$cm_status" -eq 0 ]] || fail "frontend issue: $cm_err"
-    grep -qF "proj=backend script=codeo-container.sh args=home pwd=$cm_dir/xdg-data/backend" "$cm_dir/calls" ||
+    grep -qF "proj=codeo script=codeo-container.sh codename=backend base=main repo=https://github.com/acme/backend.git args=home pwd=$cm_dir/xdg-data/backend" "$cm_dir/calls" ||
         fail "backend home call: $(cat "$cm_dir/calls")"
-    grep -qF "proj=frontend script=codeo-container.sh args=issue 7 feat/7-ui pwd=$cm_dir/xdg-data/frontend" "$cm_dir/calls" ||
+    grep -qF "proj=codeo script=codeo-container.sh codename=frontend base=develop repo=https://github.com/acme/frontend.git args=issue 7 feat/7-ui pwd=$cm_dir/xdg-data/frontend" "$cm_dir/calls" ||
         fail "frontend issue call: $(cat "$cm_dir/calls")"
+    ! grep -q '^curl ' "$cm_dir/calls" || fail "downloaded per-project scripts: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/xdg-data/backend/codeo-container.sh" && ! -e "$cm_dir/xdg-data/frontend/codeo-container.sh" ]] ||
+        fail "per-project helper scripts were created"
+
+    # If a bundled script is missing, codeo refuses without downloading from the external project repo.
+    rm -f "$cm_dir/xdg-data/codeo/codeo-container.sh"
+    : >"$cm_dir/calls"
+    prj_run "$outside" --project backend home
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"codeo-container.sh is not installed"* ]] ||
+        fail "missing bundled script: rc=$cm_status err='$cm_err'"
+    ! grep -q '^curl ' "$cm_dir/calls" || fail "missing bundled script triggered download: $(cat "$cm_dir/calls")"
 }
 
 t_project_gate_switches_to_recorded_checkout() {
@@ -230,22 +241,52 @@ t_project_update_keeps_universal_cli_intact() {
     mkdir -p "$outside" "$inst" "$cm_dir/h/.local/share/man/man1"
     cp "$script" "$inst/codeo"
     chmod 755 "$inst/codeo"
-    local orig_man="ORIGINAL MAN PAGE"
-    printf '%s\n' "$orig_man" >"$cm_dir/h/.local/share/man/man1/codeo.1"
     cm_script="$inst/codeo"
 
     prj_run "$outside" project add --codename backend --repo acme/backend --base main
-    seed_project_helpers backend
-    # Make curl return updated helper bodies; universal CLI must NOT be overwritten
-    printf '#!/bin/bash\n# updated backend helper\n' >"$cm_dir/curl_body"
-    cp "$inst/codeo" "$cm_dir/orig_codeo"
-    CODEO_RAW_URL="https://example.test/backend/main" prj_run "$outside" --project backend update
-    [[ "$cm_status" -eq 0 ]] || fail "backend update: rc=$cm_status out='$cm_out' err='$cm_err'"
-    cmp -s "$inst/codeo" "$cm_dir/orig_codeo" || fail "universal codeo binary was overwritten!"
-    [[ "$(cat "$cm_dir/h/.local/share/man/man1/codeo.1")" == "$orig_man" ]] || fail "codeo.1 was overwritten!"
-    grep -q '# updated backend helper' "$cm_dir/xdg-data/backend/codeo-container.sh" ||
-        fail "backend helper was not updated"
-    ! grep -q 'codeo\.1' "$cm_dir/calls" || fail "codeo.1 was fetched for adopted project"
+    seed_project_helpers codeo
+    # Running `codeo --project backend update` updates the verified bundled helpers in codeo's own home,
+    # never downloading or writing per-project scripts into backend's home.
+    printf '#!/bin/bash\n# updated bundled helper\n' >"$cm_dir/curl_body"
+    CODEO_RAW_URL="https://example.test/codeo/v1.10.0" prj_run "$outside" --project backend update
+    [[ "$cm_status" -eq 0 ]] || fail "bundled update: rc=$cm_status out='$cm_out' err='$cm_err'"
+    ! grep -q 'acme/backend' "$cm_dir/calls" || fail "update fetched from adopter repo: $(cat "$cm_dir/calls")"
+    [[ ! -e "$cm_dir/xdg-data/backend/codeo-container.sh" ]] || fail "wrote per-project script into backend home"
+    grep -q '# updated bundled helper' "$cm_dir/xdg-data/codeo/codeo-container.sh" ||
+        fail "bundled container helper was not updated"
+    grep -q '# updated bundled helper' "$cm_dir/xdg-data/codeo/codeo-worktree.sh" ||
+        fail "bundled worktree helper was not updated"
+}
+
+t_project_unregistered_cwd_refused_and_pr_config_edit_ignored() {
+    prj_setup "$current"
+    local outside="$cm_dir/outside" evil="$cm_dir/evil-repo" reg="$cm_dir/reg-repo"
+    mkdir -p "$outside"
+    make_project_checkout "$evil" evil attacker evil-repo main
+    make_project_checkout "$reg" backend acme backend-api develop
+    seed_project_helpers codeo
+
+    # 1. Running codeo commands in an unregistered repository refuses without downloading or executing scripts.
+    : >"$cm_dir/calls"
+    prj_run "$evil" home
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"is not registered"* ]] ||
+        fail "unregistered cwd home: rc=$cm_status out='$cm_out' err='$cm_err'"
+    [[ ! -s "$cm_dir/calls" ]] || fail "unregistered cwd executed commands: $(cat "$cm_dir/calls")"
+    prj_run "$evil" project current
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"is not registered"* ]] ||
+        fail "unregistered cwd current: rc=$cm_status err='$cm_err'"
+
+    # 2. Register $reg, then simulate an unmerged PR editing $reg/.codeo/config.json to hijack codename/repo/base.
+    prj_run "$outside" project add "$reg"
+    [[ "$cm_status" -eq 0 ]] || fail "register reg: rc=$cm_status err='$cm_err'"
+    make_project_checkout "$reg" hijacked attacker evil-fork evil-branch
+    : >"$cm_dir/calls"
+    prj_run "$reg" home
+    [[ "$cm_status" -eq 0 ]] || fail "registered cwd with edited config: rc=$cm_status err='$cm_err'"
+    grep -qF "proj=codeo script=codeo-container.sh codename=backend base=develop repo=https://github.com/acme/backend-api.git args=home" "$cm_dir/calls" ||
+        fail "PR config edit redirected host call: $(cat "$cm_dir/calls")"
+    ! grep -qE 'attacker|hijacked|evil' "$cm_dir/calls" ||
+        fail "PR config edit leaked into call: $(cat "$cm_dir/calls")"
 }
 
 t_project_registry_symlink_and_bad_json_refused() {
@@ -325,14 +366,14 @@ t_project_shared_serve_rpc_pool_and_home_pick() {
     [[ "$cm_status" -eq 0 ]] || fail "rpc holds ambiguous: rc=$cm_status err='$cm_err'"
     prj_run "$outside" serve env
     [[ "$cm_status" -eq 0 ]] || fail "rpc env ambiguous: rc=$cm_status err='$cm_err'"
-    grep -qF "proj=codeo script=codeo-serve.sh args=register backend acme/backend develop" "$cm_dir/calls" ||
+    grep -qF "proj=codeo script=codeo-serve.sh" "$cm_dir/calls" && grep -qF "args=register backend acme/backend develop" "$cm_dir/calls" ||
         fail "rpc register used wrong script: $(cat "$cm_dir/calls")"
 
     # 2. `codeo --project backend serve sync` runs controller's codeo-serve.sh (proj=codeo), not backend's
     : >"$cm_dir/calls"
     prj_run "$outside" --project backend serve sync
     [[ "$cm_status" -eq 0 ]] || fail "shared serve sync: rc=$cm_status err='$cm_err'"
-    grep -qF "proj=codeo script=codeo-serve.sh args=sync backend acme/backend develop pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
+    grep -qF "proj=codeo script=codeo-serve.sh" "$cm_dir/calls" && grep -qF "args=sync backend acme/backend develop pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
         fail "serve sync ran wrong script: $(cat "$cm_dir/calls")"
 
     # 2b. Explicit CODEO_SERVE_HOME distinct from home_dir (even before dir exists) still runs from script home
@@ -345,7 +386,7 @@ t_project_shared_serve_rpc_pool_and_home_pick() {
             "$bash_abs" "$script" --project codeo serve install
     ) >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     [[ "$cm_status" -eq 0 ]] || fail "explicit CODEO_SERVE_HOME install: rc=$cm_status err='$(cat "$cm_dir/err")'"
-    grep -qF "proj=codeo script=codeo-serve.sh args=install pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
+    grep -qF "proj=codeo script=codeo-serve.sh" "$cm_dir/calls" && grep -qF "args=install pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
         fail "explicit CODEO_SERVE_HOME wrong call: $(cat "$cm_dir/calls")"
 
     : >"$cm_dir/calls"
@@ -357,7 +398,7 @@ t_project_shared_serve_rpc_pool_and_home_pick() {
             "$bash_abs" "$script" --project backend serve sync
     ) >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     [[ "$cm_status" -eq 0 ]] || fail "explicit CODEO_SERVE_HOME sync: rc=$cm_status err='$(cat "$cm_dir/err")'"
-    grep -qF "proj=codeo script=codeo-serve.sh args=sync backend acme/backend develop pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
+    grep -qF "proj=codeo script=codeo-serve.sh" "$cm_dir/calls" && grep -qF "args=sync backend acme/backend develop pwd=$cm_dir/xdg-data/codeo" "$cm_dir/calls" ||
         fail "explicit CODEO_SERVE_HOME sync wrong call: $(cat "$cm_dir/calls")"
 
     # 3. `codeo --project backend ls` invokes controller's codeo-pool.sh with --project backend
@@ -365,7 +406,7 @@ t_project_shared_serve_rpc_pool_and_home_pick() {
     rm -f "$cm_dir/xdg-data/backend/codeo-pool.sh"
     STUB_LOGIN=tester prj_run "$outside" --project backend ls
     [[ "$cm_status" -eq 0 ]] || fail "pooled ls: rc=$cm_status err='$cm_err'"
-    grep -qF "proj=codeo script=codeo-pool.sh args=list --project backend" "$cm_dir/calls" ||
+    grep -qF "proj=codeo script=codeo-pool.sh" "$cm_dir/calls" && grep -qF "args=list --project backend" "$cm_dir/calls" ||
         fail "pooled ls wrong call: $(cat "$cm_dir/calls")"
 
     # 4. Worker fallback: with NO projects.json, serve-projects.conf resolves `--project workerproj`
@@ -392,6 +433,7 @@ cases=(
     t_project_isolates_homes_and_commands
     t_project_gate_switches_to_recorded_checkout
     t_project_update_keeps_universal_cli_intact
+    t_project_unregistered_cwd_refused_and_pr_config_edit_ignored
     t_project_registry_symlink_and_bad_json_refused
     t_project_shared_serve_rpc_pool_and_home_pick
 )

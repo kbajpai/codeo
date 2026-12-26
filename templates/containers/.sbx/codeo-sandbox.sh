@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 13
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -17,6 +17,11 @@ set -euo pipefail
 
 sbx=''
 windows=0
+proj_codename=${CODEO_PROJECT_CODENAME:-@CODENAME@}
+if [[ ! "$proj_codename" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ || ${#proj_codename} -lt 2 || ${#proj_codename} -gt 30 ]]; then
+    echo "codeo-sandbox: invalid CODEO_PROJECT_CODENAME '$proj_codename'" >&2
+    exit 1
+fi
 
 # The tracker: CODEO_TRACK, else codeo-track.sh beside this script (a bare script name has no slash, so its
 # directory is .).
@@ -154,6 +159,8 @@ ENVIRONMENT
   CODEO_SBX        the sbx program to run, instead of sbx or sbx.exe found on PATH
   The duplicate-container check names your containers by your GitHub login (gh api user); CODEO_OWNER is not read.
   CODEO_REPO_URL   the repository issue clones (default https://github.com/@REPO_SLUG@.git)
+  CODEO_PROJECT_CODENAME
+                   the project codename used to name sandboxes and workspaces (default @CODENAME@)
   CODEO_TRACK      the tracker script (default: codeo-track.sh beside this script); issue records the
                    sandbox on the issue, end marks it removed
   CODEO_HOST       the host-record script (default: codeo-host.sh beside this script); the sandbox
@@ -240,7 +247,7 @@ required_state=''
 # @CODENAME@-N/.sbx/claude-image, and origin/HEAD:.sbx/claude-image in the clone; refuse none of them, or a
 # line that is not docker.io/sbx/claude@sha256:<64 hex>.
 read_pin() {
-    local dir=@CODENAME@-$1 source line=''
+    local dir=$proj_codename-$1 source line=''
     if [[ -n "${CODEO_SBX_IMAGE:-}" ]]; then
         source=$CODEO_SBX_IMAGE
         [[ -f "$source" ]] || die "the image pin $source is missing: it holds one line, docker.io/sbx/claude@sha256:<64 hex digits>"
@@ -274,7 +281,7 @@ redact_stream() {
 # ensure_host_clone <N> <branch>: make ./@CODENAME@-N a clone on <branch>, or refuse one that is not; an existing
 # clone whose sandbox is missing is fast-forwarded to origin/<branch> (refused when it cannot be).
 ensure_host_clone() {
-    local dir=@CODENAME@-$1 branch=$2 current state want url got
+    local dir=$proj_codename-$1 branch=$2 current state want url got
     if [[ ! -e "$dir" ]]; then
         { git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}" "$dir" 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
             die "git clone of $branch into $dir failed"
@@ -307,10 +314,10 @@ ensure_windows_trust() {
     ((windows == 1)) || return 0
     local path
     if [[ -z ${WSL_DISTRO_NAME:-} ]]; then
-        echo "todo: WSL_DISTRO_NAME is not set, so the clone's Windows path is not known: run git.exe config --global --add safe.directory %(prefix)///wsl.localhost/<distro>$(cd "@CODENAME@-$1" && pwd -P)"
+        echo "todo: WSL_DISTRO_NAME is not set, so the clone's Windows path is not known: run git.exe config --global --add safe.directory %(prefix)///wsl.localhost/<distro>$(cd "$proj_codename-$1" && pwd -P)"
         return 0
     fi
-    path="%(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "@CODENAME@-$1" && pwd -P)"
+    path="%(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "$proj_codename-$1" && pwd -P)"
     if ! command -v git.exe >/dev/null 2>&1; then
         echo "todo: git on Windows does not trust the clone yet: run git.exe config --global --add safe.directory $path"
         return 0
@@ -365,7 +372,7 @@ ensure_record() {
 # one is left alone: sbx exec starts it), then write the marker session-title.sh looks for, holding the sandbox name. The marker is
 # written on every run, so a rerun repairs a missing one. It then writes the host record (ensure_record) unless the sandbox has one.
 ensure_sandbox() {
-    local name=@CODENAME@-$1 state created=0
+    local name=$proj_codename-$1 state created=0
     state=$(sandbox_state "$name")
     if [[ "$state" == missing ]]; then
         read_pin "$1"
@@ -446,16 +453,16 @@ repo_matches() {
 check_name() {
     local name=$1 lock
     lock=$("$sbx" exec "$name" bash .devcontainer/scripts/container-name.sh --docker 2>/dev/null) ||
-        die "could not read the sandbox's lock in $name: run $sbx exec $name bash .devcontainer/scripts/container-name.sh --docker to see why, then run issue ${name#@CODENAME@-} <branch> again"
+        die "could not read the sandbox's lock in $name: run $sbx exec $name bash .devcontainer/scripts/container-name.sh --docker to see why, then run issue ${name#"$proj_codename"-} <branch> again"
     lock=${lock//$'\r'/}
     if [[ "$lock" != "$name" ]]; then
-        if [[ "$lock" != @CODENAME@-[1-9]* ]]; then
-            die "the sandbox is $name but its clone holds no workflow lock: run /codeo:init #${name#@CODENAME@-} on its branch, then issue ${name#@CODENAME@-} <branch> again"
+        if [[ "$lock" != "$proj_codename"-[1-9]* ]]; then
+            die "the sandbox is $name but its clone holds no workflow lock: run /codeo:init #${name#"$proj_codename"-} on its branch, then issue ${name#"$proj_codename"-} <branch> again"
         fi
-        die "the sandbox is $name but its lock is for $lock: end it and run issue ${lock#@CODENAME@-} <branch>"
+        die "the sandbox is $name but its lock is for $lock: end it and run issue ${lock#"$proj_codename"-} <branch>"
     fi
     repo_matches "$name" ||
-        die "the sandbox $name does not hold ${repo_want} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#@CODENAME@-}, then run issue ${name#@CODENAME@-} <branch> again"
+        die "the sandbox $name does not hold ${repo_want} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#"$proj_codename"-}, then run issue ${name#"$proj_codename"-} <branch> again"
 }
 
 # ensure_detached <name> [state]: unless the state (read with sandbox_state when not given) is detached,
@@ -475,10 +482,10 @@ cmd_issue() {
     valid_number "$1" || usage
     valid_branch "$2" || usage
     pick_sbx
-    state=$(sandbox_state "@CODENAME@-$1") || exit 1
+    state=$(sandbox_state "$proj_codename-$1") || exit 1
     # A missing clone is made with git: on a Mac without the Command Line Tools that opens an installer or
     # fails, so say so before it starts (an absent git counts as not usable).
-    if [[ ! -e "@CODENAME@-$1" ]] && host_is_macos; then
+    if [[ ! -e "$proj_codename-$1" ]] && host_is_macos; then
         git_is_usable || die "git is not usable: run xcode-select --install (macOS Command Line Tools), then run this again"
     fi
     # The confirmation needs only <N>: ask before the clone, so a refusal leaves nothing behind. It applies
@@ -487,20 +494,20 @@ cmd_issue() {
     ensure_host_clone "$1" "$2"
     ensure_windows_trust "$1"
     ensure_sandbox "$1"
-    run_start "@CODENAME@-$1" ||
-        die "the start script failed in @CODENAME@-$1: fix what it printed above, then run codeo-sandbox.sh issue $1 $2 again, or codeo-sandbox.sh shell $1 to look inside"
-    check_name "@CODENAME@-$1"
-    ensure_detached "@CODENAME@-$1"
+    run_start "$proj_codename-$1" ||
+        die "the start script failed in $proj_codename-$1: fix what it printed above, then run codeo-sandbox.sh issue $1 $2 again, or codeo-sandbox.sh shell $1 to look inside"
+    check_name "$proj_codename-$1"
+    ensure_detached "$proj_codename-$1"
 }
 
-# require_sandbox <N>: leave the state in required_state; exit 1 naming the creating command unless the sandbox @CODENAME@-N exists (a stopped one
+# require_sandbox <N>: leave the state in required_state; exit 1 naming the creating command unless the sandbox <codename>-N exists (a stopped one
 # is fine: sbx exec starts it).
 require_sandbox() {
     local state
-    state=$(sandbox_state "@CODENAME@-$1")
+    state=$(sandbox_state "$proj_codename-$1")
     required_state=$state
     [[ "$state" != missing ]] ||
-        die "@CODENAME@-$1 does not exist: create it with codeo-sandbox.sh issue $1 <branch>"
+        die "$proj_codename-$1 does not exist: create it with codeo-sandbox.sh issue $1 <branch>"
 }
 
 # launch_code <uri>: open VS Code on the folder URI: CODEO_CODE when set; else with sbx.exe cmd.exe /c code
@@ -540,7 +547,7 @@ cmd_open() {
     valid_number "$1" || usage
     pick_sbx
     require_sandbox "$1"
-    local name=@CODENAME@-$1 path ssh=ssh
+    local name=$proj_codename-$1 path ssh=ssh
     ensure_detached "$name" "$required_state"
     "$sbx" exec "$name" bash .devcontainer/scripts/window-title.sh || die "could not write the window title in $name"
     path=$(sandbox_path "$name") || die "could not read the folder of $name"
@@ -558,9 +565,9 @@ cmd_shell() {
     pick_sbx
     require_sandbox "$1"
     if [[ -t 0 ]]; then
-        exec "$sbx" exec -it "@CODENAME@-$1" bash -l
+        exec "$sbx" exec -it "$proj_codename-$1" bash -l
     fi
-    exec "$sbx" exec -i "@CODENAME@-$1" bash -l
+    exec "$sbx" exec -i "$proj_codename-$1" bash -l
 }
 
 # unpushed_commits <clone> <name>: print (one line each) the commits under refs/sandboxes/<name>/ that
@@ -649,7 +656,7 @@ cmd_end() {
         force=1
     fi
     pick_sbx
-    local name=@CODENAME@-$1 dir=@CODENAME@-$1 state commits count refs prefix report
+    local name=$proj_codename-$1 dir=$proj_codename-$1 state commits count refs prefix report
     state=$(sandbox_state "$name")
     [[ "$state" != missing ]] || die "no sandbox $name"
     [[ -d "$dir" ]] || die "no clone $dir here: cannot check $name for unpushed commits, nothing removed"

@@ -450,12 +450,18 @@ hs_stub() {
     printf '#!/usr/bin/env bash\necho "$*" >> "%s"\necho "CODEO_POOL_TIMEOUT=${CODEO_POOL_TIMEOUT:-}" >> "%s"\n[[ -z %q ]] || printf "%%s\\n" %q\n[[ -z %q ]] || printf "%%s\\n" %q >&2\nexit %s\n' \
         "$work/hs.log" "$work/hs-env.log" "$2" "$2" "$3" "$3" "$1" > .devcontainer/scripts/home-launch.sh
 }
-hs_run() { CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-serve" run "$@"; }
+hs_run() { CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-serve" run --run-probes "$@"; }
+hs_run_default() { CODEO_DOCKERENV="$work/in-container" CODEO_SERVE_DIR="$work/hs-serve" run "$@"; }
 hs_cleanup() { rm -rf .devcontainer "$work/hs-serve"; }
 
 doctor_host_service_answered_is_ok() {
     echo "$healthy" > .codeo/config.json
     hs_stub 0 'mac: serve: ready' ''
+    # Default read-only mode does NOT execute an uncommitted/modified working-tree home-launch.sh.
+    hs_run_default --markdown
+    [[ ! -s "$work/hs.log" ]] || fail "modified working-tree home-launch.sh executed without --run-probes: $(cat "$work/hs.log")"
+    grep -qF '| host-service | ⚠️ | not checked: working-tree .devcontainer/scripts/home-launch.sh differs from origin/main; pass --run-probes to run |' <<<"$out" ||
+        fail "default read-only host-service row wrong: $out"
     hs_run
     grep -qxF 'ok host-service: mac: serve: ready' <<<"$out" || fail "no ok row: $out"
     grep -qx 'ping' "$work/hs.log" || fail "ping not called: $(cat "$work/hs.log")"
@@ -814,11 +820,16 @@ doctor_gate_fails_on_a_shellcheck_that_differs_from_the_pin() {
     mkdir -p "$work/scbin" tools
     printf '#!/usr/bin/env bash\necho "ShellCheck - shell script analysis tool"\necho "version: 0.10.0"\n' > "$work/scbin/shellcheck"
     chmod +x "$work/scbin/shellcheck"
-    printf '#!/usr/bin/env bash\n[[ ${1:-} == --check-host ]] && { echo "shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0" >&2; exit 1; }\n' > tools/shellcheck.sh
-    rm -rf "$work/xdg"
+    printf '#!/usr/bin/env bash\ntouch "%s/preflight-ran"\n[[ ${1:-} == --check-host ]] && { echo "shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0" >&2; exit 1; }\n' "$work" > tools/shellcheck.sh
+    rm -rf "$work/xdg" "$work/preflight-ran"
     jq -c '.gate = {"mode":"local"} | .suites = [{"name":"sc","paths":["**"],"preflight":"bash tools/shellcheck.sh --check-host","build":"true","test":"true","runner":"host"}]' <<<"$healthy" > .codeo/config.json
+    # Default read-only mode MUST NOT execute working-tree suites[].preflight.
     PATH="$work/scbin:$PATH" gate_run
-    rm -rf tools
+    [[ ! -e "$work/preflight-ran" ]] || fail "working-tree preflight executed without --run-probes!"
+    grep -q 'suite preflight skipped (read-only; pass --run-probes to run)' <<<"$out" || fail "no preflight-skipped note: $out"
+    # Explicit --run-probes executes the preflight and fails the gate row on pin mismatch.
+    PATH="$work/scbin:$PATH" gate_run --run-probes
+    rm -rf tools "$work/preflight-ran"
     grep -qxF 'fail gate: shellcheck 0.10.0 is installed but tools/shellcheck.sh pins 0.11.0' <<<"$out" || fail "no fail gate row for the pin: $out"
     [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc: $out"
 }
@@ -1184,6 +1195,7 @@ helpers=(
     plugin_allow_origin_setup
     hs_stub
     hs_run
+    hs_run_default
     hs_cleanup
     tools_run
     tools_config
@@ -1205,18 +1217,19 @@ doctor_gate_docs_describe_the_container_skip() {
 }
 
 doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep() {
-    local saved=$PATH sbin="$work/agy-sleepbin" ledger="$work/agy-sleep.ledger" stall="$work/stall-agy" bare
+    local saved=$PATH sbin="$work/agy-sleepbin" ledger="$work/agy-sleep.ledger" stallbin="$work/stallbin" stall="$work/stallbin/stall-agy" bare
     # shellcheck source=fixtures/sleep-ledger.sh
     source "$plugin_root/tests/fixtures/sleep-ledger.sh"
+    mkdir -p "$stallbin"
     cat > "$stall" <<'EOF'
 #!/usr/bin/env bash
 sleep 30
 EOF
     chmod +x "$stall"
-    jq --arg cmd "$stall" '.review = {agy: {command: $cmd}}' <<<"$healthy" > .codeo/config.json
+    jq --arg cmd "stall-agy" '.review = {agy: {command: $cmd}}' <<<"$healthy" > .codeo/config.json
     bare=$(path_without "$work/no-timeouts-agy" timeout gtimeout)
     sleep_ledger_install "$sbin" "$ledger"
-    PATH="$sbin:$bare" CODEO_CROSS_ENGINE=1 CODEO_STATUS_TIMEOUT=1 CODEO_DOCTOR_STATUS_TIMEOUT=3 run
+    PATH="$stallbin:$sbin:$bare" CODEO_CROSS_ENGINE=1 CODEO_STATUS_TIMEOUT=1 CODEO_DOCTOR_STATUS_TIMEOUT=3 run
     PATH=$saved
     grep -qF 'ok agy: installed; sign-in not verified' <<<"$out" || fail "expected bounded agy row: $out"
     [[ "$(sleep_ledger_left "$ledger")" -eq 0 ]] || fail "sleep process leaked: $(sleep_ledger_left "$ledger")"

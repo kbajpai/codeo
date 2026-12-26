@@ -82,7 +82,7 @@ a_base_branch_other_than_main_is_followed() {
     local d; d=$(new_project dev '{"schema":1,"codename":"shop","repo":{"owner":"acme-co","name":"shop"},"baseBranch":"develop"}')
     (cd "$d" && bash "$script" >/dev/null) || fail "render failed"
     grep -q 'raw.githubusercontent.com/acme-co/shop/develop' "$d/.devcontainer/codeo" || fail "raw URL not on the base branch"
-    grep -q '^base_ref=develop$' "$d/.devcontainer/codeo-container.sh" || fail "base_ref not the base branch"
+    grep -q '^base_ref=\${CODEO_BASE_BRANCH:-develop}$' "$d/.devcontainer/codeo-container.sh" || fail "base_ref not the base branch"
     ! grep -q '/main' "$d/.devcontainer/codeo" "$d/.devcontainer/codeo-container.sh" || fail "main remains"
     ! grep -rq '@BASE_BRANCH@' "$d/.devcontainer" "$d/.sbx" || fail "placeholder left unfilled"
 }

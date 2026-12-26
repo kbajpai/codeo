@@ -44,7 +44,11 @@ overlay's text conflicts with such a rule, the rule wins and the skill says so t
 ### How a skill reads a section
 
 A skill fetches a section with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" <skill> <point>`,
-run at the project's root. The exit code decides what the skill does:
+run at the project's root. By default `overlay.sh` reads `.codeo/overlays/<skill>.md` from committed
+`origin/<baseBranch>` (ignoring unmerged working-tree edits so an unreviewed PR branch cannot inject
+instructions into skills). When developing or testing overlay changes on a branch, pass
+`--allow-working-tree` or set `CODEO_ALLOW_WORKING_TREE_OVERLAYS=1` to opt in to reading the
+working-tree overlay file. The exit code decides what the skill does:
 
 | Exit | Meaning | The skill |
 |------|---------|-----------|

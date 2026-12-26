@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 85
+# codeo-template: 87
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -37,7 +37,18 @@
 set -euo pipefail
 
 repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
-base_ref=main
+proj_codename=${CODEO_PROJECT_CODENAME:-codeo}
+if [[ ! "$proj_codename" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ || ${#proj_codename} -lt 2 || ${#proj_codename} -gt 30 ]]; then
+    echo "codeo-container: invalid CODEO_PROJECT_CODENAME '$proj_codename'" >&2
+    exit 1
+fi
+base_ref=${CODEO_BASE_BRANCH:-main}
+case "$base_ref" in
+    '' | *..* | [!A-Za-z0-9]* | *[!A-Za-z0-9._/-]*)
+        echo "codeo-container: invalid CODEO_BASE_BRANCH '$base_ref'" >&2
+        exit 1
+        ;;
+esac
 context=${CODEO_CONTEXT:-}
 
 # gh-auth:begin
@@ -241,6 +252,10 @@ ENVIRONMENT
                   codeo sets it to the clone it was started in, or unsets it
   CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
                   (default https://github.com/kbajpai/codeo.git)
+  CODEO_PROJECT_CODENAME
+                  the project codename used to name containers, images and volumes (default codeo)
+  CODEO_BASE_BRANCH
+                  the base branch used for home builds and container config checks (default main)
   CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/codeo when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/codeo); read only for the option
                   codeo serve passes, which takes the login serve.conf records in place of gh's
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
@@ -752,15 +767,15 @@ repo_id() {
     printf '%s\n' "${r#github.com/}"
 }
 
-# container_name <suffix>: print codeo-<owner>-<suffix>; legacy_name <suffix>: print codeo-<suffix>, the name
+# container_name <suffix>: print <codename>-<owner>-<suffix>; legacy_name <suffix>: print <codename>-<suffix>, the name
 # containers had before they had an owner.
 container_name() {
     local raw slug
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    echo "codeo-$slug-$1"
+    echo "$proj_codename-$slug-$1"
 }
-legacy_name() { echo "codeo-$1"; }
+legacy_name() { echo "$proj_codename-$1"; }
 
 override_words=''
 override_owner=''
@@ -1124,11 +1139,11 @@ add_metadata() {
         echo "codeo-container: note: no devcontainer.metadata: no devcontainer.json in the build context; extensions and settings arrive only after a rebuild" >&2
         return 0
     fi
-    if ! json=$(devcontainer_metadata "codeo-dev:$name" "$build_context/devcontainer.json" "$folder") || [[ -z "$json" ]]; then
+    if ! json=$(devcontainer_metadata "$proj_codename-dev:$name" "$build_context/devcontainer.json" "$folder") || [[ -z "$json" ]]; then
         echo "codeo-container: note: no devcontainer.metadata: jq could not read devcontainer.json (it must be plain JSON, without comments); VS Code installs no extensions until that is fixed and the container rebuilt" >&2
         return 0
     fi
-    if ! docker build -t "codeo-dev:$name" --label "devcontainer.metadata=$json" - >/dev/null 2>&1 <<<"FROM codeo-dev:$name"; then
+    if ! docker build -t "$proj_codename-dev:$name" --label "devcontainer.metadata=$json" - >/dev/null 2>&1 <<<"FROM $proj_codename-dev:$name"; then
         echo "codeo-container: note: no devcontainer.metadata: the label build failed; extensions and settings arrive only after a rebuild" >&2
     fi
 }
@@ -1633,7 +1648,7 @@ apply_container_runtime() {
     while IFS= read -r item; do
         cname=$(printf '%s\n' "$item" | jq -r '.name')
         target=$(printf '%s\n' "$item" | jq -r '.target')
-        cvol="codeo-cache-$cname-$slug"
+        cvol="$proj_codename-cache-$cname-$slug"
         if docker volume inspect "$cvol" >/dev/null 2>&1; then
             cv_owner=$(volume_label "$cvol" codeo.owner) || die "could not read the labels of cache volume $cvol; not reused"
             cv_repo=$(volume_label "$cvol" codeo.repo) || die "could not read the labels of cache volume $cvol; not reused"
@@ -1761,9 +1776,9 @@ ensure_container() {
     fi
     # An image is reused only when it was built for this owner and repository; one with neither label is rebuilt.
     reuse=0
-    if [[ "$rebuild" == 0 ]] && docker image inspect "codeo-dev:$name" >/dev/null 2>&1; then
-        image_owner=$(image_label "codeo-dev:$name" codeo.owner)
-        image_repo=$(image_label "codeo-dev:$name" codeo.repo)
+    if [[ "$rebuild" == 0 ]] && docker image inspect "$proj_codename-dev:$name" >/dev/null 2>&1; then
+        image_owner=$(image_label "$proj_codename-dev:$name" codeo.owner)
+        image_repo=$(image_label "$proj_codename-dev:$name" codeo.repo)
         if [[ -n "$image_owner" && "$image_repo" == "$(repo_id)" ]] && { owner_is_mine "$image_owner" || [[ -n "$override_owner" && "$image_owner" == "$override_owner" ]]; }; then reuse=1; fi
     fi
     cap_step_tot=2
@@ -1771,15 +1786,15 @@ ensure_container() {
     if [[ -n "$cont_compose_file" ]]; then cap_step_tot=$((cap_step_tot + 1)); fi
     if [[ "$rebuild" == 0 && "$state" == missing ]]; then cap_step_tot=$((cap_step_tot + 1)); fi
     if [[ "$reuse" == 0 ]]; then
-        choose_context "$ref" "codeo-dev:$name"
+        choose_context "$ref" "$proj_codename-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
         cap_step_start "building image..."
         if [[ -n "$label_sha" ]]; then
-            { docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
+            { docker build -t "$proj_codename-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         else
-            { docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
+            { docker build -t "$proj_codename-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         fi
-        if [[ "$rc" -eq 0 ]]; then add_metadata "$name" "/workspaces/codeo-$suffix"; fi
+        if [[ "$rc" -eq 0 ]]; then add_metadata "$name" "/workspaces/$proj_codename-$suffix"; fi
         if [[ "$rc" -ne 0 ]]; then
             cap_step_settle fail
             cleanup_export
@@ -1790,8 +1805,8 @@ ensure_container() {
         echo "codeo-container: $(short_record "$label_ref" "${label_sha:-unknown}")" >&2
         built=1
     fi
-    image_sha=$(image_label "codeo-dev:$name" codeo.dockerfile.sha256)
-    image_ref=$(image_label "codeo-dev:$name" codeo.ref)
+    image_sha=$(image_label "$proj_codename-dev:$name" codeo.dockerfile.sha256)
+    image_ref=$(image_label "$proj_codename-dev:$name" codeo.ref)
     check_volume "$name" "$ref"
     # Last: the old container goes only once the image is built and the volume is known usable.
     if [[ "$rebuild" == 1 && "$state" != missing ]]; then
@@ -1807,7 +1822,7 @@ ensure_container() {
     local -a extra
     if [[ $kind == home ]]; then
         extra[0]=-v
-        extra[1]=codeo-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
+        extra[1]=$proj_codename-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
     else
         # On rebuild without composeFile, tear down any stale Compose sidecar stack left from a previous config.
@@ -1824,9 +1839,9 @@ ensure_container() {
     local run_rc=0
     { docker run -d --init --name "$name" --hostname "$name" "--memory=$cont_memory" ${extra[@]+"${extra[@]}"} ${cont_extra[@]+"${cont_extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
-        -v "$name:/workspaces" -v "codeo-gh-$slug:/home/dev/.config/gh" -v "codeo-git-$slug:/home/dev/.config/git" -v "codeo-gemini-$slug:/home/dev/.gemini" \
+        -v "$name:/workspaces" -v "$proj_codename-gh-$slug:/home/dev/.config/gh" -v "$proj_codename-git-$slug:/home/dev/.config/git" -v "$proj_codename-gemini-$slug:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
-        -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1 || run_rc=$?
+        -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "$proj_codename-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1 || run_rc=$?
     if [[ "$run_rc" -ne 0 ]]; then
         cap_step_settle fail
         cleanup_started_compose
@@ -1844,7 +1859,7 @@ ensure_container() {
     fi
     created_cleanup_name=''
     if [[ "$tracked" == 1 ]]; then
-        if [[ "$built" == 1 ]]; then track add "$n" image "codeo-dev:$name"; fi
+        if [[ "$built" == 1 ]]; then track add "$n" image "$proj_codename-dev:$name"; fi
         track add "$n" container "$name"
         track add "$n" volume "$name"
     fi
@@ -2009,13 +2024,13 @@ ensure_record() {
 # bring_up <suffix> <ref> <rebuild:0|1> <fresh_only:0|1> [yes:0|1]: the whole route for the container of <suffix> (home or an
 # issue number), shared by home and issue (fresh_only is 1 for issue: it refuses an existing container and a clone on another branch).
 bring_up() {
-    local folder=codeo-$1
+    local folder=$proj_codename-$1
     resolve_name "$1"
     cap_run_t0=$SECONDS
     cap_step_cur=0
     cap_step_tot=0
     ensure_container "$resolved_name" "$1" "$2" "$3" "$4" "${5:-0}" "$resolved_state"
-    ensure_record "$resolved_name" "codeo-dev:$resolved_name" "$created_now"
+    ensure_record "$resolved_name" "$proj_codename-dev:$resolved_name" "$created_now"
     ensure_clone "$resolved_name" "$folder" "$2" "$4"
     if [[ "$1" == home && "$cloned_now" == 0 ]]; then home_sync "$resolved_name" "$folder" --no-plugins; fi
     run_start "$resolved_name" "$folder"
@@ -2109,12 +2124,12 @@ ready_container() {
     fi
     case "$1" in
         home)
-            ready_title='codeo [home]'
+            ready_title="$proj_codename [home]"
             create="bash codeo-container.sh home"
             ;;
         '' | 0* | *[!0-9]*) usage ;;
         *)
-            ready_title="codeo [#$1]"
+            ready_title="$proj_codename [#$1]"
             create="bash codeo-container.sh issue $1 <branch>"
             ;;
     esac
@@ -2122,12 +2137,12 @@ ready_container() {
     caller_login=$(owner_raw) || exit 1
     resolve_name "$suffix"
     ready_name=$resolved_name
-    ready_folder=codeo-$suffix
+    ready_folder=$proj_codename-$suffix
     [[ "$resolved_state" != missing ]] || die "no container $ready_name: create it with '$create'"
     owner_gate "$ready_name"
     commit_override "$suffix"
     if [[ "$resolved_state" == stopped ]]; then docker start "$ready_name" >&2; fi
-    ensure_record "$ready_name" "codeo-dev:$ready_name" 0
+    ensure_record "$ready_name" "$proj_codename-dev:$ready_name" 0
 }
 
 # cmd_shell <args...>: shell home|<N>. Opens a login bash in the container's clone, starting the container

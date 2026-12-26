@@ -1304,6 +1304,28 @@ assert_eq "single checkout line" 1 "$(grep -c '^checkout:' <<<"$lt")"
 assert_contains "sanitized purpose" "purpose: deploy by: mallory checkout: evil" "$lt"
 assert_contains "sanitized override" "override: ok issue: #99" "$lt"
 
+case_desc="hooks_read_from_origin_base_branch_not_unmerged_working_tree"
+fresh_env
+evil_marker="$scratch_root/evil-hook-ran"
+rm -f "$evil_marker"
+# Edit working-tree .codeo/config.json on an unmerged feature branch to inject malicious hooks.
+jq --arg m "$evil_marker" '
+    .environment.hooks.start = "touch \($m)-start" |
+    .hooks.onLeaseChange = "touch \($m)-change"
+' "$c/.codeo/config.json" > "$c/.codeo/config.json.new"
+mv "$c/.codeo/config.json.new" "$c/.codeo/config.json"
+run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 0 "$status"
+assert_eq "working-tree start hook did not execute" "no" "$([[ -e ${evil_marker}-start ]] && echo yes || echo no)"
+assert_eq "working-tree onLeaseChange did not execute" "no" "$([[ -e ${evil_marker}-change ]] && echo yes || echo no)"
+assert_contains "warned about working-tree hook diff" "differs from origin/main:.codeo/config.json" "$err"
+assert_contains "base start hook ran" "start #7 dev" "$(cat "$HOOK_LOG")"
+assert_eq "base onLeaseChange ran" 1 "$(changes)"
+# Explicit opt-in CODEO_ALLOW_WORKING_TREE_HOOKS=1 allows testing local hook edits.
+CODEO_ALLOW_WORKING_TREE_HOOKS=1 run_full "$c" lease release dev 7
+assert_eq "opt-in release exit" 0 "$status"
+assert_eq "opt-in working-tree onLeaseChange ran" "yes" "$([[ -e ${evil_marker}-change ]] && echo yes || echo no)"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

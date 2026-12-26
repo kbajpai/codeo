@@ -432,7 +432,9 @@ if [[ -n ${REVIEW_READY:-} ]]; then
     : >"$REVIEW_READY"
     read -r -t 60 _ <>"$REVIEW_FIFO"
 fi
-if [[ $cfg_cmd == /* && -x $cfg_cmd ]]; then
+if [[ -n $cfg_cmd && $cfg_cmd != */* && $cfg_cmd != agy ]] && command -v "$cfg_cmd" >/dev/null 2>&1; then
+    "$cfg_cmd"
+elif [[ $cfg_cmd == /* && -x $cfg_cmd ]]; then
     "$cfg_cmd"
 else
     cat "$REVIEW_JSON"

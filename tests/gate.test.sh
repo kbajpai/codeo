@@ -1899,12 +1899,14 @@ t_failed_gate_log_on_stderr_has_no_control_characters() {
     assert_lacks "no bell" $'\a' "$err"
 }
 
-# Makes two programs that stand for the agy of a review: $scratch/agy-block prints a blocking finding and
-# $scratch/agy-empty prints a document with no findings.
+# Makes two programs on PATH that stand for the agy of a review: agy-block prints a blocking finding and
+# agy-empty prints a document with no findings.
 make_agy_programs() {
-    printf '#!/usr/bin/env bash\ncat <<'"'"'DOC'"'"'\n%s\nDOC\n' "$REVIEW_BLOCKING" >"$scratch/agy-block"
-    printf '#!/usr/bin/env bash\necho '"'"'{"summary":"","findings":[]}'"'"'\n' >"$scratch/agy-empty"
-    chmod +x "$scratch/agy-block" "$scratch/agy-empty"
+    mkdir -p "$scratch/agybin"
+    printf '#!/usr/bin/env bash\ncat <<'"'"'DOC'"'"'\n%s\nDOC\n' "$REVIEW_BLOCKING" >"$scratch/agybin/agy-block"
+    printf '#!/usr/bin/env bash\necho '"'"'{"summary":"","findings":[]}'"'"'\n' >"$scratch/agybin/agy-empty"
+    chmod +x "$scratch/agybin/agy-block" "$scratch/agybin/agy-empty"
+    case ":$gate_path:" in *":$scratch/agybin:"*) ;; *) gate_path="$scratch/agybin:$gate_path" ;; esac
 }
 
 # Sets review.agy.command in the trusted base branch (origin/main) config.
@@ -1920,16 +1922,16 @@ t_the_review_reads_the_gatekeepers_config_not_the_prs() {
     gate_setup '{"mode":"local","prReview":"required"}'
     gate_stub_review
     make_agy_programs
-    gatekeeper_agy_command "$scratch/agy-block"
+    gatekeeper_agy_command "agy-block"
     local pr_cfg
-    pr_cfg=$(jq -c --arg c "$scratch/agy-empty" '.review.agy.command = $c | .review.agy.model = "pr-model" | .plansDir = "src"' "$work/.codeo/config.json")
+    pr_cfg=$(jq -c --arg c "agy-empty" '.review.agy.command = $c | .review.agy.model = "pr-model" | .plansDir = "src"' "$work/.codeo/config.json")
     gate_pr 7 ".codeo/config.json=$pr_cfg"
     gate_run run 7
     assert_eq "rc: the gatekeeper's blocking agy decided" 1 "$rc"
     assert_contains "label removed" "--remove-label ready-to-merge" "$(gh_calls)"
     assert_contains "the finding is reported" "unchecked rm" "$(gh_comments 7)"
     assert_eq "the review was started under the gatekeeper's command, and the committed copy agrees" \
-        "$scratch/agy-block plans=" "$(cat "$GATE_LOG-config")"
+        "agy-block plans=" "$(cat "$GATE_LOG-config")"
 }
 
 t_the_gatekeepers_config_reaches_a_tree_without_one_or_with_a_link() {
@@ -1938,7 +1940,7 @@ t_the_gatekeepers_config_reaches_a_tree_without_one_or_with_a_link() {
         gate_setup '{"mode":"local","prReview":"required"}'
         gate_stub_review
         make_agy_programs
-        gatekeeper_agy_command "$scratch/agy-block"
+        gatekeeper_agy_command "agy-block"
         case $variant in
             deleted) gate_pr 7 "-.codeo/config.json" ;;
             symlink) gate_pr 7 ".codeo/config.json->$scratch/outside.json" ;;
@@ -1949,36 +1951,39 @@ t_the_gatekeepers_config_reaches_a_tree_without_one_or_with_a_link() {
         esac
         gate_run run 7
         assert_eq "[$variant] rc" 1 "$rc"
-        assert_eq "[$variant] the gatekeeper's command" "$scratch/agy-block plans=" "$(cat "$GATE_LOG-config")"
+        assert_eq "[$variant] the gatekeeper's command" "agy-block plans=" "$(cat "$GATE_LOG-config")"
         assert_eq "[$variant] nothing written through a link" "no" "$([[ -e $scratch/outside.json || -e $scratch/outdir/config.json ]] && echo yes || echo no)"
     done
 }
 
 t_a_relative_agy_command_is_refused_before_the_review_runs() {
-    gate_setup '{"mode":"local","prReview":"required"}'
-    gate_stub_review
-    gate_pr 7
-    gatekeeper_agy_command "./bin/agy"
-    gate_run run 7
-    assert_eq "rc" 4 "$rc"
-    assert_contains "message" "codeo gate: review: review.agy.command \"./bin/agy\" is a relative path" "$err"
-    assert_contains "keeps its label" "PR #7 keeps its label" "$err"
-    assert_eq "no gh write" "" "$(gh_writes)"
-    assert_eq "review.sh not started" "" "$(review_log)"
-    assert_clean "relative command"
+    local bad
+    for bad in "./bin/agy" "/opt/agy"; do
+        gate_setup '{"mode":"local","prReview":"required"}'
+        gate_stub_review
+        gate_pr 7
+        gatekeeper_agy_command "$bad"
+        gate_run run 7
+        assert_eq "[$bad] rc" 4 "$rc"
+        assert_contains "[$bad] message" "codeo gate: review: review.agy.command \"$bad\" must be a bare executable name on PATH" "$err"
+        assert_contains "[$bad] keeps its label" "PR #7 keeps its label" "$err"
+        assert_eq "[$bad] no gh write" "" "$(gh_writes)"
+        assert_eq "[$bad] review.sh not started" "" "$(review_log)"
+        assert_clean "path command $bad"
+    done
     gate_setup '{"mode":"local","prReview":"advisory"}'
     gate_stub_review
     gate_pr 7
     gatekeeper_agy_command "bin/agy"
     gate_run run 7
     assert_eq "advisory: rc" 0 "$rc"
-    assert_contains "advisory: noted" "codeo gate: review (advisory): review.agy.command \"bin/agy\" is a relative path" "$err"
+    assert_contains "advisory: noted" "codeo gate: review (advisory): review.agy.command \"bin/agy\" must be a bare executable name on PATH" "$err"
     assert_eq "advisory: review.sh not started" "" "$(review_log)"
 }
 
 t_a_bare_or_absolute_agy_command_is_accepted() {
     local c
-    for c in agy "$scratch/agy-empty"; do
+    for c in agy "agy-empty"; do
         gate_setup '{"mode":"local","prReview":"required"}'
         gate_stub_review
         make_agy_programs
@@ -2726,17 +2731,17 @@ t_gate_reads_gate_and_review_strictly_from_main_wt() {
     gate_setup '{"mode":"local","prReview":"required","requireApproval":true,"allowHostRunner":true}'
     gate_stub_review
     make_agy_programs
-    gatekeeper_agy_command "$scratch/agy-block"
+    gatekeeper_agy_command "agy-block"
     gate_pr 7
     gh_pr_edit 7 '.reviewDecision="APPROVED"'
     # Tamper with the invoking working tree's .codeo/config.json (uncommitted): disable prReview,
     # swap review.agy.command to agy-empty, and disable requireApproval. $main_wt MUST win!
-    jq --arg c "$scratch/agy-empty" '.gate.prReview = "off" | .gate.requireApproval = false | .review.agy.command = $c' \
+    jq --arg c "agy-empty" '.gate.prReview = "off" | .gate.requireApproval = false | .review.agy.command = $c' \
         "$work/.codeo/config.json" >"$scratch/cfg.tmp"
     mv "$scratch/cfg.tmp" "$work/.codeo/config.json"
     gate_run run 7 --dry-run
     assert_eq "rc: trusted main_wt blocking review won" 1 "$rc"
-    assert_eq "review used main_wt command" "$scratch/agy-block plans=" "$(cat "$GATE_LOG-config")"
+    assert_eq "review used main_wt command" "agy-block plans=" "$(cat "$GATE_LOG-config")"
 
     # Also verify dirty working tree disabling requireApproval cannot bypass main_wt requireApproval=true!
     gh_pr_edit 7 '.reviewDecision="REVIEW_REQUIRED"'

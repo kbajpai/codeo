@@ -99,9 +99,15 @@ assert_eq "invalid CODEO_HOST_MODE exit 2" 2 "$rc"
 
 assert_eq "default cross-engine off" "off" "$(cd "$repo" && bash "$plugin_root/scripts/host.sh" cross-engine)"
 assert_eq "CODEO_CROSS_ENGINE=1 enables" "on" "$(cd "$repo" && CODEO_CROSS_ENGINE=1 bash "$plugin_root/scripts/host.sh" cross-engine)"
+# Working-tree review.crossEngine: true must NOT authorize cross-engine execution on its own.
 printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main","review":{"crossEngine":true}}\n' >"$repo/.codeo/config.json"
-assert_eq "config review.crossEngine=true enables" "on" "$(cd "$repo" && bash "$plugin_root/scripts/host.sh" cross-engine)"
-assert_eq "CODEO_CROSS_ENGINE=0 beats config" "off" "$(cd "$repo" && CODEO_CROSS_ENGINE=0 bash "$plugin_root/scripts/host.sh" cross-engine)"
+assert_eq "working-tree review.crossEngine=true stays off" "off" "$(cd "$repo" && bash "$plugin_root/scripts/host.sh" cross-engine)"
+# User-local ~/.config/codeo/review.json opt-in enables cross-engine, and CODEO_CROSS_ENGINE=0 beats it.
+mkdir -p "$XDG_CONFIG_HOME/codeo"
+printf '{"crossEngine":true}\n' >"$XDG_CONFIG_HOME/codeo/review.json"
+assert_eq "user-local review.json enables" "on" "$(cd "$repo" && bash "$plugin_root/scripts/host.sh" cross-engine)"
+assert_eq "CODEO_CROSS_ENGINE=0 beats user-local review.json" "off" "$(cd "$repo" && CODEO_CROSS_ENGINE=0 bash "$plugin_root/scripts/host.sh" cross-engine)"
+rm -f "$XDG_CONFIG_HOME/codeo/review.json"
 printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main"}\n' >"$repo/.codeo/config.json"
 
 # Plugin root resolves without CLAUDE_PLUGIN_ROOT set (via agy plugins dir or script location).
@@ -246,7 +252,10 @@ assert_eq "agy Stop fullyIdle=true clears" "clear" "$(cat "$l_log")"
 
 # 5. Single-engine claude mode blocks cross-engine agy in review.sh, wiki.sh, gate.sh, and doctor.sh.
 case_desc=single_engine_claude_blocks_agy
-stub_agy="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+mkdir -p "$scratch/stubbin"
+ln -sf "$plugin_root/tests/fixtures/agy/stub-agy.sh" "$scratch/stubbin/stub-agy"
+export PATH="$scratch/stubbin:$PATH"
+stub_agy="stub-agy"
 s2="$scratch/se-repo"
 git init -q -b main "$s2"
 mkdir -p "$s2/.codeo"

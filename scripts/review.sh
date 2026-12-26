@@ -125,12 +125,13 @@ backend_setting() {
     esac
 }
 
-# backend_command <backend>: review.<backend>.command (default <backend>). Resolves relative paths with a slash.
+# backend_command <backend>: review.<backend>.command (default <backend>). Must be a bare executable name on PATH
+# (paths containing '/', '.', '..', whitespace, or control characters are forbidden in repo config).
 backend_command() {
     local b=$1 command
     command=$(backend_setting "$b" command "$b") || exit $?
-    if [[ "$command" == */* && "$command" != /* ]]; then
-        command=$(realpath -m -- "$command" 2> /dev/null || echo "$PWD/$command")
+    if [[ "$command" == */* || "$command" == . || "$command" == .. || "$command" == *[[:space:]]* || "$command" == *[[:cntrl:]]* ]]; then
+        bad_setting "review.$b.command must be a bare executable name on PATH (paths containing '/' are forbidden: '$command')"
     fi
     printf '%s\n' "$command"
 }
@@ -327,9 +328,7 @@ status() {
     b=$(resolve_backend 2> /dev/null) || b=agy
     command=$(backend_command "$b" 2> /dev/null) || command=$b
     model=$(backend_setting "$b" model "" 2> /dev/null) || model=""
-    if [[ "$command" == */* ]]; then
-        [[ -x "$command" && -f "$command" ]] && installed=yes
-    elif command -v -- "$command" > /dev/null 2>&1; then
+    if command -v -- "$command" > /dev/null 2>&1; then
         installed=yes
     fi
     if [[ "$installed" == yes ]]; then

@@ -323,7 +323,7 @@ case "\${1:-} \${2:-}" in
 esac
 FAKE
     for f in .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh \
-        .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .sbx/codeo-sandbox.sh; do
+        .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .sbx/codeo-sandbox.sh; do
         printf '#!/usr/bin/env bash\n# %s at %s\n' "${f##*/}" "$tag" >"$dir/$f"
     done
     printf '.TH CODEO 1 %s\n.SH NAME\ncodeo \\- test\n' "$tag" >"$dir/.devcontainer/codeo.1"
@@ -331,7 +331,7 @@ FAKE
     sums=""
     for f in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
         .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh \
-        .sbx/codeo-sandbox.sh .devcontainer/codeo.1 install.sh; do
+        .devcontainer/codeo-worktree.sh .sbx/codeo-sandbox.sh .devcontainer/codeo.1 install.sh; do
         if command -v sha256sum >/dev/null 2>&1; then
             hash=$(sha256sum "$dir/$f" | cut -d' ' -f1) # gnu-free: ok
         else
@@ -2129,7 +2129,7 @@ t_fixture_serves_a_release() {
     STUB_DIR="$STUB_DIR" PATH="$in_dir/bin" curl -fsSL -o "$in_dir/z" "$base/v1.1.1/SHA256SUMS" || rc=$?
     [[ $rc == 28 ]] || fail "curl-exit gave $rc, not 28"
     [[ $(wc -l <"$STUB_DIR/curl-calls") -eq 4 ]] || fail "curl-calls does not hold the four calls"
-    [[ $(wc -l <"$STUB_DIR/release/v1.1.1/SHA256SUMS") -eq 9 ]] || fail "SHA256SUMS does not list nine files"
+    [[ $(wc -l <"$STUB_DIR/release/v1.1.1/SHA256SUMS") -eq 10 ]] || fail "SHA256SUMS does not list ten files"
     grep -q 'refs/tags/v1.1.1$' "$STUB_DIR/tags" || fail "tag not appended"
     if command -v sha256sum >/dev/null 2>&1; then
         (cd "$STUB_DIR/release/v1.1.1" && sha256sum -c SHA256SUMS >/dev/null) || fail "sha256sum -c failed" # gnu-free: ok
@@ -2138,9 +2138,10 @@ t_fixture_serves_a_release() {
     fi
 }
 
-# cli_paths: the eight repo paths the CLI half fetches, and cli_dests: where each lands under $in_dir/home.
+# cli_paths: the nine repo paths the CLI half fetches, and cli_dests: where each lands under $in_dir/home.
 cli_paths=(.devcontainer/codeo .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh
-    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1)
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh
+    .devcontainer/codeo.1)
 
 # cli_dest <repo-path>: the installed path of a repo path under the scratch home.
 cli_dest() {
@@ -2178,7 +2179,7 @@ t_cli_only_installs_without_claude_or_jq() {
 
 t_cli_sums_mismatch_changes_nothing() {
     local bad old
-    for bad in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+    for bad in .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1; do
         in_setup cli_mismatch; in_mode=''
         in_release v1.1.1 --bad-hash "$bad"
         seed_launcher codeo kbajpai/codeo
@@ -2256,21 +2257,21 @@ t_cli_old_release_skips_serve_and_pool() {
     in_setup cli_old_release; in_mode=''
     in_release v1.1.1 --omit .devcontainer/codeo-serve.sh
     local f
-    for f in .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/v1.1.1/$f"; done
-    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
+    for f in .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/v1.1.1/$f"; done
+    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo-worktree.sh/d;/codeo.1/d' "$STUB_DIR/release/v1.1.1/SHA256SUMS"
     in_run --cli-only
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
-    for f in codeo-serve.sh codeo-pool.sh codeo.1; do
+    for f in codeo-serve.sh codeo-pool.sh codeo-worktree.sh codeo.1; do
         [[ $in_err == *"install: $f is not in v1.1.1; skipped"* ]] || fail "no skip note for $f: $in_err"
     done
     [[ -x $in_dir/home/codeo/codeo-host.sh && -x $in_dir/home/.local/bin/codeo ]] || fail "other files not installed"
-    [[ ! -e $in_dir/home/codeo/codeo-pool.sh && ! -e $in_dir/home/.local/share/man ]] || fail "a skipped file was written"
+    [[ ! -e $in_dir/home/codeo/codeo-pool.sh && ! -e $in_dir/home/codeo/codeo-worktree.sh && ! -e $in_dir/home/.local/share/man ]] || fail "a skipped file was written"
 }
 
 t_cli_listed_optional_file_404_refused() {
     # A helper the release's SHA256SUMS lists must be served: skipping it would let `codeo serve` fetch it from main unchecked.
     local f name
-    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1; do
         name=${f##*/}
         in_setup "cli_listed_404_$name"; in_mode=''
         in_release v1.1.1 --omit "$f"
@@ -2366,7 +2367,7 @@ t_cli_rerun_is_a_noop() {
     [[ $in_out != *'install: wrote'* ]] || fail "a wrote line on a no-op: $in_out"
     while read -r d; do after+="$d $(mtime "$d")"$'\n'; done < <(cli_all_dests)
     [[ $before == "$after" ]] || fail "mtimes moved: $before vs $after"
-    [[ $(cli_all_dests | wc -l) -eq 10 ]] || fail "not ten destinations"
+    [[ $(cli_all_dests | wc -l) -eq 11 ]] || fail "not eleven destinations"
 }
 
 t_cli_different_file_is_replaced() {
@@ -2676,7 +2677,7 @@ t_cli_path_hint() {
     # no profile was written: only the ten files
     local n
     n=$(find "$in_dir/home" -type f | wc -l)
-    [[ $n -eq 10 ]] || fail "$n files under home, want 10: $(find "$in_dir/home" -type f)"
+    [[ $n -eq 11 ]] || fail "$n files under home, want 11: $(find "$in_dir/home" -type f)"
 }
 
 t_cli_upgrade_prints_no_setup_hint() {
@@ -3045,8 +3046,8 @@ t_private_rejected_file_then_raw_404_fails() {
 private_old_release() {
     local f
     in_release "$1"
-    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/$1/$f"; done
-    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo.1/d' "$STUB_DIR/release/$1/SHA256SUMS"
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1; do rm -f "$STUB_DIR/release/$1/$f"; done
+    in_sed '/codeo-serve.sh/d;/codeo-pool.sh/d;/codeo-worktree.sh/d;/codeo.1/d' "$STUB_DIR/release/$1/SHA256SUMS"
 }
 
 t_private_stale_token_old_release_skips_optional_files() {
@@ -3057,7 +3058,7 @@ t_private_stale_token_old_release_skips_optional_files() {
     GH_TOKEN=$private_tok
     in_run --cli-only
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
-    for f in codeo-serve.sh codeo-pool.sh codeo.1; do
+    for f in codeo-serve.sh codeo-pool.sh codeo-worktree.sh codeo.1; do
         [[ $in_err == *"install: $f is not in v1.1.1; skipped"* ]] || fail "no skip note for $f: $in_err"
     done
     [[ -x $in_dir/home/codeo/codeo-host.sh && -x $in_dir/home/.local/bin/codeo ]] || fail "other files not installed"
@@ -3085,7 +3086,7 @@ t_private_stale_token_optional_file_public_5xx_dies() {
 
 t_private_stale_token_listed_optional_file_404_dies() {
     local f name
-    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1; do
+    for f in .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1; do
         name=${f##*/}
         in_setup "private_stale_listed_$name"; in_mode=''
         in_release v1.1.1 --omit "$f"

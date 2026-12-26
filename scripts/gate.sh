@@ -1736,8 +1736,8 @@ review_prepare() {
     local b cmd dir=$trial_wt/.codeo
     b=$(review_backend_cfg) || return 1
     cmd=$(gate_cfg ".review.$b.command")
-    if [[ $cmd == */* && $cmd != /* ]]; then
-        REVIEW_PREP_ERR="review.$b.command \"$cmd\" is a relative path, which would resolve inside the pull request's tree; use a bare name on PATH or an absolute path"
+    if [[ $cmd == */* || $cmd == . || $cmd == .. || $cmd == *[[:space:]]* || $cmd == *[[:cntrl:]]* ]]; then
+        REVIEW_PREP_ERR="review.$b.command \"$cmd\" must be a bare executable name on PATH (paths containing '/' are forbidden)"
         return 1
     fi
     # a link in the way (the PR's own) is removed, never written through

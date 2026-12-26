@@ -25,18 +25,30 @@ close_marker='<!-- /codeo: how-to-start -->'
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# A scratch repo; prints its path.
+# A scratch repo with origin/main; prints its path.
 make_repo() {
-    local dir
+    local dir origin
+    origin=$(mktemp -d "$scratch/origin.XXXXXX")
+    git -C "$origin" init -q --bare -b main
     dir=$(mktemp -d "$scratch/repo.XXXXXX")
-    git -C "$dir" init -q
+    git -C "$dir" init -q -b main
+    git -C "$dir" remote add origin "$origin"
+    mkdir -p "$dir/.codeo"
+    printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main"}\n' >"$dir/.codeo/config.json"
+    git -C "$dir" add .codeo/config.json
+    git -C "$dir" -c user.name=t -c user.email=t@t commit -q -m init
+    git -C "$dir" push -q -u origin main
+    git -C "$dir" remote set-head origin main
     echo "$dir"
 }
 
-# Writes an overlay file. $1 = repo, $2 = skill, $3 = content (printf %b escapes honoured).
+# Writes an overlay file and commits it to origin/main.
 write_overlay() {
     mkdir -p "$1/.codeo/overlays"
     printf '%b' "$3" > "$1/.codeo/overlays/$2.md"
+    git -C "$1" add ".codeo/overlays/$2.md"
+    git -C "$1" -c user.name=t -c user.email=t@t commit -q -m "overlay $2"
+    git -C "$1" push -q origin main
 }
 
 # Runs issue-start.sh in a repo, capturing stdout, stderr and the exit code in $out, $err, $rc.
