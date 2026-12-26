@@ -432,7 +432,44 @@ case_group_is_ended_before_boundary_down() {
     assert_has userdel-last "userdel" "$(last_call)"
 }
 
-for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup case_boundary_runs_in_a_second_directory case_fallback_runs_in_the_staging_directory case_tmpdir_inside_the_checkout_falls_back case_cleanup_does_not_follow_a_replaced_directory case_fallback_cleanup_does_not_follow_a_replaced_directory case_group_is_ended_before_boundary_down; do
+case_require_boundary_usage_and_fail_closed() {
+    local repo agy
+    reset_world
+    agy=$(new_agy ok)
+    repo=$(new_repo "$agy")
+
+    # --require-boundary without --boundary exits 2
+    run_review "$repo" run --require-boundary qc file.txt
+    assert_eq no-profile-exit 2 "$rc"
+    assert_has no-profile-msg "--require-boundary requires --boundary" "$err"
+
+    # --require-boundary given twice exits 2
+    run_review "$repo" run --boundary b --require-boundary --require-boundary qc file.txt
+    assert_eq twice-exit 2 "$rc"
+
+    # manifest names required fail-closed boundary
+    run_review "$repo" manifest --boundary b --require-boundary qc file.txt
+    assert_eq manifest-exit 0 "$rc"
+    assert_has manifest-line "review:   agy boundary: profile b (required; fails closed when a check fails)" "$out"
+
+    # when boundary setup fails, --require-boundary fails closed (exit 13) and never runs agy
+    : > "$agy_log"
+    touch "$shims/flag.sudo"
+    run_review "$repo" run --boundary b --require-boundary qc file.txt
+    assert_eq fail-closed-exit 13 "$rc"
+    assert_has fail-closed-msg "codeo: agy not run: boundary required — sudo — " "$err"
+    assert_eq agy-never-ran "" "$(cat "$agy_log")"
+    assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
+
+    # when boundary setup succeeds, --require-boundary runs as the throwaway user
+    rm -f "$shims/flag.sudo"
+    run_review "$repo" run --boundary b --require-boundary qc file.txt
+    assert_eq ok-exit 0 "$rc"
+    assert_has ok-boundary "review: agy boundary: profile b, as codeo-agy-" "$err"
+    assert_has ok-as-user "as=codeo-agy-" "$(cat "$agy_log")"
+}
+
+for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup case_boundary_runs_in_a_second_directory case_fallback_runs_in_the_staging_directory case_tmpdir_inside_the_checkout_falls_back case_cleanup_does_not_follow_a_replaced_directory case_fallback_cleanup_does_not_follow_a_replaced_directory case_group_is_ended_before_boundary_down case_require_boundary_usage_and_fail_closed; do
     case_desc=$c
     "$c"
 done

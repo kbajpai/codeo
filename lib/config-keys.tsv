@@ -65,6 +65,8 @@ models.agy
 models.agy.subagent
 models.agy.reviewer
 review
+review.allowPaths
+review.allowPaths.[]
 review.backend
 review.crossEngine
 review.agy
@@ -137,6 +139,7 @@ gate.macHost
 gate.macMode
 gate.prReview
 gate.queueLabel
+gate.gatekeeper
 modules
 modules.[]
 wiki

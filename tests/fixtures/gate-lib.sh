@@ -299,7 +299,7 @@ case "$1 $2" in
         done
         [[ ! -f $GH_STATE/comment-fail ]] || exit 1
         if [[ -n $bfile && -f $GH_STATE/pr-$n.json ]]; then
-            jq --rawfile b "$bfile" '.comments = ((.comments // []) + [{body: $b}])' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" &&
+            jq --rawfile b "$bfile" '.comments = ((.comments // []) + [{author: {login: "dev"}, body: $b}])' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" &&
                 mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
         fi
         ;;

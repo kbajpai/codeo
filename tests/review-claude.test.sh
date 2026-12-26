@@ -189,6 +189,11 @@ t_readonly_argv_and_env_strip() {
         CLAUDE_PROJECT_DIR=/secret/repo \
         CLAUDE_PLUGIN_ROOT=/secret/plugin \
         CLAUDE_CODE_SESSION_ID=sess-123 \
+        AWS_SECRET_ACCESS_KEY=aws_secret_stripped \
+        DATABASE_URL=postgres://user:pass@host/db \
+        GOOGLE_APPLICATION_CREDENTIALS=/secret/gcp-sa.json \
+        STRIPE_API_KEY=sk_live_secret_stripped \
+        UNRELATED_HOST_VAR=host_stripped \
         CLAUDE_CONFIG_DIR="$scratch/ccfg" \
         CLAUDE_CODE_OAUTH_TOKEN=oauth_kept \
         ANTHROPIC_API_KEY=sk_ant_kept \
@@ -219,6 +224,11 @@ t_readonly_argv_and_env_strip() {
     assert_not_contains "CLAUDE_PROJECT_DIR stripped" "CLAUDE_PROJECT_DIR=" "$slog"
     assert_not_contains "CLAUDE_PLUGIN_ROOT stripped" "CLAUDE_PLUGIN_ROOT=" "$slog"
     assert_not_contains "CLAUDE_CODE_SESSION_ID stripped" "CLAUDE_CODE_SESSION_ID=" "$slog"
+    assert_not_contains "AWS_SECRET_ACCESS_KEY stripped" "AWS_SECRET_ACCESS_KEY=" "$slog"
+    assert_not_contains "DATABASE_URL stripped" "DATABASE_URL=" "$slog"
+    assert_not_contains "GOOGLE_APPLICATION_CREDENTIALS stripped" "GOOGLE_APPLICATION_CREDENTIALS=" "$slog"
+    assert_not_contains "STRIPE_API_KEY stripped" "STRIPE_API_KEY=" "$slog"
+    assert_not_contains "UNRELATED_HOST_VAR stripped" "UNRELATED_HOST_VAR=" "$slog"
     assert_contains "CLAUDE_CONFIG_DIR kept" "CLAUDE_CONFIG_DIR=$scratch/ccfg" "$slog"
     assert_contains "CLAUDE_CODE_OAUTH_TOKEN kept" "CLAUDE_CODE_OAUTH_TOKEN=oauth_kept" "$slog"
     assert_contains "ANTHROPIC_API_KEY kept" "ANTHROPIC_API_KEY=sk_ant_kept" "$slog"

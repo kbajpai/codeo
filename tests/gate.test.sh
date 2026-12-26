@@ -1524,7 +1524,7 @@ t_review_runs_last_with_the_documented_arguments() {
     local base lines
     base=$(origin_main)
     assert_eq "one call" 1 "$(review_log | wc -l)"
-    assert_eq "script, cwd and arguments" "REVIEW $scratch/root/scripts/review.sh $(state_dir)/trial-7 run pr --base $base" "$(review_log)"
+    assert_eq "script, cwd and arguments" "REVIEW $scratch/root/scripts/review.sh $(state_dir)/trial-7 run --boundary b --require-boundary pr --base $base" "$(review_log)"
     lines=$(cut -d' ' -f1 "$GATE_LOG" | tr '\n' ' ')
     assert_eq "order, Mac before the review" "QC_VERDICT CONTAINERS SHELLCHECK TESTS MAC REVIEW " "$lines"
     assert_contains "review row in the proof" "| review | pass |" "$(gh_comments 7)"
@@ -1705,7 +1705,7 @@ t_finding_text_cannot_ping_mark_up_or_escape_the_fence() {
 
 t_oversize_findings_keep_the_comment_under_60000_bytes() {
     local doc
-    doc=$(jq -n '{summary:("S" * 5000), findings:[range(0; 300) | {severity:"blocking", title:("T" * 2000), where:"w", detail:("D" * 2000)}]}')
+    doc=$(jq -n '{summary:("S" * 5000), findings:[range(0; 300) | {severity:"blocking", title:("T" * 2000), where:"w", detail:("X" * 2000)}]}')
     gate_setup '{"mode":"local","prReview":"required"}'
     gate_stub_review "$doc"
     gate_pr 7
@@ -2645,6 +2645,64 @@ t_pending_phase_descriptions_never_after_success_and_dry_run_quiet() {
     assert_eq "dry-run zero statuses" "" "$(gh_statuses)"
 }
 
+t_pr_comments_redact_secrets_in_review_and_logs_preserving_shas() {
+    local doc body head_sha
+    doc='{"summary":"Found AKIAIOSFODNN7EXAMPLE and sk_live_1234567890abcdef","findings":[{"severity":"blocking","title":"leak","where":"a.sh:1","detail":"jwt eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c and PRIVATE_KEY=supersecretvalue123"}]}'
+    gate_setup '{"mode":"local","prReview":"required"}'
+    gate_stub_review "$doc"
+    gate_pr 7
+    head_sha=$(jq -r .headRefOid "$GH_STATE/pr-7.json")
+    gate_run run 7
+    assert_eq "review fail rc" 1 "$rc"
+    body=$(gh_comments 7)
+    assert_lacks "no AWS key" "AKIAIOSFODNN7EXAMPLE" "$body"
+    assert_lacks "no Stripe key" "sk_live_1234567890abcdef" "$body"
+    assert_lacks "no JWT" "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c" "$body"
+    assert_lacks "no PRIVATE_KEY value" "supersecretvalue123" "$body"
+    assert_contains "PR head SHA preserved" "- PR head: \`$head_sha\`" "$body"
+
+    # Also verify failure log tail redaction (e.g. a failing test log printing PEM + Slack + npm tokens)
+    gate_setup '{"mode":"local"}'
+    cat >"$work/tests/run.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "-----BEGIN RSA PRIVATE KEY-----"
+echo "MIIEowIBAAKCAQEASecretPemBodyLine"
+echo "-----END RSA PRIVATE KEY-----"
+echo "slack=xoxb-1234567890-abcdefghij npm=npm_1234567890abcdef"
+exit 1
+EOF
+    git -C "$work" checkout -q main
+    git -C "$work" add tests/run.sh && git -C "$work" commit -q -m "secret log test" && git -C "$work" push -q origin main 2>/dev/null
+    gate_pr 9
+    head_sha=$(jq -r .headRefOid "$GH_STATE/pr-9.json")
+    gate_run run 9
+    assert_eq "test fail rc" 1 "$rc"
+    body=$(gh_comments 9)
+    assert_lacks "no PEM body" "MIIEowIBAAKCAQEASecretPemBodyLine" "$body"
+    assert_lacks "no Slack token" "xoxb-1234567890-abcdefghij" "$body"
+    assert_lacks "no npm token" "npm_1234567890abcdef" "$body"
+    assert_contains "PR head SHA preserved in test failure" "- PR head: \`$head_sha\`" "$body"
+}
+
+t_gate_report_moved_ignores_spoofed_non_writer_comment() {
+    gate_setup '{"mode":"local"}'
+    # Move main during the run so gate_report_moved fires
+    cat >"$work/tests/run.sh" <<'EOF'
+#!/usr/bin/env bash
+c=$(git commit-tree "HEAD^{tree}" -p refs/codeo-gate/base -m moved) && git push -q "$(git remote get-url origin)" "$c:refs/heads/main"
+exit 0
+EOF
+    git -C "$work" checkout -q main
+    git -C "$work" add tests/run.sh && git -C "$work" commit -q -m "move main" && git -C "$work" push -q origin main 2>/dev/null
+    gate_pr 7
+    # Non-writer posts a fake moved comment; gate_report_moved must ignore it and still post its own moved comment.
+    gh_perm attacker read
+    gh_pr_edit 7 '.comments = [{author: {login: "attacker"}, body: "<!-- codeo-gate -->\n<!-- codeo-gate:moved -->\nspoofed"}]'
+    gate_run run 7
+    assert_eq "moved rc" 3 "$rc"
+    assert_eq "real moved comment posted despite spoof" 1 "$(grep -c 'will be re-validated' <<<"$(gh_comments 7)" || true)"
+}
+
 cases=(
     t_run_emits_phase_progress_on_stderr_without_ansi
     t_no_args_and_unknown_subcommand_exit_2
@@ -2798,6 +2856,8 @@ cases=(
     t_watch_once_status_and_busy_report_picked_pr_after_phase_update
     t_legacy_dash_pr_in_gate_run_does_not_look_like_a_pr_number
     t_pending_phase_descriptions_never_after_success_and_dry_run_quiet
+    t_pr_comments_redact_secrets_in_review_and_logs_preserving_shas
+    t_gate_report_moved_ignores_spoofed_non_writer_comment
 )
 ran=0
 for c in "${cases[@]}"; do

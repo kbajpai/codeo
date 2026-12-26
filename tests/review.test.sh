@@ -215,24 +215,25 @@ run_uses_gtimeout_when_timeout_is_absent() {
     assert_eq prefers-timeout "timeout -k 5 630 $stub --output-format" "${first%% json*}"
 }
 
-# with_host_credentials <command>...: run the command with every variable agy must not see, and three it must.
+# with_host_credentials <command>...: run the command with host secrets and unrelated variables that
+# the strict env -i allowlist must strip.
 with_host_credentials() {
     CLAUDE_PROJECT_DIR=/secret/project CLAUDE_PLUGIN_ROOT=/secret/plugin ANTHROPIC_API_KEY=sk-secret-anthropic \
         GH_TOKEN=secret-gh GITHUB_TOKEN=secret-github GH_ENTERPRISE_TOKEN=secret-ghe GITHUB_ENTERPRISE_TOKEN=secret-ghes \
         CODEO_PROJECT_ROOT=/secret/root CLAUDE_EMPTY='' \
+        AWS_SECRET_ACCESS_KEY=aws-secret-value DATABASE_URL=postgres://u:secret@db/app \
+        GOOGLE_APPLICATION_CREDENTIALS=/secret/gcp.json STRIPE_API_KEY=sk_live_secret12345678 \
         CLAUDECODE=1 GH_TOKEN_EXTRA=keep KEEP_ME=kept "$@"
 }
 
-# assert_agy_env <dump>: the dump holds none of the stripped names or their values, and still holds the rest.
+# assert_agy_env <dump>: the dump holds only allowlisted OS/stub variables and none of the host secrets.
 assert_agy_env() {
     local dump=$1
     assert_eq dumped yes "$([[ -s "$dump" ]] && echo yes || echo no)"
-    assert_eq no-stripped-name "" "$(grep -E '^(CODEO_|CLAUDE_|ANTHROPIC_)|^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN)=' "$dump" || true)"
+    assert_eq no-stripped-name "" "$(grep -E '^(CODEO_|CLAUDE_|ANTHROPIC_)|^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN|AWS_SECRET_ACCESS_KEY|DATABASE_URL|GOOGLE_APPLICATION_CREDENTIALS|STRIPE_API_KEY|CLAUDECODE|GH_TOKEN_EXTRA|KEEP_ME)=' "$dump" || true)"
     assert_eq no-secret-value "" "$(grep -e secret -e /secret/ "$dump" || true)"
     assert_eq home "HOME=$HOME" "$(grep '^HOME=' "$dump")"
     assert_eq path "PATH=$PATH" "$(grep '^PATH=' "$dump")"
-    assert_eq unrelated "KEEP_ME=kept" "$(grep '^KEEP_ME=' "$dump")"
-    assert_eq lookalike "CLAUDECODE=1" "$(grep -E '^(CLAUDECODE|GH_TOKEN_EXTRA)=' "$dump" | sort)"
 }
 
 run_strips_host_credentials_from_agys_environment() {
@@ -1196,7 +1197,7 @@ usage_error_exits_2() {
     rc=0
     out=$(cd "$repo" && bash "$script" bogus 2>&1) || rc=$?
     assert_eq exit 2 "$rc"
-    assert_eq usage "usage: review.sh settings [--backend <agy|claude>] [<point>] | default | status [--backend <agy|claude>] | manifest [--backend <agy|claude>] [--boundary <a|b>] <point> <file>... | run [--backend <agy|claude>] [--boundary <a|b>] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" "$out"
+    assert_eq usage "usage: review.sh settings [--backend <agy|claude>] [<point>] | default | status [--backend <agy|claude>] | manifest [--backend <agy|claude>] [--boundary <a|b>] [--require-boundary] <point> <file>... | run [--backend <agy|claude>] [--boundary <a|b>] [--require-boundary] <point> <file>... (point: qc, plan, issue, triage, wiki, map, tests or pr; pr takes [--base <ref>] and its files are optional)" "$out"
 }
 
 path_without_hides_a_stub_named_agy() {
@@ -1277,13 +1278,15 @@ run_keeps_another_sessions_directory_when_the_answer_names_its_own() {
 }
 
 run_removes_every_new_directory_when_there_is_no_answer() {
+    # When multiple concurrent fresh brain directories exist and no conversation_id was answered,
+    # remove_run_state must NOT wipe unrelated concurrent agy sessions (#617).
     local repo work log out err mine other old
     brain_setup '"timeout":1'
     CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_BRAIN_MARK="$work/made" AGY_STUB_MODE=sleep AGY_STUB_BRAIN=$mine AGY_STUB_BRAIN_OTHER=$other run_split "$repo" qc "$work/criteria.md"
     assert_eq exit 12 "$rc"
     assert_eq stub-made-it yes "$([[ -e "$work/made" ]] && echo yes || echo no)"
-    assert_eq mine no "$(brain_exists "$mine")"
-    assert_eq other no "$(brain_exists "$other")"
+    assert_eq mine-preserved yes "$(brain_exists "$mine")"
+    assert_eq other-preserved yes "$(brain_exists "$other")"
     assert_eq old yes "$(brain_exists "$old")"
 }
 
@@ -2298,8 +2301,8 @@ qc_prompt_and_skills_wire_boundary_and_dual_summary() {
     local prompt
     prompt=$(cat "$plugin_root/lib/review/prompt-qc.txt")
     [[ "$prompt" == *"non-blocking"* && "$prompt" == *"runtime"* ]] || assert_eq prompt "mentions non-blocking runtime verification" "$prompt"
-    grep -qF 'review.sh" manifest --boundary b tests' "$plugin_root/skills/implement/SKILL.md" || assert_eq impl-m "boundary b manifest" "missing"
-    grep -qF 'review.sh" run --boundary b tests' "$plugin_root/skills/implement/SKILL.md" || assert_eq impl-r "boundary b run" "missing"
+    grep -qF 'review.sh" manifest --boundary b --require-boundary tests' "$plugin_root/skills/implement/SKILL.md" || assert_eq impl-m "boundary b require-boundary manifest" "missing"
+    grep -qF 'review.sh" run --boundary b --require-boundary tests' "$plugin_root/skills/implement/SKILL.md" || assert_eq impl-r "boundary b require-boundary run" "missing"
     grep -qF 'review.sh" manifest --boundary a qc' "$plugin_root/skills/qc/SKILL.md" || assert_eq qc-m "boundary a manifest" "missing"
     grep -qF 'review.sh" run --boundary a qc' "$plugin_root/skills/qc/SKILL.md" || assert_eq qc-r "boundary a run" "missing"
     grep -qF '#### Dual-review comparison' "$plugin_root/skills/qc/SKILL.md" || assert_eq qc-dual "Dual-review comparison heading" "missing"
