@@ -137,6 +137,27 @@ doing anything else (exits 0 immediately when `.codeo/config.json` has no `team`
 exit, report its `authz:` line and stop — nothing else is done; the engineer's words do not lift a
 team RBAC refusal.
 
+**Detect no-git mode.** Next, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/authz.sh" check git-push`
+(exits 0 immediately when `.codeo/config.json` has no `team` block, or when the caller holds
+`owner`, `sde`, or `sdet` with git push permission). If `authz.sh check git-push` exits non-zero
+(e.g. `stakeholder` / GitHub `triage` or `read` role), or if an `intake.sh` push fails with a
+repository push-permission refusal, run this skill in **no-git read/advisory mode**:
+- Operate through the GitHub Issues and Projects API without writing to `origin/codeo/intake` —
+  skip step 0's `intake.sh restore triage` / `intake.sh run-file triage` and skip every
+  `intake.sh commit triage` call in steps 4 and 6 so a non-push caller never fails on
+  `intake.sh commit`.
+- Collect open issues and board statuses via `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue list`
+  and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>` (if a local read-only checkout is
+  present, read-only `git show` / `triage-scan.sh` / `inflight.sh` / `intake.sh lease list`
+  sources may also be read; skip any git source that is unavailable and note it in the run summary).
+- Present the triage questions directly in the conversation. *File it* delegates to `/codeo:issue`
+  (which also runs in no-git mode). *Leave in the backlog* may call `board.sh set <N> backlog`
+  when the card is not already in Backlog. *Mark Ready* is gated by `team.guards.readyApprovers`
+  (default `owner`): if the caller is not a Ready approver, record an advisory recommendation for
+  an Owner rather than attempting the Ready move.
+- At step 6, skip writing `.codeo/intake/triage/ledger.md` and `intake.sh commit triage`; report
+  the advisory triage summary directly in the conversation.
+
 0. **Resume or start.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore triage` brings the
    folder to a clone that lacks it; an error saying there is no intake branch, or that it has no
    `triage` directory, means a first run: start a new run. Then run

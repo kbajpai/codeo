@@ -58,6 +58,23 @@ doing anything else (exits 0 immediately when `.codeo/config.json` has no `team`
 exit, report its `authz:` line and stop — nothing else is done; the engineer's words do not lift a
 team RBAC refusal.
 
+**Detect no-git mode.** Next, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/authz.sh" check git-push`
+(exits 0 immediately when `.codeo/config.json` has no `team` block, or when the caller holds
+`owner`, `sde`, or `sdet` with git push permission). If `authz.sh check git-push` exits non-zero
+(e.g. `stakeholder` / GitHub `triage` or `read` role), or if an `intake.sh` push fails with a
+repository push-permission refusal, run this skill in **no-git mode**:
+- Operate purely through the GitHub Issues and Projects API — never call `intake.sh draft-dir`,
+  `intake.sh restore`, or `intake.sh commit`, and never attempt to push to `origin/codeo/intake`.
+- Run the step 3 Q&A pass and the step 6 review gate directly in the conversation (all rules
+  `issue-01` through `issue-11` still apply; if no local clone is open, skip local code skimming
+  and note that in the summary).
+- At step 8, instead of committing `.codeo/intake/<N>/issue.md`, post the Q&A reasoning as a
+  collapsed `<details>` comment tagged with `<!-- codeo-intake-qa -->` on the newly created issue
+  using `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> <qa-file>` so
+  `/codeo:init` and `/codeo:plan` still see the intake context. A failed comment post never fails
+  the filing: report the issue number and quote the error. Still run the Backlog board move when a
+  board is configured (`stakeholder` is permitted to move a new issue to Backlog).
+
 0. **Invoked with no arguments? Stop and ask before doing anything else.**
    <!-- rule: issue-01 -->
    Don't infer the idea, bug, or problem to file from conversation context or recent activity —
@@ -257,7 +274,13 @@ team RBAC refusal.
    This needs nothing but `gh`'s login, so it works the same on any machine; no GitHub MCP server
    is involved anywhere in this skill.
 
-8. **Rename the dossier directory, commit it, report, and stop.** `.codeo/intake/$DRAFT/`
+8. **Rename the dossier directory, commit it, report, and stop.** In **no-git mode**, skip the
+   `.codeo/intake/` rename and `intake.sh commit` call entirely: write the Q&A summary (questions
+   asked, answers given, and any advisory review notes) to a temporary file inside a `<!-- codeo-intake-qa -->`
+   collapsed `<details><summary>Intake Q&amp;A context (no-git mode)</summary>...</details>` block
+   and post it via `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> <qa-file>`
+   (a failed comment never fails the filing — report the error and continue), then proceed directly
+   to the Backlog board move below. Otherwise, `.codeo/intake/$DRAFT/`
    (`new-<slug>.<login>`; re-derive `DRAFT` first, as in step 3) becomes `.codeo/intake/<N>/` now that the number exists — that is what lets
    `/codeo:init` adopt it and what keeps the reasoning that produced the issue attached to the
    issue. The draft's title had no number to carry, so in the same commit as the rename,
