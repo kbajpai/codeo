@@ -40,6 +40,15 @@ delete), with its header, tests and the skill's wording, or only prints one more
 - `engineering:system-design` and `engineering:architecture` were not needed: no new component and
   no technology choice.
 
+### Footprint
+
+```
+files:      scripts/docs-branch.sh, tests/docs-branch.test.sh, skills/docs/SKILL.md, tests/docs-skill.test.sh, tests/clock-skills.test.sh, docs/wiki.md, docs/skills.md, docs/handoff.md, docs/home-checkout.md, docs/clock.md, docs/plans/2026-12-26-close-docs-leftovers-665.md, changelog.d/**
+wiki:       none
+exclusive:  skill:docs
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
