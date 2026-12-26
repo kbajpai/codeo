@@ -1130,6 +1130,108 @@ t_backward_compat_without_container_section_needs_no_jq() {
     grep -qF -- '--memory=4g' "$cdir/calls" || fail "default --memory=4g missing: $(cat "$cdir/calls")"
 }
 
+t_home_mounts_verified_legacy_serve_volume_and_refuses_foreign() {
+    setup_runtime_case "$current" '{"schema":1,"repo":{"owner":"kbajpai","name":"codeo"},"baseBranch":"main"}'
+    local cssh="$cdir/ssh" hsuf=""
+    mkdir -p "$cssh"
+    if command -v shasum >/dev/null 2>&1; then
+        hsuf=-$(printf '%s' "$cxdg_data/codeo" | shasum -a 256 | cut -c1-8)
+    else
+        hsuf=-$(printf '%s' "$cxdg_data/codeo" | sha256sum | cut -c1-8)
+    fi
+    local hvol="codeo-serve-tester-9bba5c53$hsuf"
+    local lvol="codeo-serve-tester$hsuf"
+    local my_pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMYHOMEKEY123"
+    local other_pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOTHERHOMEKEY999"
+    printf 'restrict,command="CODEO_SERVE_HOME=%s/codeo bash %s/codeo/codeo-serve.sh request" %s codeo-serve\n' "$cxdg_data" "$cxdg_data" "$my_pub" >"$cssh/authorized_keys"
+    chmod 600 "$cssh/authorized_keys"
+
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    inspect) exit 1 ;;
+    ps) exit 0 ;;
+    image)
+        if [[ "$2" == inspect ]]; then
+            if [[ "$*" == *"codeo.owner"* ]]; then echo "tester"; exit 0; fi
+            if [[ "$*" == *"codeo.repo"* ]]; then echo "kbajpai/codeo"; exit 0; fi
+            if [[ "$*" == *"codeo.dockerfile.sha256"* ]]; then echo "abc123"; exit 0; fi
+            if [[ "$*" == *"codeo.ref"* ]]; then echo "deadbeef"; exit 0; fi
+            exit 0
+        fi
+        exit 0
+        ;;
+    volume)
+        if [[ "$2" == inspect ]]; then
+            vol="${*: -1}"
+            if [[ "$*" == *"--format"* ]]; then
+                if [[ "$vol" == "$LVOL" && -f "$CDIR/lvol_owner" ]]; then
+                    cat "$CDIR/lvol_owner"
+                fi
+                exit 0
+            fi
+            if [[ "$vol" == "$LVOL" ]]; then exit 0; fi
+            exit 1
+        fi
+        exit 0
+        ;;
+    run)
+        case "$*" in
+            *"--entrypoint cat"*"/d/id_ed25519.pub"*)
+                cat "$CDIR/lvol_pub"
+                exit 0
+                ;;
+        esac
+        exit 0
+        ;;
+    exec)
+        if [[ "$*" == *"test -d /workspaces/"*"/.git"* ]]; then exit 0; fi
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+
+    # 1. Verified legacy serve volume: home container mounts $lvol instead of auto-creating an empty hashed volume.
+    printf '%s\n' "$my_pub" >"$cdir/lvol_pub"
+    : >"$cdir/calls"
+    local rc=0 out="" run_line=""
+    out=$(CDIR="$cdir" LVOL="$lvol" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_SSH_DIR="$cssh" CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" home 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "verified legacy home failed: rc=$rc out='$out'"
+    run_line=$(grep '^docker run -d ' "$cdir/calls") || fail "no docker run -d"
+    [[ "$run_line" == *"-v $lvol:/home/dev/.config/codeo-serve:ro"* ]] ||
+        fail "home did not mount verified legacy serve volume: $run_line"
+
+    # 2. Foreign/colliding legacy serve volume (mismatched key): home container refuses to mount it and uses hashed name.
+    printf '%s\n' "$other_pub" >"$cdir/lvol_pub"
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" LVOL="$lvol" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_SSH_DIR="$cssh" CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" home 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "foreign legacy home failed: rc=$rc out='$out'"
+    run_line=$(grep '^docker run -d ' "$cdir/calls") || fail "no docker run -d (foreign)"
+    [[ "$run_line" == *"-v $hvol:/home/dev/.config/codeo-serve:ro"* ]] ||
+        fail "home adopted foreign legacy serve volume: $run_line"
+
+    # 3. Conflicting codeo.owner label on legacy serve volume: refused even if key matched.
+    printf '%s\n' "$my_pub" >"$cdir/lvol_pub"
+    echo "otheruser" >"$cdir/lvol_owner"
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" LVOL="$lvol" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_SSH_DIR="$cssh" CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" home 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "foreign-label legacy home failed: rc=$rc out='$out'"
+    run_line=$(grep '^docker run -d ' "$cdir/calls") || fail "no docker run -d (foreign-label)"
+    [[ "$run_line" == *"-v $hvol:/home/dev/.config/codeo-serve:ro"* ]] ||
+        fail "home adopted legacy serve volume with foreign codeo.owner label: $run_line"
+}
+
 cases=(
     t_runtime_honors_resources_ports_envfile_and_shared_caches
     t_runtime_ignores_unmerged_feature_branch_container_config
@@ -1146,6 +1248,7 @@ cases=(
     t_home_and_issue_isolate_git_and_gemini_volumes
     t_gcp_guard_last_wins_envfile_nested_symlink_sa_json_and_readonly_default
     t_backward_compat_without_container_section_needs_no_jq
+    t_home_mounts_verified_legacy_serve_volume_and_refuses_foreign
 )
 for current in "${cases[@]}"; do
     "$current"

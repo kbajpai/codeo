@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 50
+# codeo-template: 51
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -269,10 +269,13 @@ legacy_owner_slug() {
     printf '%s\n' "$s"
 }
 serve_volume=""
+legacy_serve_volume=""
+serve_owner=""
 home_image=""
 legacy_slug_home_image=""
 legacy_home_image="codeo-dev:codeo-home"
 serve_util_image="ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
+ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
 # serve_suffix <serve home>: empty for a standard default home ($HOME/codeo or $HOME/.local/share/codeo), else
 # "-" and the first 8 hex characters of the SHA-256 of the home's path, so installs with different homes keep separate
 # volumes. The same text is in codeo-serve.sh, codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
@@ -295,14 +298,17 @@ serve_suffix() {
 init_names() {
     local slug lslug="" raw sfx
     raw=$(owner_raw) || exit 1
+    serve_owner=$raw
     slug=$(owner_slug "$raw") || exit 1
     lslug=$(legacy_owner_slug "$raw" 2>/dev/null) || lslug=""
     sfx=$(serve_suffix "$(serve_home)") || exit 1
     serve_volume="codeo-serve-$slug$sfx"
     home_image="codeo-dev:codeo-$slug-home"
     if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+        legacy_serve_volume="codeo-serve-$lslug$sfx"
         legacy_slug_home_image="codeo-dev:codeo-$lslug-home"
     else
+        legacy_serve_volume=""
         legacy_slug_home_image=""
     fi
 }
@@ -313,6 +319,67 @@ choose_image() {
         return 0
     fi
     if docker image inspect "$legacy_home_image" >/dev/null 2>&1; then home_image=$legacy_home_image; return 0; fi
+    return 1
+}
+
+# has_serve_key_line <key-type> <key-blob>: succeed when the caller's authorized_keys holds a codeo-serve forced
+# command line for this serve home and public key.
+has_serve_key_line() {
+    local ktype=$1 kblob=$2 f line shome
+    f="$(ssh_dir)/authorized_keys"
+    [[ -r "$f" ]] || return 1
+    shome=$(serve_home)
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == *' codeo-serve' && "$line" == *"command=\"CODEO_SERVE_HOME=$shome "*' request"'* && "$line" == *" $ktype $kblob codeo-serve" ]]; then
+            return 0
+        fi
+    done <"$f"
+    return 1
+}
+
+# legacy_volume_owned <vol> [<expected_owner>]: verify a legacy unhashed serve volume exists, has no conflicting
+# codeo.owner label or serve.conf owner, and holds a key present on our forced-command line in authorized_keys.
+legacy_volume_owned() {
+    local vol=$1 expected=${2:-$serve_owner} vowner="" recorded="" exp_lc="" rec_lc="" vo_lc="" out="" kt="" kb="" _rest=""
+    [[ -n "$vol" ]] || return 1
+    docker volume inspect "$vol" >/dev/null 2>&1 </dev/null || return 1
+    if [[ -n "$expected" ]]; then
+        exp_lc=$(printf '%s' "$expected" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        recorded=$(conf_value owner)
+        recorded=${recorded//$'\r'/}
+        if [[ -n "$recorded" ]]; then
+            rec_lc=$(printf '%s' "$recorded" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+            [[ "$rec_lc" == "$exp_lc" ]] || return 1
+        fi
+        vowner=$(docker volume inspect --format '{{index .Labels "codeo.owner"}}' "$vol" 2>/dev/null </dev/null) || vowner=""
+        vowner=${vowner//$'\r'/}
+        if [[ -n "$vowner" && "$vowner" != "<no value>" ]]; then
+            vo_lc=$(printf '%s' "$vowner" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+            [[ "$vo_lc" == "$exp_lc" ]] || return 1
+        fi
+    fi
+    out=$(docker run --rm -v "$vol":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
+    read -r kt kb _rest <<<"$out" || true
+    if [[ ! "$kt" =~ ^[a-z0-9@.-]+$ || ! "$kb" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+        kt="" kb=""
+        if choose_image; then
+            out=$(docker run --rm -v "$vol":/d:ro --entrypoint ssh-keygen "$home_image" -y -f /d/id_ed25519 </dev/null 2>/dev/null) || out=""
+            read -r kt kb _rest <<<"$out" || true
+        fi
+    fi
+    [[ "$kt" =~ ^[a-z0-9@.-]+$ && "$kb" =~ ^[A-Za-z0-9+/=]+$ ]] || return 1
+    has_serve_key_line "$kt" "$kb"
+}
+
+# choose_serve_volume [<owner>]: keep $serve_volume when it exists; else fall back to a verified legacy unhashed
+# serve volume ($legacy_serve_volume).
+choose_serve_volume() {
+    local expected=${1:-$serve_owner}
+    docker volume inspect "$serve_volume" >/dev/null 2>&1 </dev/null && return 0
+    if [[ -n "$legacy_serve_volume" ]] && legacy_volume_owned "$legacy_serve_volume" "$expected"; then
+        serve_volume=$legacy_serve_volume
+        return 0
+    fi
     return 1
 }
 
@@ -585,6 +652,7 @@ cmd_sync() {
             [[ -n "$hk" ]] && hosts_text="$hosts_text$hk"$'\n'
         done <"$kh"
     done
+    choose_serve_volume "$serve_owner" || true
     if ! {
         printf '%s\n' "$count"
         printf '%s' "$lines"
@@ -593,10 +661,16 @@ cmd_sync() {
         die "could not write the pool to the volume $serve_volume"
     fi
     # Keep already-synced secondary project serve volumes in step whenever workers are added or removed.
-    local pf pline pcn prepo pbase pextra pslug psfx pvol pdir
+    local pf pline pcn prepo pbase pextra praw pslug plslug psfx pvol plegacy pdir
     pf="$(serve_home)/serve-projects.conf"
     if [[ -r "$pf" && -f "$pf" ]]; then
-        pslug=$(owner_slug "$(owner_raw)") || pslug=""
+        praw=$(owner_raw) || praw=""
+        pslug=""
+        plslug=""
+        if [[ -n "$praw" ]]; then
+            pslug=$(owner_slug "$praw") || pslug=""
+            plslug=$(legacy_owner_slug "$praw" 2>/dev/null) || plslug=""
+        fi
         while IFS= read -r pline || [[ -n "$pline" ]]; do
             pline=${pline//$'\r'/}
             [[ -n "${pline//[[:space:]]/}" && "$pline" != '#'* ]] || continue
@@ -617,7 +691,17 @@ cmd_sync() {
                 psfx=$(serve_suffix "$pdir" 2>/dev/null) || continue
             fi
             pvol="$pcn-serve-$pslug$psfx"
-            docker volume inspect "$pvol" >/dev/null 2>&1 || continue
+            if ! docker volume inspect "$pvol" >/dev/null 2>&1 </dev/null; then
+                plegacy=""
+                if [[ -n "$plslug" && "$plslug" != "$pslug" ]]; then
+                    plegacy="$pcn-serve-$plslug$psfx"
+                fi
+                if [[ -n "$plegacy" ]] && legacy_volume_owned "$plegacy" "$praw"; then
+                    pvol=$plegacy
+                else
+                    continue
+                fi
+            fi
             {
                 printf '%s\n' "$count"
                 printf '%s' "$lines"
@@ -633,6 +717,7 @@ cmd_sync() {
 pk_type="" pk_blob=""
 public_key() {
     local out="" _rest
+    choose_serve_volume "$serve_owner" || true
     out=$(docker run --rm -v "$serve_volume":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
     read -r pk_type pk_blob _rest <<<"$out" || true
     if [[ ! "$pk_type" =~ ^[a-z0-9@.-]+$ || ! "$pk_blob" =~ ^[A-Za-z0-9+/=]+$ ]]; then
@@ -1309,15 +1394,18 @@ probe_ready_check() {
         probe_ready_reason="cannot name serve volume (shasum/sha256sum missing)"
         return 1
     fi
+    serve_owner=$owner
     lslug=$(legacy_owner_slug "$owner" 2>/dev/null) || lslug=""
     serve_volume="codeo-serve-$slug$sfx"
     home_image="codeo-dev:codeo-$slug-home"
     if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+        legacy_serve_volume="codeo-serve-$lslug$sfx"
         legacy_slug_home_image="codeo-dev:codeo-$lslug-home"
     else
+        legacy_serve_volume=""
         legacy_slug_home_image=""
     fi
-    if ! docker volume inspect "$serve_volume" >/dev/null 2>&1 </dev/null; then
+    if ! choose_serve_volume "$owner"; then
         probe_ready_reason="serve volume $serve_volume is missing"
         return 1
     fi

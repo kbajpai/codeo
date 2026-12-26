@@ -410,6 +410,73 @@ STUB
     [[ ! -e "$chome/serve-projects.conf" && ! -e "$chome/pool.conf" ]] || fail "serve-projects.conf or pool.conf left behind"
 }
 
+t_pool_sync_updates_verified_legacy_secondary_volume_and_skips_foreign() {
+    setup_case "$current"
+    local cssh="$cdir/ssh"
+    mkdir -p "$cssh"
+    local my_pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMYSECKEY123"
+    local other_pub="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOTHERSECKEY999"
+    printf 'backend acme/backend main\n' >"$chome/serve-projects.conf"
+    printf 'spark me 10.0.0.2 22\n' >"$chome/pool.conf"
+    printf 'host.docker.internal ssh-ed25519 LOCALHOSTKEY\n' >"$chome/serve.known_hosts"
+    printf '10.0.0.2 ssh-ed25519 SPARKHOSTKEY\n' >"$chome/pool.known_hosts"
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" %s codeo-serve\n' "$chome" "$serve" "$my_pub" >"$cssh/authorized_keys"
+    chmod 600 "$cssh/authorized_keys"
+
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    volume)
+        case "$2" in
+            inspect)
+                vol="${*: -1}"
+                if [[ "$*" == *"--format"* ]]; then exit 0; fi
+                # Primary hashed volume exists; secondary hashed volume does NOT exist; secondary legacy volume DOES exist.
+                if [[ "$vol" == "backend-serve-tester-9bba5c53" ]]; then exit 1; fi
+                exit 0
+                ;;
+        esac
+        ;;
+    run)
+        case "$*" in
+            *"--entrypoint cat"*"/d/id_ed25519.pub"*)
+                cat "$CDIR/sec_pub"
+                exit 0
+                ;;
+            *)
+                cat >/dev/null
+                exit 0
+                ;;
+        esac
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+
+    # 1. Verified legacy secondary project volume: synced.
+    printf '%s\n' "$my_pub" >"$cdir/sec_pub"
+    : >"$cdir/calls"
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
+        PATH="$cbin:$PATH" bash "$pool" sync 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "legacy secondary sync failed: rc=$rc out='$out'"
+    grep -qF -- '-v backend-serve-tester:/d ' "$cdir/calls" ||
+        fail "legacy secondary volume not synced: $(cat "$cdir/calls")"
+
+    # 2. Foreign/colliding legacy secondary project volume: skipped (not written).
+    printf '%s\n' "$other_pub" >"$cdir/sec_pub"
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
+        PATH="$cbin:$PATH" bash "$pool" sync 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "foreign secondary sync rc=$rc out='$out'"
+    if grep -qF -- '-v backend-serve-tester:/d ' "$cdir/calls"; then
+        fail "foreign legacy secondary volume was written: $(cat "$cdir/calls")"
+    fi
+}
+
 cases=(
     t_serve_register_and_project_scoped_status
     t_serve_project_scoped_start_and_holds
@@ -418,6 +485,7 @@ cases=(
     t_home_launch_forwards_project_marker
     t_pool_list_forwards_project_and_sync_updates_secondary_volumes
     t_serve_uninstall_cleans_secondary_volumes_and_deauthorizes_workers
+    t_pool_sync_updates_verified_legacy_secondary_volume_and_skips_foreign
 )
 for current in "${cases[@]}"; do
     "$current"
