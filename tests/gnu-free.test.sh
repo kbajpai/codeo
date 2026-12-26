@@ -13,6 +13,8 @@
 # Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
 # line per problem and exits 1 otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
@@ -33,7 +35,7 @@ gnu_re='date[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*d|--date)|sed[[:sp
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh scripts/release.sh tools/release.sh)
 covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
 libs=(intake-lease-lib)
-macos_tests=(cmd-mode serve serve-portable serve-hosts host install intake portable-time worktree-pool ui script-progress release-runner)
+macos_tests=(cmd-mode git-env serve serve-portable serve-hosts host install intake portable-time worktree-pool ui script-progress release-runner)
 for _cc in "$repo"/tests/codeo-command*.test.sh; do
     [[ -e "$_cc" ]] || continue
     _cc=$(basename "$_cc" .test.sh)

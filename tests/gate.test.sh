@@ -7,6 +7,8 @@
 #       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
 # shellcheck disable=SC2154  # out, err, rc, work and stubs are set by fixtures/gate-lib.sh
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 scratch=$(mktemp -d)
 holder_fifo=

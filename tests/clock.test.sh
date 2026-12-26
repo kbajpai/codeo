@@ -15,6 +15,8 @@
 #
 # Snapshot shape read here: {wall, buckets:{model,tools,network,engineer,idle}, unmeasured:[{bucket,seconds}]}.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 clock="$plugin_root/scripts/clock.sh"

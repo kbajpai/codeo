@@ -14,17 +14,32 @@
 # missing table, comments, stale names and malformed lines are ignored without a word.
 #
 # Every CODEO_* variable except CODEO_TEST_JOBS, CODEO_TEST_TIMES and CODEO_TEST_PROGRESS (this runner's own
-# knobs; CODEO_TEST_PROGRESS is unset before any test file runs so tests stay hermetic) is unset first.
+# knobs; CODEO_TEST_PROGRESS is unset before any test file runs so tests stay hermetic) is unset first, along
+# with caller git configuration and repo/override/identity variables (GIT_CONFIG_GLOBAL is then pinned to
+# /dev/null and GIT_CONFIG_NOSYSTEM to 1, matching tests/git-env.sh; issue #624).
 # CODEO_GOLDEN_DIR is one of them: tests/replay.test.sh replays only its synthetic directory here. To replay
 # a project's golden data, run CODEO_GOLDEN_DIR=<dir> bash tests/replay.test.sh directly.
 set -euo pipefail
 while IFS= read -r _var; do
     case "$_var" in
         CODEO_TEST_JOBS | CODEO_TEST_TIMES | CODEO_TEST_PROGRESS) ;;
-        CODEO_*) unset "$_var" ;;
+        CODEO_* | GIT_CONFIG | GIT_CONFIG_* | \
+        GIT_DIR | GIT_WORK_TREE | GIT_COMMON_DIR | GIT_INDEX_FILE | \
+        GIT_OBJECT_DIRECTORY | GIT_ALTERNATE_OBJECT_DIRECTORIES | \
+        GIT_NAMESPACE | GIT_PREFIX | GIT_SUPER_PREFIX | \
+        GIT_TEMPLATE_DIR | GIT_CEILING_DIRECTORIES | \
+        GIT_DEFAULT_HASH | GIT_DEFAULT_REF_FORMAT | \
+        GIT_EXTERNAL_DIFF | GIT_DIFF_OPTS | GIT_ATTR_SOURCE | \
+        GIT_SSH | GIT_SSH_COMMAND | \
+        GIT_AUTHOR_NAME | GIT_AUTHOR_EMAIL | GIT_AUTHOR_DATE | \
+        GIT_COMMITTER_NAME | GIT_COMMITTER_EMAIL | GIT_COMMITTER_DATE)
+            unset "$_var"
+            ;;
     esac
 done < <(compgen -e)
 unset _var
+export GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_NOSYSTEM=1
 progress="${CODEO_TEST_PROGRESS:-}"
 unset CODEO_TEST_PROGRESS
 

@@ -7,6 +7,8 @@
 #   qc-verdict.test.sh
 #       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

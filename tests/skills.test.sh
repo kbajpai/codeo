@@ -11,6 +11,8 @@
 # Checks: (1) frontmatter  (2) precedence sentence  (3) script calls and document references  (4) points  (5) rules
 #         (6) config keys
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 # The retired plugin directory, assembled from parts so the repository-wide guard does not match this file.
 old_dir='\.agent''skills'

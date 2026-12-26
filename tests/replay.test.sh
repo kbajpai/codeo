@@ -44,6 +44,8 @@
 # directory. _CODEO_REPLAY_NESTED is internal: the self-test sets it when it re-runs this script
 # with CODEO_GOLDEN_DIR unset, so that run replays the synthetic directory without recursing.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 checker="$plugin_root/scripts/dossier-check.sh"

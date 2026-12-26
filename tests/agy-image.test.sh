@@ -2,6 +2,8 @@
 # The container image installs agy, the optional second reviewer, after Claude Code, and the rendered
 # .devcontainer/Dockerfile is the template's. Run: bash tests/run.sh agy-image
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 template="$repo/templates/containers/.devcontainer/Dockerfile"
 rendered="$repo/.devcontainer/Dockerfile"

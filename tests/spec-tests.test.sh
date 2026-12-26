@@ -5,6 +5,8 @@
 #   spec-tests.test.sh
 #       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 scratch=$(mktemp -d)
 trap 'chmod -R u+rwx "$scratch" 2> /dev/null || true; rm -rf "$scratch"' EXIT

@@ -2,6 +2,8 @@
 # The recorded agy output the review tests replay: present, well-formed, and
 # described by README.md. Run: bash tests/run.sh agy-fixtures
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 fx="$here/fixtures/agy"
 fail=0

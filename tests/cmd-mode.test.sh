@@ -15,6 +15,8 @@
 # Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
 # line per problem and exits 1 otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 # The developer's own engine selection (the suite may run inside agy) must not reach any case; a case that wants one sets it.
 unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID
@@ -201,7 +203,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE -u CODEO_HOME_SYNC -u CODEO_HOME_SYNC_TIMEOUT -u CODEO_HOST_MODE ${CM_HOST_MODE+CODEO_HOST_MODE="$CM_HOST_MODE"} ${CM_HOME_SYNC+CODEO_HOME_SYNC="$CM_HOME_SYNC"} ${CM_HOME_SYNC_TIMEOUT+CODEO_HOME_SYNC_TIMEOUT="$CM_HOME_SYNC_TIMEOUT"} ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
+    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT -u SSH_CONNECTION -u CODEO_SSH_HOST -u CODEO_CODE -u CODEO_HOME_SYNC -u CODEO_HOME_SYNC_TIMEOUT -u CODEO_HOST_MODE -u CODEO_SERVE_HOME -u CODEO_HOME -u XDG_DATA_HOME ${CM_HOST_MODE+CODEO_HOST_MODE="$CM_HOST_MODE"} ${CM_SERVE_HOME:+CODEO_SERVE_HOME="$CM_SERVE_HOME"} ${CM_CODEO_HOME:+CODEO_HOME="$CM_CODEO_HOME"} ${CM_HOME_SYNC+CODEO_HOME_SYNC="$CM_HOME_SYNC"} ${CM_HOME_SYNC_TIMEOUT+CODEO_HOME_SYNC_TIMEOUT="$CM_HOME_SYNC_TIMEOUT"} ${CM_CODE:+CODEO_CODE="$CM_CODE"} ${CM_SSH_CONN:+SSH_CONNECTION="$CM_SSH_CONN"} ${CM_SSH_HOST:+CODEO_SSH_HOST="$CM_SSH_HOST"} TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -1745,6 +1747,48 @@ t_service_host_ignores_path() {
     grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "file: start exec: $(cm_calls)"
 }
 
+# A service installed from another codeo home (or checkout) still sees the machine's saved engine file:
+# CODEO_SERVE_HOME, beside the script, CODEO_HOME, then the default home; CODEO_HOST_MODE still beats all of them.
+t_service_host_reads_saved_engine_across_homes() {
+    # 1. CODEO_SERVE_HOME holds engine=agy while $script_dir has none
+    cm_setup hostmodeservehome
+    mkdir -p "$cm_dir/serve"
+    echo agy >"$cm_dir/serve/engine"
+    CM_SERVE_HOME="$cm_dir/serve" cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "serve_home: exited $cm_rc: $cm_err"
+    grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "serve_home: start exec: $(cm_calls)"
+    # 2. CODEO_SERVE_HOME holds engine=claude, beating default_home's engine=agy
+    cm_setup hostmodeservebeatsdef
+    mkdir -p "$cm_dir/serve" "$cm_dir/.local/share/codeo"
+    echo claude >"$cm_dir/serve/engine"
+    echo agy >"$cm_dir/.local/share/codeo/engine"
+    CM_SERVE_HOME="$cm_dir/serve" cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "serve_beats_def: exited $cm_rc: $cm_err"
+    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "serve_beats_def: default_home beat serve_home: $(cm_calls)"; fi
+    # 3. Service installed in another codeo home with no engine there falls back to default_home (~/.local/share/codeo/engine)
+    cm_setup hostmodeotherhome
+    mkdir -p "$cm_dir/other-serve" "$cm_dir/.local/share/codeo"
+    echo agy >"$cm_dir/.local/share/codeo/engine"
+    CM_SERVE_HOME="$cm_dir/other-serve" cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "other_home: exited $cm_rc: $cm_err"
+    grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "other_home: start exec: $(cm_calls)"
+    # 4. Legacy ~/codeo/engine is also found when CODEO_SERVE_HOME and $script_dir have no engine
+    cm_setup hostmodelegacyhome
+    mkdir -p "$cm_dir/other-serve" "$cm_dir/codeo"
+    echo agy >"$cm_dir/codeo/engine"
+    CM_SERVE_HOME="$cm_dir/other-serve" cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "legacy_home: exited $cm_rc: $cm_err"
+    grep -qx "$(start_line 5 '-e CODEO_HOST_MODE=agy ')" <(cm_calls) || fail "legacy_home: start exec: $(cm_calls)"
+    # 5. Explicit CODEO_HOST_MODE=claude still overrides CODEO_SERVE_HOME and default_home engine=agy
+    cm_setup hostmodeexplicit
+    mkdir -p "$cm_dir/serve" "$cm_dir/.local/share/codeo"
+    echo agy >"$cm_dir/serve/engine"
+    echo agy >"$cm_dir/.local/share/codeo/engine"
+    CM_HOST_MODE=claude CM_SERVE_HOME="$cm_dir/serve" cm_run issue 5 fix/x
+    ((cm_rc == 0)) || fail "explicit: exited $cm_rc: $cm_err"
+    if grep -q 'CODEO_HOST_MODE' <(cm_calls); then fail "explicit: passed over CODEO_HOST_MODE=claude: $(cm_calls)"; fi
+}
+
 t_quiet_shows_rerun_line() {
     cm_setup rerunline
     # cap_notices filters the captured log with awk.
@@ -1877,6 +1921,7 @@ cases=(
     t_issue_claude_passes_no_host_mode
     t_shell_never_passes_host_mode
     t_service_host_ignores_path
+    t_service_host_reads_saved_engine_across_homes
     t_quiet_shows_rerun_line
     build_adds_the_devcontainer_metadata_label
     metadata_is_skipped_with_one_note_when_jq_fails

@@ -12,6 +12,8 @@
 # - single-engine isolation (native in claude mode; requires opt-in in agy mode)
 # - wiki.sh --backend claude and gate.sh prReview with review.backend: "claude"
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 review="$plugin_root/scripts/review.sh"
