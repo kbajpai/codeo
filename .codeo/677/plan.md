@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code, the tests, the docs and the live rulesets are read; nothing is drafted yet.
-Four questions are open: two about scope (Q1, Q2) and two overlaps with other workflows (Q3, Q4).
-The draft plan follows once they are answered.
+Planned and approved. Q1-Q4 are answered; nothing is open. Next is `/codeo:implement`, once the plan file is committed.
 
 ## Questions
 
@@ -123,6 +121,20 @@ Decisions I intend to make without asking; say so under any answer if one is wro
 - The existing refusals that can leave `pending` behind after the trusted reload (an approval lost
   mid-run under `gate.requireApproval`, say) are not changed here.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-26-gate-solo-admin-bypass-677.md` (an executable plan under `docs/plans/`), approved 2026-12-26.
+
+**Decided:**
+- A guarded solo admin bypass in `lib/gate-bypass.sh`, shared by `scripts/gate.sh` and `scripts/release.sh` (Q1). Rejected: turning the review rule off; passing `--admin` unconditionally; leaving `release.sh` unguarded.
+- The guard reads GitHub live and refuses on anything unreadable, with the four corrections of Q1.
+- Beyond the answers, accepted with the plan: refuse when a bypassed ruleset holds other rule types; count classic branch protection's required checks and refuse a review requirement that comes only from it; drop the `codeo/gate` ruleset condition for a release in `github` mode; add the library to `CODEOWNERS` and `tools/rulesets.sh`.
+- This fix's own pull request is merged at `/codeo:close` with this branch's `scripts/gate.sh` from a detached worktree on the host, the live proof of the first criterion; `/codeo:qc` grades against the stubbed tests (Q2).
+
+**Documentation the plan changes:** `docs/gate.md`, `docs/configuration.md`, `changelog.d/677.md`. No wiki or man page.
+
+**Intake questions:** none were open.
+
 ### Footprint
 
 ```
@@ -132,10 +144,7 @@ exclusive:  none
 sequenced:  beside #665 — glob:changelog.d/** (Q3); beside #676 — glob:changelog.d/** (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-26 — Q1-Q4 raised · cost: codeo 1.12.0 · 3m · fable-5-2 131k in + 1.6M cached / 16k out · time: model 2m44s · tools 0m07s · network 0m03s · engineer 0m00s · idle 0m00s · wall 2m54s · on linux-aarch64
+- 2026-12-26 — planned: docs/plans/2026-12-26-gate-solo-admin-bypass-677.md · cost: codeo 1.12.0 · 28m · fable-5-2 137k in + 1.8M cached / 17k out · sonnet-5-6 184k in + 1.3M cached / 23k out · time: model 5m16s · tools 0m09s · network 0m12s · engineer 22m53s · idle 0m00s · wall 28m30s · on linux-aarch64
