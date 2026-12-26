@@ -8,11 +8,29 @@
 
 ## Where this stands
 
-Plan approved and saved. Next: `/codeo:implement`. No open questions. In flight: #665 is at init, with no footprint yet.
+Round 2, after a send-back from `/codeo:qc` (qc.md round 1, F1). Draft at `.codeo/676/plan-draft.md`, waiting for the engineer's approval.
 
 ## Questions
 
-None.
+### Q1 — How does round 2 handle #665, which also changes `docs/skills.md`?
+
+#665: branch `fix/665-close-codeo-docs-docs-branch`, assignee kbajpai, at plan (waiting for `/codeo:implement`). It edits the `## docs` section; this round edits the `ruleset-review` sentence.
+
+**Why it matters:** sequencing stops planning here; re-scoping leaves qc F2 half-answered.
+**Options:** proceed and coordinate · sequence after #665 · re-scope.
+
+**Answer:**
+Proceed and coordinate (asked in the conversation, 2026-12-26).
+
+### Q2 — How does round 2 handle #677, which also changes `docs/configuration.md`?
+
+#677: branch `fix/677-gate-cannot-merge-solo-repository`, assignee kbajpai, at plan (waiting for `/codeo:implement`). It also changes `scripts/gate.sh`, whose approval rule this round mirrors, and shares `glob:changelog.d/**` (each issue writes its own fragment). Its plan file is not pushed, so the rule change could not be checked.
+
+**Why it matters:** sequencing stops planning here; proceeding accepts that whichever merges second follows the other.
+**Options:** proceed and coordinate · sequence after #677 · re-scope.
+
+**Answer:**
+Proceed and coordinate (asked in the conversation, 2026-12-26).
 
 ## Notes
 
@@ -49,3 +67,4 @@ sequenced:  none
 
 - 2026-12-26 — drafted, awaiting approval (`superpowers:brainstorming`, `writing-plans`) · cost: codeo 1.12.0 · 2m · sonnet-5-6 116k in + 897k cached / 8k out · time: model 1m22s · tools 0m07s · network 0m03s · engineer 0m00s · idle 0m00s · wall 1m32s · on linux-x86_64
 - 2026-12-26 — planned: docs/plans/2026-12-26-doctor-solo-ruleset-review.md · cost: codeo 1.12.0 · 2m · sonnet-5-6 125k in + 1.3M cached / 14k out · time: model 1m38s · tools 0m07s · network 0m09s · engineer 0m35s · idle 0m00s · wall 2m29s · on linux-x86_64
+- 2026-12-26 — round 2 drafted, Q1-Q2 raised and answered, awaiting approval · cost: codeo 1.12.0 · 2m · fable-5-2 254k in + 1.1M cached / 9k out · time: model 1m26s · tools 0m05s · network 0m01s · engineer 0m35s · idle 0m00s · wall 2m07s · on linux-x86_64
