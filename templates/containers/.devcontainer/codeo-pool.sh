@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 51
+# codeo-template: 52
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -93,6 +93,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@)
+  CODEO_SSH_DIR     the directory of authorized_keys (default ~/.ssh), checked when verifying a legacy serve volume
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
   CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder, list or hosts probes before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)

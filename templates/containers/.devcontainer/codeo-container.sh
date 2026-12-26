@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 97
+# codeo-template: 98
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -265,6 +265,7 @@ ENVIRONMENT
                   from an unmerged issue branch instead of committed origin/<base>
   CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); read only for the option
                   codeo serve passes, which takes the login serve.conf records in place of gh's
+  CODEO_SSH_DIR   the directory of authorized_keys (default ~/.ssh), checked when verifying a legacy serve volume
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
   CODEO_VERBOSE   1 (or any value but 0): the raw docker build, clone and start output streams live instead of being
                   captured to a log that is shown when the run fails (not for a container a host service starts)
