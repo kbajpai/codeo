@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 275
+# codeo-template: 277
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -337,13 +337,15 @@ prog_trap_default() {
 }
 prog_trap_default
 
-# redact_line <text>: print the text with every "://<userinfo>@" replaced by "://", so a credential in a URL never
-# reaches a file or the spinner label (the bash form of redact_stream's rule in codeo-container.sh).
+# redact_line <text>: redact credentials in a single line using codeo-track.sh's rules (fast-pathing plain lines
+# so interactive capture loops incur no subshell overhead unless a secret pattern is present).
 redact_line() {
     local t=$1
-    while [[ "$t" =~ ://[^/@[:space:]]*@ ]]; do
-        t=${t/"${BASH_REMATCH[0]}"/://}
-    done
+    local pat='://[^/[:space:]]*@|BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY|END ([A-Za-z0-9 ]+ )?PRIVATE KEY|(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)|(AKIA|ASIA)[0-9A-Z]{16}|(sk_live_|rk_live_)|sk-ant-|sk-(proj-)?[A-Za-z0-9_-]{20,}|xox[baprs]-|npm_|pypi-|eyJ[A-Za-z0-9_-]{6,}\.eyJ|[Bb][Ee][Aa][Rr][Ee][Rr] |[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]|[Tt][Oo][Kk][Ee][Nn][ =:"'\'']|[Cc][Oo][Oo][Kk][Ii][Ee]|([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll])|([?&#]|\\[Uu]0026|[&][Aa][Mm][Pp];|%26)([Cc][Oo][Dd][Ee]|[Kk][Ee][Yy])=|[0-9A-Fa-f]{40,}'
+    if [[ "$t" =~ $pat ]]; then
+        printf '%s\n' "$t" | redact_stream
+        return 0
+    fi
     printf '%s\n' "$t"
 }
 
@@ -2758,16 +2760,40 @@ owner_is_mine() {
     [[ "$a" == "$b" ]]
 }
 
-# owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
-# or trailing -, at most 24 characters; die when nothing is left.
+# owner_slug <raw>: print the owner as a collision-free name part: lowercase sanitized prefix (at most 15 characters)
+# plus "-" and the first 8 hex characters of SHA-256 of the full lowercased login (at most 24 characters total); die
+# when nothing is left or no SHA-256 tool is installed.
 owner_slug() {
+    local lower s sum
+    lower=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || lower=''
+    s=$(printf '%s' "$lower" | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | sha256sum) || sum=''
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | shasum -a 256) || sum=''
+    else
+        sum=''
+    fi
+    sum=${sum%% *}
+    [[ -n "$sum" ]] || die "need sha256sum or shasum to name a container for '$1'"
+    s=${s:0:15}
+    s=${s%-}
+    printf '%s-%s\n' "$s" "${sum:0:8}"
+}
+
+# legacy_owner_slug <raw>: prior unhashed owner slug (lowercase, sanitized, at most 24 chars) for backward-compatible
+# lookup of existing owner-labelled containers on single-developer hosts.
+legacy_owner_slug() {
     local s
     s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    [[ -n "$s" ]] || return 1
     printf '%s\n' "$s"
 }
 
@@ -2797,9 +2823,71 @@ url_norm() {
     printf '%s\n' "$url"
 }
 
-# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+# redact_stream: copy stdin to stdout redacting credentials using codeo-track.sh's rules (self-contained).
 redact_stream() {
-    sed 's#://[^/[:space:]]*@#://#g'
+    local sed_prog
+    sed_prog='
+        s/-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/<redacted>/g
+        s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(sk_live_|rk_live_)[A-Za-z0-9_]{8,}/<redacted>/g
+        s/sk-ant-[A-Za-z0-9_-]{8,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])sk-(proj-)?[A-Za-z0-9_-]{20,}/\1<redacted>/g
+        s/xox[baprs]-[0-9A-Za-z-]{10,}/<redacted>/g
+        s/npm_[A-Za-z0-9]{10,}/<redacted>/g
+        s/pypi-[A-Za-z0-9_-]{10,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_=-]{6,}/\1<redacted>/g
+        s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn].*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]/b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?(bearer|basic|token) /b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/b rest
+        :header
+        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        :rest
+        s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+\\"#\1\\"<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+$#\1\\"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+"#\1"<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+$#\1"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+'"'"'#\1\5<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+$#\1\5<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)(\\[^"'"'"']|>[^[:space:]"'"'"'&]|[^[:space:]"'"'"'&=:>\\])[^[:space:]"'"'"'&]*#\1<redacted>#g
+        s#(([?&#]|\\[Uu]0026|[&][Aa][Mm][Pp];|%26)([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>\\]+#\1<redacted>#g
+        s#://[^/[:space:]]*@#://<redacted>@#g
+        s/[0-9A-Fa-f]{40,}/<redacted>/g'
+    if command -v awk >/dev/null 2>&1; then
+        awk '
+            BEGIN { in_pem = 0 }
+            {
+                line = $0
+                if (in_pem) {
+                    if (match(line, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = substr(line, RSTART + RLENGTH)
+                        in_pem = 0
+                        if (line == "" || line == "\r") next
+                    } else {
+                        next
+                    }
+                }
+                while (match(line, /-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                    pre = substr(line, 1, RSTART - 1)
+                    rest = substr(line, RSTART + RLENGTH)
+                    if (match(rest, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = pre "<redacted>" substr(rest, RSTART + RLENGTH)
+                    } else {
+                        print pre "<redacted>"
+                        in_pem = 1
+                        next
+                    }
+                }
+                print line
+            }
+        ' | sed -E "$sed_prog"
+    else
+        sed -E "$sed_prog"
+    fi
 }
 
 # redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
@@ -2844,17 +2932,28 @@ override_words=''
 override_owner=''
 override_recorded=' ' # the override owners already on the issue, each between spaces
 
-# resolve_name <N>: set resolved_name to the container for issue N: the one named for the GitHub login; else, when that
-# is not listed, the legacy name, when it is listed and has no owner label or is the caller's (owner_gate refuses the
-# unlabelled one). A legacy-named container labelled for another login is left alone: resolved_missing is 1. With no
-# listing, no label is read.
+# resolve_name <N>: set resolved_name to the container for issue N: the one named for the hashed GitHub login; else,
+# when that is not listed, the prior unhashed owner-slug container when labelled for the caller; else the bare legacy
+# name when listed and unlabelled or labelled for the caller (owner_gate refuses the unlabelled one).
 resolve_name() {
-    local listing legacy legacy_owner listed=1
+    local listing legacy legacy_owner lslug lslug_name lslug_owner listed=1
     resolved_name=$(container_name "$1") || exit 1
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || { listing=""; listed=0; }
     resolve_ps_out=$listing
     resolved_missing=0
     grep -qxF "$resolved_name" <<<"$listing" && return 0
+    lslug=$(legacy_owner_slug "$(owner_raw)" 2>/dev/null) || lslug=''
+    if [[ -n "$lslug" ]]; then
+        lslug_name="$proj_codename-$lslug-$1"
+        if [[ "$lslug_name" != "$resolved_name" ]] && grep -qxF "$lslug_name" <<<"$listing"; then
+            lslug_owner=$(container_label "$lslug_name" codeo.owner) || die "could not read the owner of $lslug_name; nothing was touched"
+            if [[ -n "$lslug_owner" ]] && owner_is_mine "$lslug_owner"; then
+                resolved_name=$lslug_name
+                resolved_missing=0
+                return 0
+            fi
+        fi
+    fi
     legacy=$(legacy_name "$1")
     resolved_missing=$listed
     grep -qxF "$legacy" <<<"$listing" || return 0
@@ -3108,11 +3207,21 @@ pool_holder() {
     # A local sandbox of the same issue with no flag is ambiguous, as it is with no pool. Only sbx is asked: a
     # listing that fails or a missing sbx is no sandbox, and never blocks the remote holder.
     if [[ "$holder_host" != local && -z "$kind_flag" ]]; then
-        local sbx listing
-        if sbx=$(sbx_prog) && listing=$("$sbx" ls 2>/dev/null) && sbx_has "$proj_codename-$n" "$listing"; then
-            local remote=$holder_host
-            holder_host=local
-            die "both a container (on $remote) and a sandbox ($proj_codename-$n) exist; add --container or --sandbox to pick one"
+        local sbx listing sbx_found="" sslug="" slslug="" scand
+        if sbx=$(sbx_prog) && listing=$("$sbx" ls 2>/dev/null); then
+            if [[ -n "$caller_login" ]] || caller_login=$(owner_raw 2>/dev/null); then
+                sslug=$(owner_slug "$caller_login" 2>/dev/null) || sslug=""
+                slslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || slslug=""
+            fi
+            for scand in ${sslug:+"$proj_codename-$sslug-$n"} ${slslug:+"$proj_codename-$slslug-$n"} "$proj_codename-$n"; do
+                [[ -n "$scand" ]] || continue
+                if sbx_has "$scand" "$listing"; then sbx_found=$scand; break; fi
+            done
+            if [[ -n "$sbx_found" ]]; then
+                local remote=$holder_host
+                holder_host=local
+                die "both a container (on $remote) and a sandbox ($sbx_found) exist; add --container or --sandbox to pick one"
+            fi
         fi
     fi
 }
@@ -3557,7 +3666,7 @@ workspace_cfg_defaults() {
 # host_kinds <N>: print container, sandbox, and/or worktree, one per line, for each that holds issue N on this host, and
 # return 3 when an installed program could not list (it says so on stderr; the other kind still counts).
 host_kinds() {
-    local name="$proj_codename-$1" cname lname listing failed=0 sbx label wt_script
+    local name="$proj_codename-$1" cname="" lslug="" lslug_name="" lname listing failed=0 sbx label wt_script
     if wt_script=$(worktree_script_path 2>/dev/null); then
         if CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" >/dev/null 2>&1 </dev/null; then
             echo worktree
@@ -3565,9 +3674,13 @@ host_kinds() {
     fi
     if command -v docker >/dev/null 2>&1; then
         cname=$(container_name "$1") || exit 1
+        lslug=$(legacy_owner_slug "$(owner_raw)" 2>/dev/null) || lslug=""
+        if [[ -n "$lslug" && "$proj_codename-$lslug-$1" != "$cname" ]]; then lslug_name="$proj_codename-$lslug-$1"; fi
         lname=$(legacy_name "$1")
         if listing=$(docker ps -a --format '{{.Names}}' 2>&1); then
             if grep -qxF "$cname" <<<"$listing"; then
+                echo container
+            elif [[ -n "$lslug_name" ]] && grep -qxF "$lslug_name" <<<"$listing" && label=$(container_label "$lslug_name" codeo.owner) && [[ -n "$label" ]] && owner_is_mine "$label"; then
                 echo container
             elif grep -qxF "$lname" <<<"$listing"; then
                 if ! label=$(container_label "$lname" codeo.owner) || [[ -z "$label" ]] || owner_is_mine "$label"; then echo container; fi
@@ -3579,7 +3692,17 @@ host_kinds() {
     fi
     if sbx=$(sbx_prog); then
         if listing=$("$sbx" ls 2>&1); then
-            if sbx_has "$name" "$listing"; then echo sandbox; fi
+            local scand sbx_hit=0
+            if [[ -z "$cname" ]] && { [[ -n "$caller_login" ]] || caller_login=$(owner_raw 2>/dev/null); }; then
+                cname=$(container_name "$1" 2>/dev/null) || cname=""
+                lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=""
+                if [[ -n "$lslug" && "$proj_codename-$lslug-$1" != "$cname" ]]; then lslug_name="$proj_codename-$lslug-$1"; fi
+            fi
+            for scand in ${cname:+"$cname"} ${lslug_name:+"$lslug_name"} "$name"; do
+                [[ -n "$scand" ]] || continue
+                if sbx_has "$scand" "$listing"; then sbx_hit=1; break; fi
+            done
+            ((sbx_hit == 0)) || echo sandbox
         else
             warn_listing "sbx sandboxes" "$listing"
             failed=1
@@ -3719,7 +3842,6 @@ cmd_issue() {
     [[ "$kind" == container || -z "$rebuild" ]] || short_usage "--rebuild applies only to a container, and the kind here is a $kind"
     [[ "$kind" == container || -z "$allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a $kind"
     [[ "$kind" != worktree || -z "$allow_branch" ]] || short_usage "--allow-branch-container applies only to a container or sandbox, and the kind here is a $kind"
-    [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container or worktree, and the kind here is a sandbox"
     [[ "$kind" != sandbox || ( -z "$req_host" && -z "$req_caps" ) ]] || short_usage "--host and --caps do not apply to a sandbox"
     engine_resolve "$flag"
     refuse_agy_sandbox issue "$kind"
@@ -3843,7 +3965,6 @@ cmd_shell() {
         run_script codeo-container.sh shell home
     fi
     valid_number "$target" || short_usage
-    [[ "$kind_flag" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     ensure_home
     pool_holder "$target"
     if [[ "$holder_host" != local ]]; then
@@ -3854,7 +3975,6 @@ cmd_shell() {
     local kind
     if [[ "$kind_flag" != sandbox ]]; then need_login; fi
     kind=$(detect_kind "$target" "$kind_flag")
-    [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     local -a extra=()
     if [[ -n "$override_words" ]]; then extra=(--override "$override_words"); fi
     if [[ "$kind" == worktree ]]; then
@@ -3879,7 +3999,6 @@ cmd_open() {
         run_script codeo-container.sh open home
     fi
     valid_number "$target" || short_usage
-    [[ "$kind_flag" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     ensure_home
     if ((open_print_path)); then
         ensure_home codeo-worktree.sh
@@ -3914,7 +4033,6 @@ cmd_open() {
     local kind
     if [[ "$kind_flag" != sandbox ]]; then need_login; fi
     kind=$(detect_kind "$target" "$kind_flag")
-    [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     local -a extra=()
     if [[ -n "$override_words" ]]; then extra=(--override "$override_words"); fi
     if [[ "$kind" == worktree ]]; then
@@ -4186,6 +4304,8 @@ cmd_list() {
     else
         need_login
         slug=$(owner_slug "$caller_login") || exit 1
+        local lslug=""
+        lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=""
         names=$(cut -f1 <<<"$listing")
         while IFS=$'\t' read -r name state status; do
             if [[ "$name" == "$proj_codename-$slug-home" ]]; then
@@ -4196,22 +4316,44 @@ cmd_list() {
                 pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_fresh"$'\t'"$list_lock"$'\t'"$list_branch")
                 continue
             fi
-            [[ "$name" =~ ^$proj_codename-($slug-)?([0-9]+)$ ]] || continue
-            n=${BASH_REMATCH[2]}
+            if [[ -n "$lslug" && "$lslug" != "$slug" && "$name" == "$proj_codename-$lslug-home" ]]; then
+                if ((pool_rows)); then continue; fi
+                if ! grep -qxF "$proj_codename-$slug-home" <<<"$names"; then
+                    if owner=$(container_label "$name" codeo.owner) && [[ -n "$owner" ]] && owner_is_mine "$owner"; then
+                        list_row "$name" "$state" "$status" "/workspaces/$proj_codename-home"
+                        kept+=("$name")
+                        pre+=("0"$'\t'"0"$'\t'"home"$'\t'"container"$'\t'"$name"$'\t'"$list_state"$'\t'"$list_up"$'\t'"$list_tree"$'\t'"$list_fresh"$'\t'"$list_lock"$'\t'"$list_branch")
+                    fi
+                fi
+                continue
+            fi
+            local is_legacy_c=0
+            if [[ "$name" =~ ^$proj_codename-$slug-([0-9]+)$ ]]; then
+                n=${BASH_REMATCH[1]}
+            elif [[ -n "$lslug" && "$lslug" != "$slug" && "$name" =~ ^$proj_codename-$lslug-([0-9]+)$ ]]; then
+                n=${BASH_REMATCH[1]}
+                is_legacy_c=1
+            elif [[ "$name" =~ ^$proj_codename-([0-9]+)$ ]]; then
+                n=${BASH_REMATCH[1]}
+                is_legacy_c=2
+            else
+                continue
+            fi
             kind=container
-            if [[ -z "${BASH_REMATCH[1]}" ]]; then
-                # The legacy name: its owner label says whose it is, and nothing is run in it.
+            if ((is_legacy_c > 0)); then
+                # A legacy name: its owner label says whose it is, and nothing is run in it when unowned.
                 if ! owner=$(container_label "$name" codeo.owner); then
                     echo "codeo: could not read the owner of $name" >&2
                     failed=1
                     continue
                 fi
                 if [[ -z "$owner" ]]; then
+                    if ((is_legacy_c == 1)); then continue; fi
                     kind=unowned
                 elif ! owner_is_mine "$owner"; then
                     continue
                 elif grep -qxF "$proj_codename-$slug-$n" <<<"$names"; then
-                    continue # the same issue is listed under the login's name
+                    continue # the same issue is listed under the hashed login's name
                 fi
             fi
             # an unowned container is never probed
@@ -4364,9 +4506,32 @@ cmd_list() {
         warn_listing "sbx sandboxes" "$listing"
         failed=1
     else
+        local sslug="" slslug="" smeta="" sowner="" sseen=" "
+        if [[ -n "$caller_login" ]] || caller_login=$(owner_raw 2>/dev/null); then
+            sslug=$(owner_slug "$caller_login" 2>/dev/null) || sslug=""
+            slslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || slslug=""
+        fi
         while read -r name agent status; do
-            [[ "$name" =~ ^$proj_codename-([0-9]+)$ && "$agent" != AGENT ]] || continue
-            n=${BASH_REMATCH[1]}
+            [[ "$agent" != AGENT ]] || continue
+            if [[ -n "$sslug" && "$name" =~ ^$proj_codename-$sslug-([0-9]+)$ ]]; then
+                n=${BASH_REMATCH[1]}
+            elif [[ -n "$slslug" && "$slslug" != "$sslug" && "$name" =~ ^$proj_codename-$slslug-([0-9]+)$ ]]; then
+                n=${BASH_REMATCH[1]}
+            elif [[ "$name" =~ ^$proj_codename-([0-9]+)$ ]]; then
+                n=${BASH_REMATCH[1]}
+            else
+                continue
+            fi
+            # Filter out sandboxes whose metadata records a different owner.
+            smeta="$dir/.meta-$name"
+            if [[ ! -L "$smeta" && -r "$smeta" && -f "$smeta" ]]; then
+                sowner=$(awk -F= '$1=="owner"{sub(/\r$/,"",$2); print $2; exit}' "$smeta" 2>/dev/null || true)
+                if [[ -n "$sowner" && -n "$caller_login" ]] && ! owner_is_mine "$sowner"; then
+                    continue
+                fi
+            fi
+            [[ "$sseen" != *" $name "* ]] || continue
+            sseen="$sseen$name "
             [[ "$status" == [a-z]* ]] || status=${status#* }
             case "$status" in
                 "running (detached)"*) state=detached ;;
@@ -4759,7 +4924,6 @@ cmd_rm() {
     fi
     if [[ "$kind_flag" != sandbox ]]; then need_login; fi
     kind=$(detect_kind "$n" "$kind_flag")
-    [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container, and the kind here is a sandbox"
     if [[ "$kind" == worktree ]]; then
         ensure_home codeo-worktree.sh
         local wt_script
@@ -4774,7 +4938,15 @@ cmd_rm() {
     if [[ "$kind" == sandbox ]]; then
         ensure_home
         # Stream codeo-sandbox.sh end stderr live via tee while recording it in $errf for the post-exit hint check.
-        local errf
+        local errf sbx_hint_name="$proj_codename-$n"
+        if [[ -n "$caller_login" ]] || caller_login=$(owner_raw 2>/dev/null); then
+            local sslug=""
+            sslug=$(owner_slug "$caller_login" 2>/dev/null) || sslug=""
+            if [[ -n "$sslug" ]]; then sbx_hint_name="$proj_codename-$sslug-$n"; fi
+        fi
+        local -a sbx_end_args=(end "$n")
+        [[ -z "$force" ]] || sbx_end_args+=(--force)
+        if [[ -n "$override_words" ]]; then sbx_end_args+=(--override "$override_words"); fi
         cd "$(home_dir)"
         errf=$(mktemp "$(home_dir)/.rm-err.XXXXXX") || die "could not create a temporary file in $(home_dir)"
         trap 'prog_spin_stop; rm -f "$errf"' EXIT # an interrupt must not leave it in the home directory
@@ -4784,28 +4956,23 @@ cmd_rm() {
         if [[ "$proj_codename" != "$proj_builtin_codename" ]]; then
             CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" \
                 CODEO_HOME="$(home_dir)" CODEO_SERVE_HOME="$(serve_home)" \
-                bash "$(script_home)/codeo-sandbox.sh" end "$n" ${force:+--force} 2>&1 1>&3 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}
+                bash "$(script_home)/codeo-sandbox.sh" "${sbx_end_args[@]}" 2>&1 1>&3 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}
         else
-            bash "$(script_home)/codeo-sandbox.sh" end "$n" ${force:+--force} 2>&1 1>&3 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}
+            bash "$(script_home)/codeo-sandbox.sh" "${sbx_end_args[@]}" 2>&1 1>&3 | tee "$errf" >&2 || rc=${PIPESTATUS[0]}
         fi
         exec 3>&-
         if [[ "$rc" -ne 0 ]]; then
             if [[ -z "$force" ]]; then
-                # The script refuses over unpushed or uncommitted work on stdout, with no codeo-sandbox: line; every
-                # other refusal is a codeo-sandbox: line on stderr and gets no hint here, because most of them name
-                # their own remedy or one that does not need --force; --force passes only the no-branches refusal,
-                # and codeo words that one itself because the script's "end <N> --force" is not a command a codeo
-                # user can type. The space after the number keeps codeo-15's line from matching 1.
                 if ! grep -q '^codeo-sandbox: ' "$errf"; then
-                    echo "codeo: codeo rm $n --force removes it anyway; commits on its branches are kept in $(home_dir)/$proj_codename-$n; uncommitted work, stashes and commits only on a detached HEAD are not" >&2
+                    echo "codeo: codeo rm $n --force removes it anyway; commits on its branches are kept in $(home_dir)/$sbx_hint_name; uncommitted work, stashes and commits only on a detached HEAD are not" >&2
                 elif grep -qE "end $n --force removes it anyway" "$errf"; then
                     echo "codeo: codeo rm $n --force removes it anyway" >&2
                 fi
-            elif ! grep -qE "rm --force $proj_codename-$n([^0-9]|$)" "$errf"; then
+            elif ! grep -qE "rm --force $proj_codename-([^ ]*-)?$n([^0-9]|$)" "$errf"; then
                 # After a failed end --force, a sandbox that sbx ls no longer lists has nothing left to remove.
                 local sbx listing
-                if ! sbx=$(sbx_prog) || ! listing=$("$sbx" ls 2>&1) || sbx_has "$proj_codename-$n" "$listing"; then
-                    echo "codeo: to remove it anyway, discarding whatever it holds: sbx rm --force $proj_codename-$n" >&2
+                if ! sbx=$(sbx_prog) || ! listing=$("$sbx" ls 2>&1) || sbx_has "$sbx_hint_name" "$listing" || sbx_has "$proj_codename-$n" "$listing"; then
+                    echo "codeo: to remove it anyway, discarding whatever it holds: sbx rm --force $sbx_hint_name" >&2
                 fi
             fi
         fi
@@ -5375,9 +5542,18 @@ upd_find_running_home() {
     [[ -n "$cand" ]] || return 0
     if need_login 2>/dev/null; then
         slug=$(owner_slug "$caller_login" 2>/dev/null) || slug=""
+        local lslug=""
+        lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=""
         if [[ -n "$slug" ]] && grep -qxF "$proj_codename-$slug-home" <<<"$cand"; then
             upd_home_c="$proj_codename-$slug-home"
             return 0
+        fi
+        if [[ -n "$lslug" && "$lslug" != "$slug" ]] && grep -qxF "$proj_codename-$lslug-home" <<<"$cand"; then
+            owner=$(container_label "$proj_codename-$lslug-home" codeo.owner 2>/dev/null) || owner=""
+            if [[ -n "$owner" ]] && owner_is_mine "$owner"; then
+                upd_home_c="$proj_codename-$lslug-home"
+                return 0
+            fi
         fi
         if grep -qxF "$proj_codename-home" <<<"$cand"; then
             owner=$(container_label "$proj_codename-home" codeo.owner 2>/dev/null) || owner=""
@@ -5475,10 +5651,20 @@ upd_drift_summary() {
     fi
     conf="$(serve_home)/pool.conf"
     if [[ "$(serve_role)" != worker && -r "$conf" && -s "$conf" ]] && command -v ssh >/dev/null 2>&1; then
-        while IFS=' ' read -r wname wuser waddr wport _; do
-            [[ -n "$wname" && "$wname" != \#* && -n "$wuser" && -n "$waddr" ]] || continue
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line=${line//$'\r'/}
+            [[ -n "${line//[[:space:]]/}" && "$line" != \#* ]] || continue
+            wname="" wuser="" waddr="" wport=""
+            read -r wname wuser waddr wport _ <<<"$line" || true
             wport=${wport:-22}
-            if wout=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -p "$wport" "$wuser@$waddr" 'codeo --version' 2>/dev/null </dev/null); then
+            if ! serve_valid_name "$wname" || [[ "$wname" == local ]] ||
+                [[ ! "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] ||
+                [[ ! "$waddr" =~ ^[A-Za-z0-9._:-]+$ || "$waddr" == -* ]] ||
+                [[ ! "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$wport > 65535)); then
+                upd_note "skipping invalid pool.conf entry"
+                continue
+            fi
+            if wout=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" 'codeo --version' 2>/dev/null </dev/null); then
                 wout=${wout%%$'\n'*}
                 wver=${wout#codeo }
                 wver=${wver#v}
@@ -6331,7 +6517,7 @@ go_prompt_context() {
 # is printed at once, so it can be answered. Runs in the calling shell (lastpipe), so the spinner it restarts is the
 # caller's.
 go_capture_loop() {
-    local cf=$1 acc="" part rc l shown="" paused=0
+    local cf=$1 acc="" part rc l shown="" paused=0 in_pem=0
     while :; do
         part="" rc=0
         IFS= read -r -t 1 part || rc=$?
@@ -6350,9 +6536,25 @@ go_capture_loop() {
             break
         fi
         l=$acc
-        if [[ "$l" == *://*@* ]]; then
-            l=$(redact_line "$l")
+        if ((in_pem)); then
+            if [[ "$l" =~ -----END\ ([A-Za-z0-9\ ]+\ )?PRIVATE\ KEY----- ]]; then
+                in_pem=0
+                l=${l#*"${BASH_REMATCH[0]}"}
+                if [[ -z "$l" || "$l" == $'\r' ]]; then
+                    acc="" shown=""
+                    if ((rc != 0)); then break; fi
+                    continue
+                fi
+            else
+                acc="" shown=""
+                if ((rc != 0)); then break; fi
+                continue
+            fi
         fi
+        if [[ "$l" =~ -----BEGIN\ ([A-Za-z0-9\ ]+\ )?PRIVATE\ KEY----- ]] && [[ ! "$l" =~ -----END\ ([A-Za-z0-9\ ]+\ )?PRIVATE\ KEY----- ]]; then
+            in_pem=1
+        fi
+        l=$(redact_line "$l")
         # The prompt was printed already; what follows it on the same line is all that is new.
         if [[ -n "$shown" && "$l" == "$shown"* ]]; then
             l=${l#"$shown"}

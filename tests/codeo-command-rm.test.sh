@@ -37,13 +37,13 @@ t_rm_refusal_stops_started_container() {
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
     cm_run rm 5
     expect_refused abc1234
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "no docker stop: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "no docker stop: $(tr '\n' '|' <"$cm_dir/calls")"
     cm_setup "$current-2"
     rm_stubs
     echo exited >"$cm_dir/dstate"
     touch "$cm_dir/fetch_fail"
     cm_run rm 5
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "cannot-check: no docker stop"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "cannot-check: no docker stop"
     cm_setup "$current-3"
     rm_stubs
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
@@ -56,7 +56,7 @@ t_rm_container_not_found() {
     rm_stubs
     touch "$cm_dir/gone" "$cm_dir/start_fail"
     cm_run rm 5 --container
-    [[ "$cm_status" -eq 1 && "$cm_err" == "codeo: no container codeo-alice-5 found"* ]] || fail "$cm_status $cm_err"
+    [[ "$cm_status" -eq 1 && "$cm_err" == "codeo: no container codeo-alice-2bd806c9-5 found"* ]] || fail "$cm_status $cm_err"
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "not one line: $cm_err"
     ! grep -q "^docker rm" "$cm_dir/calls" || fail "removed something"
     cm_setup "$current-2"
@@ -75,7 +75,7 @@ t_rm_ignores_another_owners_legacy_named_container() {
     cm_run rm 12 --container
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
     ! grep -q 'belongs to' <<<"$cm_err" || fail "refused on the legacy container's owner: $cm_err"
-    grep -q 'no container codeo-alice-12 found' <<<"$cm_err" || fail "stderr: $cm_err"
+    grep -q 'no container codeo-alice-2bd806c9-12 found' <<<"$cm_err" || fail "stderr: $cm_err"
     ! grep -qE '^docker (rm|rmi) .*codeo-12( |$)' "$cm_dir/calls" || fail "removed codeo-12: $(tr '\n' '|' <"$cm_dir/calls")"
     ! grep -q '^docker start codeo-12\|^docker stop\|^docker exec' "$cm_dir/calls" || fail "touched codeo-12: $(tr '\n' '|' <"$cm_dir/calls")"
 }
@@ -85,7 +85,7 @@ t_rm_unlisted_state_not_stopped_by_us() {
     rm_stubs
     touch "$cm_dir/ps_fail" "$cm_dir/fetch_fail"
     cm_run rm 5 --container
-    grep -q "^docker start codeo-alice-5" "$cm_dir/calls" || fail "did not try to start"
+    grep -q "^docker start codeo-alice-2bd806c9-5" "$cm_dir/calls" || fail "did not try to start"
     ! grep -q "^docker stop" "$cm_dir/calls" || fail "stopped a container that may have been running: $(tr '\n' '|' <"$cm_dir/calls")"
 }
 
@@ -121,7 +121,7 @@ t_rm_sandbox() {
     cm_run rm 5 --sandbox
     [[ "$cm_status" -eq 3 ]] || fail "exit $cm_status, want 3"
     expect_call "codeo-sandbox.sh end 5 pwd=$cm_home"
-    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "no --force hint: $cm_err"
+    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-alice-2bd806c9-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "no --force hint: $cm_err"
     ! grep -qF 'sbx rm --force' <<<"$cm_err" || fail "names sbx rm --force without --force: $cm_err"
     cm_setup "$current-3"
     cm_run rm 5 --sandbox
@@ -134,29 +134,29 @@ t_rm_sandbox_hints() {
     local last want n
     cm_setup "$current"
     echo 1 >"$cm_dir/status"
-    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    printf 'NAME AGENT STATUS\ncodeo-alice-2bd806c9-5 claude running\n' >"$cm_dir/sbx_out"
     cm_run rm 5 --sandbox --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     last=$(tail -n 1 "$cm_dir/err")
-    want='codeo: to remove it anyway, discarding whatever it holds: sbx rm --force codeo-5'
+    want='codeo: to remove it anyway, discarding whatever it holds: sbx rm --force codeo-alice-2bd806c9-5'
     [[ "$last" == "$want" ]] || fail "last stderr line '$last', want '$want'"
     cm_setup "$current-2"
     echo 1 >"$cm_dir/status"
-    printf 'could not read it\nto remove it anyway run: sbx rm --force codeo-5\n' >"$cm_dir/stderr_text"
+    printf 'could not read it\nto remove it anyway run: sbx rm --force codeo-alice-2bd806c9-5\n' >"$cm_dir/stderr_text"
     cm_run rm 5 --sandbox --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    n=$(grep -c 'sbx rm --force codeo-5' "$cm_dir/err" || true)
+    n=$(grep -c 'sbx rm --force codeo-alice-2bd806c9-5' "$cm_dir/err" || true)
     [[ "$n" -eq 1 ]] || fail "sbx rm --force line count $n, want 1: $cm_err"
-    grep -qxF 'to remove it anyway run: sbx rm --force codeo-5' <<<"$cm_err" || fail "script's own line lost: $cm_err"
+    grep -qxF 'to remove it anyway run: sbx rm --force codeo-alice-2bd806c9-5' <<<"$cm_err" || fail "script's own line lost: $cm_err"
     grep -qxF 'could not read it' <<<"$cm_err" || fail "script's stderr not replayed: $cm_err"
     cm_setup "$current-4"
     echo 1 >"$cm_dir/status"
-    printf 'NAME AGENT STATUS\ncodeo-1 claude running\n' >"$cm_dir/sbx_out"
-    printf 'to remove it anyway run: sbx rm --force codeo-15\n' >"$cm_dir/stderr_text"
+    printf 'NAME AGENT STATUS\ncodeo-alice-2bd806c9-1 claude running\n' >"$cm_dir/sbx_out"
+    printf 'to remove it anyway run: sbx rm --force codeo-alice-2bd806c9-15\n' >"$cm_dir/stderr_text"
     cm_run rm 1 --sandbox --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     last=$(tail -n 1 "$cm_dir/err")
-    want='codeo: to remove it anyway, discarding whatever it holds: sbx rm --force codeo-1'
+    want='codeo: to remove it anyway, discarding whatever it holds: sbx rm --force codeo-alice-2bd806c9-1'
     [[ "$last" == "$want" ]] || fail "codeo-15 in stderr suppressed the hint for 1: '$last'"
     [[ -z "$(ls -A "$cm_dir/h" "$cm_home" | grep '^\.rm-err' || true)" ]] || fail "temp file left behind"
     cm_setup "$current-3"
@@ -165,7 +165,7 @@ t_rm_sandbox_hints() {
     cm_run rm 5 --sandbox
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     grep -qxF 'could not read it' <<<"$cm_err" || fail "script's stderr not replayed: $cm_err"
-    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "hint wrong: $cm_err"
+    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-alice-2bd806c9-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "hint wrong: $cm_err"
     cm_setup "$current-5"
     echo 1 >"$cm_dir/status"
     printf 'codeo-sandbox: could not start it; nothing removed, with or without --force\nto remove it anyway run: sbx rm --force codeo-5\n' >"$cm_dir/stderr_text"
@@ -180,11 +180,11 @@ t_rm_sandbox_hints() {
 # After a failed end --force, a sandbox that sbx ls no longer lists has nothing left to remove: no hint.
 t_rm_sandbox_force_gone() {
     local text want
-    want='codeo: to remove it anyway, discarding whatever it holds: sbx rm --force codeo-5'
+    want='codeo: to remove it anyway, discarding whatever it holds: sbx rm --force codeo-alice-2bd806c9-5'
     for text in \
-        'codeo-sandbox: no sandbox codeo-5' \
-        'codeo-sandbox: removed codeo-5, but could not set aside its refs under refs/sandboxes/codeo-5/ in ./codeo-5' \
-        'codeo-sandbox: removed codeo-5, but could not delete its refs under refs/sandboxes/codeo-5/ in ./codeo-5'; do
+        'codeo-sandbox: no sandbox codeo-alice-2bd806c9-5' \
+        'codeo-sandbox: removed codeo-alice-2bd806c9-5, but could not set aside its refs under refs/sandboxes/codeo-alice-2bd806c9-5/ in ./codeo-alice-2bd806c9-5' \
+        'codeo-sandbox: removed codeo-alice-2bd806c9-5, but could not delete its refs under refs/sandboxes/codeo-alice-2bd806c9-5/ in ./codeo-alice-2bd806c9-5'; do
         cm_setup "$current"
         echo 1 >"$cm_dir/status"
         printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
@@ -196,14 +196,14 @@ t_rm_sandbox_force_gone() {
     done
     cm_setup "$current-2"
     echo 1 >"$cm_dir/status"
-    printf 'NAME AGENT STATUS\nx codeo-5 running\n' >"$cm_dir/sbx_out"
-    printf 'codeo-sandbox: no sandbox codeo-5\n' >"$cm_dir/stderr_text"
+    printf 'NAME AGENT STATUS\nx codeo-alice-2bd806c9-5 running\n' >"$cm_dir/sbx_out"
+    printf 'codeo-sandbox: no sandbox codeo-alice-2bd806c9-5\n' >"$cm_dir/stderr_text"
     cm_run rm 5 --sandbox --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     ! grep -q '^codeo: to remove it anyway' <<<"$cm_err" || fail "second column counted: $cm_err"
     cm_setup "$current-3"
     echo 1 >"$cm_dir/status"
-    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    printf 'NAME AGENT STATUS\ncodeo-alice-2bd806c9-5 claude running\n' >"$cm_dir/sbx_out"
     printf 'could not read it\n' >"$cm_dir/stderr_text"
     cm_run rm 5 --sandbox --force
     grep -qxF "$want" <<<"$cm_err" || fail "no hint for a listed sandbox: $cm_err"
@@ -263,7 +263,7 @@ t_rm_sandbox_work_refusal_hint() {
     printf 'From origin\n * branch main -> FETCH_HEAD\n' >"$cm_dir/stderr_text"
     cm_run rm 5 --sandbox
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "no hint: $cm_err"
+    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-alice-2bd806c9-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "no hint: $cm_err"
     ! grep -qF "its unpushed commits are kept" <<<"$cm_err" || fail "stale overbroad hint: $cm_err"
 }
 
@@ -299,9 +299,9 @@ t_rm_container_clean() {
     cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local want
-    want=$'docker ps -a --format {{.Names}}\nsbx ls\ndocker ps -a --format {{.Names}}\ndocker inspect --format {{index .Config.Labels "codeo.owner"}} codeo-alice-5\ndocker inspect --format {{index .Config.Labels "codeo.repo"}} codeo-alice-5\ndocker inspect -f {{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Type}} {{.Name}}{{end}}{{end}} codeo-alice-5\ndocker volume inspect --format {{index .Labels "codeo.owner"}} codeo-alice-5\ndocker volume inspect --format {{index .Labels "codeo.repo"}} codeo-alice-5\ndocker ps -a --format {{.Names}} {{.State}}\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch origin +refs/pull/*/head:refs/remotes/origin/pr/*\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker restart codeo-alice-5\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker rm -f codeo-alice-5\ndocker volume rm codeo-alice-5\ndocker rmi codeo-dev:codeo-alice-5'
+    want=$'docker ps -a --format {{.Names}}\nsbx ls\ndocker ps -a --format {{.Names}}\ndocker inspect --format {{index .Config.Labels "codeo.owner"}} codeo-alice-2bd806c9-5\ndocker inspect --format {{index .Config.Labels "codeo.repo"}} codeo-alice-2bd806c9-5\ndocker inspect -f {{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Type}} {{.Name}}{{end}}{{end}} codeo-alice-2bd806c9-5\ndocker volume inspect --format {{index .Labels "codeo.owner"}} codeo-alice-2bd806c9-5\ndocker volume inspect --format {{index .Labels "codeo.repo"}} codeo-alice-2bd806c9-5\ndocker ps -a --format {{.Names}} {{.State}}\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 fetch --prune origin\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 fetch origin +refs/pull/*/head:refs/remotes/origin/pr/*\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker restart codeo-alice-2bd806c9-5\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker rm -f codeo-alice-2bd806c9-5\ndocker volume rm codeo-alice-2bd806c9-5\ndocker rmi codeo-dev:codeo-alice-2bd806c9-5'
     [[ "$(cat "$cm_dir/calls")" == "$want" ]] || fail "calls: $(tr '\n' '|' <"$cm_dir/calls")"
-    [[ "$cm_out" == "removed codeo-alice-5"* ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == "removed codeo-alice-2bd806c9-5"* ]] || fail "stdout: $cm_out"
     grep -qi 'login' <<<"$cm_out" || fail "no login note: $cm_out"
     expect_no_script
 }
@@ -314,7 +314,7 @@ t_rm_restarts_running_container_and_reads_again() {
     local calls first_rev restart rmf k
     calls=$(tr '\n' '|' <"$cm_dir/calls")
     first_rev=$(grep -n ' rev-list ' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
-    restart=$(grep -n '^docker restart codeo-alice-5' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
+    restart=$(grep -n '^docker restart codeo-alice-2bd806c9-5' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     rmf=$(grep -n '^docker rm -f' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     [[ -n "$first_rev" && -n "$restart" && -n "$rmf" && "$first_rev" -lt "$restart" && "$restart" -lt "$rmf" ]] ||
         fail "restart not between first rev-list and rm: $calls"
@@ -332,7 +332,7 @@ t_rm_write_after_check_refused() {
     printf '?? new\n' >"$cm_dir/g2_status"
     cm_run rm 5
     expect_refused '?? new'
-    grep -q '^docker restart codeo-alice-5' "$cm_dir/calls" || fail "no restart: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -q '^docker restart codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "no restart: $(tr '\n' '|' <"$cm_dir/calls")"
     ! grep -q '^docker stop' "$cm_dir/calls" || fail "stopped a running container"
 }
 
@@ -347,7 +347,7 @@ t_rm_restart_fails() {
     touch "$cm_dir/restart_fail"
     cm_run rm 5 --force
     [[ "$cm_status" -eq 0 ]] || fail "--force: exit $cm_status, err: $cm_err"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "--force: not removed"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "--force: not removed"
 }
 
 t_rm_started_container_not_restarted() {
@@ -364,7 +364,7 @@ t_rm_check_prunes_and_sees_untracked() {
     rm_stubs
     cm_run rm 5 --container
     local pr_line prune_line
-    prune_line=$(grep -nF 'docker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
+    prune_line=$(grep -nF 'docker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 fetch --prune origin' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     [[ -n "$prune_line" ]] || fail "no fetch --prune"
     pr_line=$(grep -nF 'refs/pull/*/head' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     [[ -n "$pr_line" && "$prune_line" -lt "$pr_line" ]] || fail "prune not before pull-request fetch"
@@ -434,13 +434,13 @@ t_rm_exec_failure_is_not_clean() {
         rm_stubs
         echo "$k" >"$cm_dir/exec_fail"
         cm_run rm 5 --container
-        expect_refused 'docker rm -f codeo-alice-5; docker volume rm codeo-alice-5'
+        expect_refused 'docker rm -f codeo-alice-2bd806c9-5; docker volume rm codeo-alice-2bd806c9-5'
         cm_setup "$current-$k-force"
         rm_stubs
         echo "$k" >"$cm_dir/exec_fail"
         cm_run rm 5 --container --force
         [[ "$cm_status" -eq 0 ]] || fail "$k --force: exit $cm_status, err: $cm_err"
-        grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "$k --force: not removed"
+        grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "$k --force: not removed"
         grep -qi 'could not' <<<"$cm_out" || fail "$k --force: no could-not-check note: $cm_out"
     done
 }
@@ -452,11 +452,11 @@ t_rm_container_force() {
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
-    grep -q '^docker volume rm codeo-alice-5' "$cm_dir/calls" || fail "volume kept"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "not removed"
+    grep -q '^docker volume rm codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "volume kept"
     grep -qF '?? f' <<<"$cm_out" || fail "does not say what was not kept: $cm_out"
     grep -qF abc1234 <<<"$cm_out" || fail "does not list unpushed: $cm_out"
-    [[ "$cm_out" == *"removed codeo-alice-5"* ]] || fail "no removed line: $cm_out"
+    [[ "$cm_out" == *"removed codeo-alice-2bd806c9-5"* ]] || fail "no removed line: $cm_out"
 }
 
 t_rm_container_cannot_check() {
@@ -464,14 +464,14 @@ t_rm_container_cannot_check() {
     rm_stubs
     touch "$cm_dir/fetch_fail"
     cm_run rm 5 --container
-    expect_refused 'docker rm -f codeo-alice-5; docker volume rm codeo-alice-5'
+    expect_refused 'docker rm -f codeo-alice-2bd806c9-5; docker volume rm codeo-alice-2bd806c9-5'
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: "* ]] || fail "not one line: $cm_err"
     cm_setup "$current-2"
     rm_stubs
     touch "$cm_dir/fetch_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "--force: exit $cm_status, err: $cm_err"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "--force: not removed"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "--force: not removed"
     grep -qi 'could not' <<<"$cm_out$cm_err" || fail "--force: no could-not-check note: $cm_out $cm_err"
 }
 
@@ -482,7 +482,7 @@ t_rm_image_failure_warns() {
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status"
     grep -qi 'warning' <<<"$cm_err" || fail "no warning: $cm_err"
-    [[ "$cm_out" == "removed codeo-alice-5"* ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == "removed codeo-alice-2bd806c9-5"* ]] || fail "stdout: $cm_out"
 }
 
 t_rm_removal_failure_dies() {
@@ -506,9 +506,9 @@ t_rm_force_container_gone() {
     touch "$cm_dir/rm_fail" "$cm_dir/gone_after_rm"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker volume rm codeo-alice-5' "$cm_dir/calls" || fail "volume kept: $(tr '\n' '|' <"$cm_dir/calls")"
-    grep -q '^docker rmi codeo-dev:codeo-alice-5' "$cm_dir/calls" || fail "image kept"
-    [[ "$cm_out" == *"removed volume codeo-alice-5"* ]] || fail "no removed line: $cm_out"
+    grep -q '^docker volume rm codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "volume kept: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -q '^docker rmi codeo-dev:codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "image kept"
+    [[ "$cm_out" == *"removed volume codeo-alice-2bd806c9-5"* ]] || fail "no removed line: $cm_out"
     ! grep -q 'removed container' <<<"$cm_out" || fail "says removed container: $cm_out"
 }
 
@@ -519,15 +519,15 @@ t_rm_force_missing_container_rm_succeeds() {
     touch "$cm_dir/gone"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -qF 'removed volume codeo-alice-5' <<<"$cm_out" || fail "no removed volume: $cm_out"
+    grep -qF 'removed volume codeo-alice-2bd806c9-5' <<<"$cm_out" || fail "no removed volume: $cm_out"
     ! grep -q 'removed container' <<<"$cm_out" || fail "says removed container: $cm_out"
-    ! grep -qF 'removed codeo-alice-5 (' <<<"$cm_out" || fail "says removed codeo-alice-5: $cm_out"
+    ! grep -qF 'removed codeo-alice-2bd806c9-5 (' <<<"$cm_out" || fail "says removed codeo-alice-2bd806c9-5: $cm_out"
     cm_setup "$current-2"
     rm_stubs
     touch "$cm_dir/gone" "$cm_dir/vol_gone" "$cm_dir/rmi_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: nothing named codeo-alice-5 to remove" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == "codeo: nothing named codeo-alice-2bd806c9-5 to remove" ]] || fail "stderr: $cm_err"
 }
 
 # When the check could not run, a container that was listed, or whose listing failed, counts as removed.
@@ -537,13 +537,13 @@ t_rm_force_unchecked_container_counts_as_removed() {
     touch "$cm_dir/fetch_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == *"removed codeo-alice-5 ("* ]] || fail "listed container not reported removed: $cm_out"
+    [[ "$cm_out" == *"removed codeo-alice-2bd806c9-5 ("* ]] || fail "listed container not reported removed: $cm_out"
     cm_setup "$current-2"
     rm_stubs
     touch "$cm_dir/ps_fail" "$cm_dir/start_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == *"removed codeo-alice-5 ("* ]] || fail "unknown existence not treated as removed: $cm_out"
+    [[ "$cm_out" == *"removed codeo-alice-2bd806c9-5 ("* ]] || fail "unknown existence not treated as removed: $cm_out"
 }
 
 # The report joins its items with ", " and no trailing separator.
@@ -553,13 +553,13 @@ t_rm_report_joins_items() {
     touch "$cm_dir/gone" "$cm_dir/rmi_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$(tail -n 1 "$cm_dir/out")" == "removed volume codeo-alice-5" ]] || fail "one item: $cm_out"
+    [[ "$(tail -n 1 "$cm_dir/out")" == "removed volume codeo-alice-2bd806c9-5" ]] || fail "one item: $cm_out"
     cm_setup "$current-2"
     rm_stubs
     touch "$cm_dir/vol_gone"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$(tail -n 1 "$cm_dir/out")" == "removed container codeo-alice-5, image codeo-dev:codeo-alice-5" ]] || fail "two items: $cm_out"
+    [[ "$(tail -n 1 "$cm_dir/out")" == "removed container codeo-alice-2bd806c9-5, image codeo-dev:codeo-alice-2bd806c9-5" ]] || fail "two items: $cm_out"
 }
 
 # A bind-mount container with no volume of its name has nothing to report about a volume.
@@ -571,7 +571,7 @@ t_rm_bind_mount_without_volume_says_nothing() {
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     ! grep -q 'volume' <<<"$cm_out" || fail "mentions a volume: $cm_out"
-    grep -qF 'removed container codeo-alice-5' <<<"$cm_out" || fail "container not removed: $cm_out"
+    grep -qF 'removed container codeo-alice-2bd806c9-5' <<<"$cm_out" || fail "container not removed: $cm_out"
 }
 
 t_rm_force_failing_rm_still_listed_dies() {
@@ -591,7 +591,7 @@ t_rm_stopped_container_started_first() {
     cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local start fetch
-    start=$(grep -n '^docker start codeo-alice-5' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
+    start=$(grep -n '^docker start codeo-alice-2bd806c9-5' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     fetch=$(grep -n 'fetch .*origin' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     [[ -n "$start" && -n "$fetch" && "$start" -lt "$fetch" ]] || fail "start not before fetch: $(tr '\n' '|' <"$cm_dir/calls")"
     cm_setup "$current-2"
@@ -599,14 +599,14 @@ t_rm_stopped_container_started_first() {
     echo exited >"$cm_dir/dstate"
     touch "$cm_dir/start_fail"
     cm_run rm 5
-    expect_refused 'docker rm -f codeo-alice-5; docker volume rm codeo-alice-5'
+    expect_refused 'docker rm -f codeo-alice-2bd806c9-5; docker volume rm codeo-alice-2bd806c9-5'
 }
 
 t_rm_container_detected() {
     cm_setup "$current"
     rm_stubs
     cm_run rm 5
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "container not detected: $cm_err"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "container not detected: $cm_err"
     cm_setup "$current-2"
     rm_stubs
     printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
@@ -623,7 +623,7 @@ t_rm_pr_head_delivered() {
     touch "$cm_dir/rev_pr_covered"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "not removed"
     grep -qF 'fetch origin +refs/pull/*/head:refs/remotes/origin/pr/*' "$cm_dir/calls" || fail "no pull-request head fetch"
 }
 
@@ -634,7 +634,7 @@ t_rm_pr_head_detached_delivered() {
     printf '  origin/pr/7\n' >"$cm_dir/g_branch_r_pr"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "not removed"
 }
 
 t_rm_pr_fetch_fails() {
@@ -644,13 +644,13 @@ t_rm_pr_fetch_fails() {
     touch "$cm_dir/prfetch_fail"
     cm_run rm 5 --container
     expect_refused 'could not check'
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "started container not stopped"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "started container not stopped"
     cm_setup "$current-2"
     rm_stubs
     touch "$cm_dir/prfetch_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "--force: exit $cm_status, err: $cm_err"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "--force: not removed"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "--force: not removed"
 }
 
 t_rm_commits_under_no_ref_refuse() {
@@ -668,7 +668,7 @@ t_rm_volume_failure_says_container_removed() {
     touch "$cm_dir/vol_fail"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    grep -qF 'removed container codeo-alice-5 but could not remove volume codeo-alice-5' <<<"$cm_err" || fail "stderr: $cm_err"
+    grep -qF 'removed container codeo-alice-2bd806c9-5 but could not remove volume codeo-alice-2bd806c9-5' <<<"$cm_err" || fail "stderr: $cm_err"
 }
 
 t_rm_container_not_found_force() {
@@ -677,7 +677,7 @@ t_rm_container_not_found_force() {
     touch "$cm_dir/gone" "$cm_dir/start_fail" "$cm_dir/rm_fail" "$cm_dir/vol_gone" "$cm_dir/rmi_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: nothing named codeo-alice-5 to remove" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == "codeo: nothing named codeo-alice-2bd806c9-5 to remove" ]] || fail "stderr: $cm_err"
     ! grep -q 'removed container' <<<"$cm_out$cm_err" || fail "says removed container: $cm_out $cm_err"
 }
 
@@ -687,7 +687,7 @@ t_rm_force_listing_fails() {
     touch "$cm_dir/ps_fail" "$cm_dir/start_fail" "$cm_dir/inspect_fail" "$cm_dir/rm_fail" "$cm_dir/vol_gone" "$cm_dir/rmi_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$cm_err" == "codeo: could not remove container codeo-alice-5" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == "codeo: could not remove container codeo-alice-2bd806c9-5" ]] || fail "stderr: $cm_err"
     ! grep -q 'nothing named' <<<"$cm_out$cm_err" || fail "says nothing named: $cm_out $cm_err"
     ! grep -q 'removed container' <<<"$cm_out$cm_err" || fail "says removed container: $cm_out $cm_err"
 }
@@ -698,8 +698,8 @@ t_rm_force_volume_only() {
     touch "$cm_dir/gone" "$cm_dir/start_fail" "$cm_dir/rm_fail" "$cm_dir/rmi_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker volume rm codeo-alice-5' "$cm_dir/calls" || fail "volume kept"
-    grep -qF 'removed volume codeo-alice-5' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q '^docker volume rm codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "volume kept"
+    grep -qF 'removed volume codeo-alice-2bd806c9-5' <<<"$cm_out" || fail "stdout: $cm_out"
     ! grep -q 'removed container' <<<"$cm_out" || fail "says removed container: $cm_out"
 }
 
@@ -709,10 +709,10 @@ t_rm_bind_mount_keeps_volume() {
     printf 'bind \n' >"$cm_dir/mounts"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "container kept"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "container kept"
     grep -q '^docker rmi' "$cm_dir/calls" || fail "image kept"
     ! grep -q '^docker volume rm' "$cm_dir/calls" || fail "volume removed"
-    grep -qF 'docker volume rm codeo-alice-5' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -qF 'docker volume rm codeo-alice-2bd806c9-5' <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
 t_rm_bind_mount_force() {
@@ -721,7 +721,7 @@ t_rm_bind_mount_force() {
     printf 'bind \n' >"$cm_dir/mounts"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker volume rm codeo-alice-5' "$cm_dir/calls" || fail "volume kept"
+    grep -q '^docker volume rm codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "volume kept"
     grep -qF 'not checked' <<<"$cm_out" || fail "no not-checked note: $cm_out"
 }
 
@@ -736,7 +736,7 @@ t_rm_inspect_fails() {
     touch "$cm_dir/inspect_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "--force: exit $cm_status, err: $cm_err"
-    grep -q '^docker volume rm codeo-alice-5' "$cm_dir/calls" || fail "--force: volume kept"
+    grep -q '^docker volume rm codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "--force: volume kept"
 }
 
 t_rm_inspect_fails_no_restart() {
@@ -744,7 +744,7 @@ t_rm_inspect_fails_no_restart() {
     rm_stubs
     touch "$cm_dir/inspect_fail"
     cm_run rm 5
-    expect_refused 'could not check what /workspaces of codeo-alice-5 mounts'
+    expect_refused 'could not check what /workspaces of codeo-alice-2bd806c9-5 mounts'
     ! grep -q '^docker restart' "$cm_dir/calls" || fail "restarted: $(tr '\n' '|' <"$cm_dir/calls")"
     ! grep -q '^docker stop' "$cm_dir/calls" || fail "stopped: $(tr '\n' '|' <"$cm_dir/calls")"
     cm_setup "$current-2"
@@ -752,9 +752,9 @@ t_rm_inspect_fails_no_restart() {
     touch "$cm_dir/inspect_fail"
     cm_run rm 5 --force
     [[ "$cm_status" -eq 0 ]] || fail "--force: exit $cm_status, err: $cm_err"
-    grep -q '^docker restart codeo-alice-5' "$cm_dir/calls" || fail "--force: no restart"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "--force: not removed"
-    grep -qF -- '--force: could not check what /workspaces of codeo-alice-5 mounts; removing the volume anyway' <<<"$cm_out" || fail "--force: stdout: $cm_out"
+    grep -q '^docker restart codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "--force: no restart"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "--force: not removed"
+    grep -qF -- '--force: could not check what /workspaces of codeo-alice-2bd806c9-5 mounts; removing the volume anyway' <<<"$cm_out" || fail "--force: stdout: $cm_out"
 }
 
 t_rm_inspect_fails_stops_started_container() {
@@ -763,9 +763,9 @@ t_rm_inspect_fails_stops_started_container() {
     echo exited >"$cm_dir/dstate"
     touch "$cm_dir/inspect_fail"
     cm_run rm 5
-    expect_refused 'could not check what /workspaces of codeo-alice-5 mounts'
-    grep -q '^docker start codeo-alice-5' "$cm_dir/calls" || fail "not started: $(tr '\n' '|' <"$cm_dir/calls")"
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "no docker stop: $(tr '\n' '|' <"$cm_dir/calls")"
+    expect_refused 'could not check what /workspaces of codeo-alice-2bd806c9-5 mounts'
+    grep -q '^docker start codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "not started: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "no docker stop: $(tr '\n' '|' <"$cm_dir/calls")"
     ! grep -q '^docker restart' "$cm_dir/calls" || fail "restarted: $(tr '\n' '|' <"$cm_dir/calls")"
     cm_setup "$current-2"
     rm_stubs
@@ -774,7 +774,7 @@ t_rm_inspect_fails_stops_started_container() {
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
     cm_run rm 5
     expect_refused 'holds work that exists only there'
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "dirty: no docker stop: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "dirty: no docker stop: $(tr '\n' '|' <"$cm_dir/calls")"
     cm_setup "$current-4"
     rm_stubs
     echo exited >"$cm_dir/dstate"
@@ -785,7 +785,7 @@ t_rm_inspect_fails_stops_started_container() {
 }
 
 t_rm_reports_a_failed_stop() {
-    local line='codeo: could not stop codeo-alice-5 again; it is left running'
+    local line='codeo: could not stop codeo-alice-2bd806c9-5 again; it is left running'
     # the check cannot run, the stop fails
     cm_setup "$current"
     rm_stubs
@@ -793,7 +793,7 @@ t_rm_reports_a_failed_stop() {
     touch "$cm_dir/prfetch_fail" "$cm_dir/stop_fail"
     cm_run rm 5 --container
     expect_refused 'could not check'
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "cannot-check: no docker stop"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "cannot-check: no docker stop"
     [[ $(head -n 1 <<<"$cm_err") == "$line" ]] || fail "cannot-check: first stderr line: $cm_err"
     [[ -z "$cm_out" ]] || fail "cannot-check: stdout: $cm_out"
     # a dirty read, the stop fails
@@ -831,10 +831,10 @@ t_rm_force_does_not_report_a_failed_stop() {
     touch "$cm_dir/prfetch_fail" "$cm_dir/stop_fail"
     cm_run rm 5 --force --container
     [[ "$cm_status" -eq 0 ]] || fail "cannot-check: exit $cm_status, err: $cm_err"
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "cannot-check: stop no longer called"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "cannot-check: not removed"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "cannot-check: stop no longer called"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "cannot-check: not removed"
     ! grep -qF 'could not stop' <<<"$cm_err" || fail "cannot-check: $cm_err"
-    grep -qF -- '--force: could not check codeo-alice-5 for unsaved work; removing anyway' <<<"$cm_out" || fail "cannot-check: stdout: $cm_out"
+    grep -qF -- '--force: could not check codeo-alice-2bd806c9-5 for unsaved work; removing anyway' <<<"$cm_out" || fail "cannot-check: stdout: $cm_out"
     # a dirty read, the stop fails, --force removes anyway
     cm_setup "$current-2"
     rm_stubs
@@ -843,15 +843,15 @@ t_rm_force_does_not_report_a_failed_stop() {
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
     cm_run rm 5 --force
     [[ "$cm_status" -eq 0 ]] || fail "dirty: exit $cm_status, err: $cm_err"
-    grep -q '^docker stop codeo-alice-5' "$cm_dir/calls" || fail "dirty: stop no longer called"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "dirty: not removed"
+    grep -q '^docker stop codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "dirty: stop no longer called"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "dirty: not removed"
     ! grep -qF 'could not stop' <<<"$cm_err" || fail "dirty: $cm_err"
 }
 
-# rm_stubs_152: rm_stubs for issue 152 (the stub names codeo-alice-5).
+# rm_stubs_152: rm_stubs for issue 152 (the stub names codeo-alice-2bd806c9-5).
 rm_stubs_152() {
     rm_stubs
-    edit_in_place 's/codeo-alice-5/codeo-alice-152/g' "$cm_dir/bin/docker"
+    edit_in_place 's/codeo-alice-2bd806c9-5/codeo-alice-152/g' "$cm_dir/bin/docker"
     echo "volume codeo-alice-152" >"$cm_dir/mounts"
 }
 
@@ -897,14 +897,14 @@ t_rm_tracker_failure_is_ignored() {
     rm_stubs
     echo 3 >"$cm_dir/track_status"
     cm_run rm 5
-    [[ "$cm_status" -eq 0 && "$cm_out" == "removed codeo-alice-5 "* ]] || fail "$cm_status out=$cm_out err=$cm_err"
+    [[ "$cm_status" -eq 0 && "$cm_out" == "removed codeo-alice-2bd806c9-5 "* ]] || fail "$cm_status out=$cm_out err=$cm_err"
     [[ "$cm_err" == *"note: the tracking comment was not updated (track mark exited 3); see the track: line above"* ]] || fail "no note: $cm_err"
     cm_setup "$current-2"
     rm_stubs
     rm -f "$cm_home/codeo-track.sh"
     touch "$cm_dir/curl_fail" # the missing tracker cannot be fetched either
     cm_run rm 5
-    [[ "$cm_status" -eq 0 && "$cm_out" == "removed codeo-alice-5 "* ]] || fail "absent: $cm_status out=$cm_out"
+    [[ "$cm_status" -eq 0 && "$cm_out" == "removed codeo-alice-2bd806c9-5 "* ]] || fail "absent: $cm_status out=$cm_out"
     [[ "$cm_err" == "codeo: note: codeo-track.sh is not in $cm_home, so the removal was not recorded on the issue (codeo update fetches it)" ]] || fail "note: $cm_err"
 }
 
@@ -914,7 +914,7 @@ t_rm_refuses_another_owners_container() {
     echo bob >"$cm_dir/owner"
     cm_run rm 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == *"codeo-alice-5 belongs to bob; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"codeo-alice-2bd806c9-5 belongs to bob; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr: $cm_err"
     expect_no_docker_change
 }
 
@@ -938,7 +938,7 @@ t_rm_override_records_then_removes() {
     [[ "$(grep -c '^override ' "$cm_dir/track")" -eq 1 ]] || fail "not one record: $(cat "$cm_dir/track")"
     grep -qx 'override 5 bob bob is out' "$cm_dir/track" || fail "record: $(cat "$cm_dir/track")"
     grep -q 'api -X POST repos/kbajpai/codeo/issues/5/comments' "$cm_dir/gh_calls" || fail "no standalone audit comment POST: $(cat "$cm_dir/gh_calls")"
-    expect_call "docker rm -f codeo-alice-5"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
     # a failed record touches nothing and exits 1, with or without --force
     local force
     for force in "" --force; do
@@ -981,7 +981,7 @@ t_rm_refuses_a_container_labelled_with_the_os_user() {
         echo carol >"$cm_dir/owner"
         STUB_OSUSER=carol cm_run rm 5
         [[ "$cm_status" -eq 1 ]] || fail "$name: exit $cm_status, want 1"
-        [[ "$cm_err" == *"no container codeo-alice-5 or sandbox codeo-5 found"* ]] || fail "$name: stderr: $cm_err"
+        [[ "$cm_err" == *"no container codeo-alice-2bd806c9-5 or sandbox codeo-5 found"* ]] || fail "$name: stderr: $cm_err"
         expect_no_docker_change
     done
 }
@@ -1000,7 +1000,7 @@ t_rm_refuses_even_with_force() {
     echo someone/else >"$cm_dir/repo_label"
     cm_run rm 5 --force
     [[ "$cm_status" -eq 1 ]] || fail "repo: exit $cm_status, want 1"
-    [[ "$cm_err" == *"codeo-alice-5 belongs to repo someone/else, not kbajpai/codeo; nothing was touched"* ]] || fail "repo stderr: $cm_err"
+    [[ "$cm_err" == *"codeo-alice-2bd806c9-5 belongs to repo someone/else, not kbajpai/codeo; nothing was touched"* ]] || fail "repo stderr: $cm_err"
     expect_no_docker_change
 }
 
@@ -1012,7 +1012,7 @@ t_rm_refuses_when_the_owner_cannot_be_read() {
         touch "$cm_dir/label_fail"
         cm_run rm 5 $force
         [[ "$cm_status" -eq 1 ]] || fail "$force: exit $cm_status, want 1"
-        [[ "$cm_err" == *"could not read the owner of codeo-alice-5; nothing was touched"* ]] || fail "$force: stderr: $cm_err"
+        [[ "$cm_err" == *"could not read the owner of codeo-alice-2bd806c9-5; nothing was touched"* ]] || fail "$force: stderr: $cm_err"
         expect_no_docker_change
     done
     # the listing fails too: nothing proves the container is not there
@@ -1021,7 +1021,7 @@ t_rm_refuses_when_the_owner_cannot_be_read() {
     touch "$cm_dir/label_fail" "$cm_dir/ps_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "no listing: exit $cm_status, want 1"
-    [[ "$cm_err" == *"could not read the owner of codeo-alice-5; nothing was touched"* ]] || fail "no listing: stderr: $cm_err"
+    [[ "$cm_err" == *"could not read the owner of codeo-alice-2bd806c9-5; nothing was touched"* ]] || fail "no listing: stderr: $cm_err"
     expect_no_docker_change
     # a legacy container whose owner cannot be read is not adopted
     cm_setup "$current-legacy"
@@ -1040,10 +1040,10 @@ t_rm_finds_own_container() {
     echo alice >"$cm_dir/owner"
     cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "docker rm -f codeo-alice-5"
-    expect_call "docker volume rm codeo-alice-5"
-    expect_call "docker rmi codeo-dev:codeo-alice-5"
-    [[ "$cm_out" == "removed codeo-alice-5 "* ]] || fail "stdout: $cm_out"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
+    expect_call "docker volume rm codeo-alice-2bd806c9-5"
+    expect_call "docker rmi codeo-dev:codeo-alice-2bd806c9-5"
+    [[ "$cm_out" == "removed codeo-alice-2bd806c9-5 "* ]] || fail "stdout: $cm_out"
 }
 
 # The repository a container must belong to follows CODEO_REPO_URL, as the launcher's does.
@@ -1053,7 +1053,7 @@ t_rm_repo_follows_codeo_repo_url() {
     echo someone/fork >"$cm_dir/repo_label"
     CODEO_REPO_URL=https://github.com/Someone/Fork.git cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "fork: exit $cm_status, err: $cm_err"
-    expect_call "docker rm -f codeo-alice-5"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
     # without it the container of a fork is another repository's
     cm_setup "$current"
     rm_stubs
@@ -1098,25 +1098,25 @@ t_rm_finds_legacy_container() {
     done
 }
 
-# The clone folder is named for the issue (codeo-5), not for the container (codeo-alice-5).
+# The clone folder is named for the issue (codeo-5), not for the container (codeo-alice-2bd806c9-5).
 t_rm_reads_the_clone_folder_named_for_the_issue() {
     cm_setup "$current"
     rm_stubs
     cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "docker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin"
+    expect_call "docker exec codeo-alice-2bd806c9-5 git -C /workspaces/codeo-5 fetch --prune origin"
     ! grep -q 'git -C /workspaces/codeo-alice-' "$cm_dir/calls" || fail "read the owner-named folder: $(tr '\n' '|' <"$cm_dir/calls")"
 }
 
 t_rm_home_container_reads_the_home_folder() {
     cm_setup "$current"
     rm_stubs
-    echo codeo-alice-home >"$cm_dir/psnames"
+    echo codeo-alice-2bd806c9-home >"$cm_dir/psnames"
     local rc=0
     ( # shellcheck disable=SC1090
         cd "$cm_dir" && PATH="$cm_dir/bin:$PATH" bash -c '
             source <(sed -n "/^container_read()/,/^}/p" "$1" | sed "s|@CODENAME@|codeo|g")
-            container_read codeo-alice-home' _ "$script" >/dev/null 2>&1
+            container_read codeo-alice-2bd806c9-home' _ "$script" >/dev/null 2>&1
     ) || rc=$?
     grep -qF 'git -C /workspaces/codeo-home status' "$cm_dir/calls" || fail "home folder not read: $(tr '\n' '|' <"$cm_dir/calls")"
 }
@@ -1133,9 +1133,9 @@ t_rm_force_without_container_refuses_a_foreign_volume() {
         [[ "$cm_status" -eq 1 ]] || fail "$what: exit $cm_status, want 1"
         ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
         if [[ "$what" == owner ]]; then
-            grep -qF 'volume codeo-alice-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "$what: stderr: $cm_err"
+            grep -qF 'volume codeo-alice-2bd806c9-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "$what: stderr: $cm_err"
         else
-            grep -qF 'volume codeo-alice-5 belongs to repo other/repo' <<<"$cm_err" || fail "$what: stderr: $cm_err"
+            grep -qF 'volume codeo-alice-2bd806c9-5 belongs to repo other/repo' <<<"$cm_err" || fail "$what: stderr: $cm_err"
         fi
     done
 }
@@ -1149,7 +1149,7 @@ t_rm_force_without_container_removes_an_own_or_unlabeled_volume() {
         if [[ "$what" == own ]]; then echo alice >"$cm_dir/vol_owner"; echo kbajpai/codeo >"$cm_dir/vol_repo"; fi
         cm_run rm 5 --container --force
         [[ "$cm_status" -eq 0 ]] || fail "$what: exit $cm_status, err: $cm_err"
-        expect_call "docker volume rm codeo-alice-5"
+        expect_call "docker volume rm codeo-alice-2bd806c9-5"
     done
 }
 
@@ -1160,7 +1160,7 @@ t_rm_force_without_container_refuses_an_unreadable_volume() {
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
-    grep -qF 'could not read the owner of volume codeo-alice-5; nothing was touched' <<<"$cm_err" || fail "stderr: $cm_err"
+    grep -qF 'could not read the owner of volume codeo-alice-2bd806c9-5; nothing was touched' <<<"$cm_err" || fail "stderr: $cm_err"
 }
 
 # With a container listed, --force still reads the volume of the name before the container, the volume or the image
@@ -1173,7 +1173,7 @@ t_rm_force_gates_a_volume_the_container_does_not_mount() {
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
     ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
-    grep -qF 'volume codeo-alice-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "stderr: $cm_err"
+    grep -qF 'volume codeo-alice-2bd806c9-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "stderr: $cm_err"
 }
 
 t_rm_force_gates_when_the_mount_cannot_be_read() {
@@ -1184,7 +1184,7 @@ t_rm_force_gates_when_the_mount_cannot_be_read() {
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
     ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
-    grep -qF 'volume codeo-alice-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "stderr: $cm_err"
+    grep -qF 'volume codeo-alice-2bd806c9-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "stderr: $cm_err"
 }
 
 t_rm_force_still_removes_its_own_volume_and_image() {
@@ -1195,14 +1195,14 @@ t_rm_force_still_removes_its_own_volume_and_image() {
     echo kbajpai/codeo >"$cm_dir/vol_repo"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "docker volume rm codeo-alice-5"
-    expect_call "docker rmi codeo-dev:codeo-alice-5"
+    expect_call "docker volume rm codeo-alice-2bd806c9-5"
+    expect_call "docker rmi codeo-dev:codeo-alice-2bd806c9-5"
 }
 
 # A volume of another owner is refused before the container goes, with or without --force, and whatever /workspaces mounts.
 t_rm_refuses_a_foreign_volume_before_removing_the_container() {
     local mount
-    for mount in "volume codeo-alice-5"; do
+    for mount in "volume codeo-alice-2bd806c9-5"; do
         cm_setup "$current"
         rm_stubs
         echo "$mount" >"$cm_dir/mounts"
@@ -1210,7 +1210,7 @@ t_rm_refuses_a_foreign_volume_before_removing_the_container() {
         cm_run rm 5 --container
         [[ "$cm_status" -eq 1 ]] || fail "$mount: exit $cm_status, want 1: $cm_err"
         ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "$mount: removed something: $(tr '\n' '|' <"$cm_dir/calls")"
-        grep -qF 'volume codeo-alice-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "$mount: stderr: $cm_err"
+        grep -qF 'volume codeo-alice-2bd806c9-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "$mount: stderr: $cm_err"
     done
     cm_setup "$current"
     rm_stubs
@@ -1229,9 +1229,9 @@ t_rm_of_a_bind_mounted_container_ignores_an_unlabelled_volume_of_its_name() {
     : >"$cm_dir/vol_owner"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "docker rm -f codeo-alice-5"
-    ! grep -qx 'docker volume rm codeo-alice-5' "$cm_dir/calls" || fail "removed the volume: $(tr '\n' '|' <"$cm_dir/calls")"
-    grep -qF 'kept volume codeo-alice-5' <<<"$cm_out" || fail "stdout: $cm_out"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
+    ! grep -qx 'docker volume rm codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "removed the volume: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -qF 'kept volume codeo-alice-2bd806c9-5' <<<"$cm_out" || fail "stdout: $cm_out"
     # another owner's volume of that name is kept the same way
     cm_setup "$current-foreign"
     rm_stubs
@@ -1239,7 +1239,7 @@ t_rm_of_a_bind_mounted_container_ignores_an_unlabelled_volume_of_its_name() {
     echo bob >"$cm_dir/vol_owner"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "foreign: exit $cm_status, err: $cm_err"
-    expect_call "docker rm -f codeo-alice-5"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
 }
 
 t_rm_records_a_second_override_owner_found_at_the_volume() {
@@ -1414,7 +1414,7 @@ t_rm_force_cleans_a_leftover_when_no_host_holds_it() {
     echo 3 >"$cm_dir/holder_rc"
     : >"$cm_dir/holder_out"
     cm_run rm 5 --force
-    [[ "$cm_err" == *"codeo: no container codeo-alice-5 or sandbox codeo-5 found"* ]] || fail "plain --force: not the local message: $cm_err"
+    [[ "$cm_err" == *"codeo: no container codeo-alice-2bd806c9-5 or sandbox codeo-5 found"* ]] || fail "plain --force: not the local message: $cm_err"
     for flags in "--container --force"; do
         cm_setup "$current"
         rm_stubs
@@ -1427,8 +1427,8 @@ t_rm_force_cleans_a_leftover_when_no_host_holds_it() {
         # shellcheck disable=SC2086
         cm_run rm 5 $flags
         [[ "$cm_status" -eq 0 ]] || fail "$flags: exit $cm_status, err: $cm_err"
-        [[ "$cm_out" == *'--force: no container codeo-alice-5 found; removing its volume and image anyway'* ]] || fail "$flags: out: $cm_out"
-        expect_call "docker volume rm codeo-alice-5"
+        [[ "$cm_out" == *'--force: no container codeo-alice-2bd806c9-5 found; removing its volume and image anyway'* ]] || fail "$flags: out: $cm_out"
+        expect_call "docker volume rm codeo-alice-2bd806c9-5"
         [[ "$cm_err" == *'no pool host holds #5'* ]] || fail "$flags: lookup message not shown: $cm_err"
     done
 }
@@ -1443,7 +1443,7 @@ t_rm_container_without_a_holder_reports_the_local_message() {
     echo 3 >"$cm_dir/holder_rc"
     : >"$cm_dir/holder_out"
     cm_run rm 5 --container
-    [[ "$cm_status" -eq 1 && "$cm_err" == *"codeo: no container codeo-alice-5 found; nothing removed" ]] || fail "exit $cm_status err=$cm_err"
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"codeo: no container codeo-alice-2bd806c9-5 found; nothing removed" ]] || fail "exit $cm_status err=$cm_err"
 }
 
 t_rm_refused_volume_gate_never_starts_stopped_container() {
@@ -1453,7 +1453,7 @@ t_rm_refused_volume_gate_never_starts_stopped_container() {
     echo bob >"$cm_dir/vol_owner"
     cm_run rm 5 --container
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
-    [[ "$cm_err" == *"volume codeo-alice-5 belongs to bob"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"volume codeo-alice-2bd806c9-5 belongs to bob"* ]] || fail "stderr: $cm_err"
     ! grep -q '^docker start ' "$cm_dir/calls" || fail "started stopped container before volume gate: $(tr '\n' '|' <"$cm_dir/calls")"
     ! grep -q '^docker restart ' "$cm_dir/calls" || fail "restarted container before volume gate: $(tr '\n' '|' <"$cm_dir/calls")"
     expect_nothing_removed

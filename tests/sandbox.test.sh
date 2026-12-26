@@ -51,6 +51,19 @@ source "$repo/tests/fixtures/system-mirror.sh"
 mirror="$scratch/system"
 system_mirror "$mirror"
 
+export STUB_LOGIN=tester
+s1=codeo-tester-9bba5c53-1
+s12=codeo-tester-9bba5c53-12
+s113=codeo-tester-9bba5c53-113
+s152=codeo-tester-9bba5c53-152
+
+# sb_meta <name> [owner] [repo]: write an out-of-tree metadata file for a pre-existing sandbox in sb_dir/work.
+sb_meta() {
+    local name=$1 owner=${2:-tester} rep=${3:-github.com/kbajpai/codeo}
+    printf 'owner=%s\nrepo=%s\nissue=%s\nbranch=fix/x\n' "$owner" "$rep" "${name##*-}" >"$sb_dir/work/.meta-$name"
+    chmod 600 "$sb_dir/work/.meta-$name"
+}
+
 # sb_setup <name>: a scratch directory sb_dir with stubs in bin/ that log "<name> <args>" to calls.
 # The stub sbx and sbx.exe answer `ls` with the contents of the sandboxes file.
 sb_setup() {
@@ -66,6 +79,7 @@ sb_setup() {
 d=${0%/track.sh}
 echo "track $*" >>"$d/calls"
 [[ "$1" != confirm ]] || exit "${STUB_CONFIRM_RC:-0}"
+[[ "$1" != override ]] || exit "${STUB_OVERRIDE_RC:-0}"
 exit 0
 TRK
     # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login) and fails when it is unset.
@@ -85,7 +99,7 @@ case "${0##*/} $1" in
     "sbx run" | "sbx.exe run") [[ ! -e "$d/runfail" ]] || exit 1 ;;
     "sbx exec" | "sbx.exe exec")
         case "$*" in
-            *container-name.sh*) [[ ! -e "$d/lockfail" ]] || exit 1; if [[ -f "$d/lockname" ]]; then cat "$d/lockname"; else echo "$2"; fi ;;
+            *container-name.sh*) [[ ! -e "$d/lockfail" ]] || exit 1; if [[ -f "$d/lockname" ]]; then cat "$d/lockname"; else echo "${2%%-*}-${2##*-}"; fi ;;
             *"git config --get remote.origin.url")
                 [[ ! -e "$d/originfail" ]] || exit 1
                 if [[ -f "$d/origin" ]]; then cat "$d/origin"; else echo "https://github.com/kbajpai/codeo.git"; fi ;;
@@ -95,7 +109,7 @@ case "${0##*/} $1" in
             *"git status --porcelain --branch")
                 [[ ! -e "$d/statusfail" ]] || exit 1
                 if [[ -f "$d/status" ]]; then cat "$d/status"; else echo "## fix/x"; fi ;;
-            *"codeo-113 true") [[ ! -e "$d/truefail" ]] || exit 1 ;;
+            *"-113 true") [[ ! -e "$d/truefail" ]] || exit 1 ;;
             *"git stash list") [[ ! -f "$d/stashes" ]] || cat "$d/stashes" ;;
             *" pwd") if [[ -f "$d/sbxpwd" ]]; then cat "$d/sbxpwd"; else echo "/sandbox/clone"; fi ;;
         esac ;;
@@ -146,7 +160,7 @@ sb_run() {
     sb_err=$(<"$sb_dir/err")
 }
 
-usage_line='usage: codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container] | open <N> | shell <N> | end <N> [--force]'
+usage_line='usage: codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container] [--override <words>] | open <N> [--override <words>] | shell <N> [--override <words>] | end <N> [--force] [--override <words>]'
 
 usage_without_arguments_exits_2() {
     sb_setup usage
@@ -218,7 +232,7 @@ codeo_sbx_on_macos_skips_the_message() {
     rm "$sb_dir/bin/sbx.exe"
     SB_SBX="$sb_dir/mysbx" sb_run open 1
     ((sb_rc == 1)) || fail "exited $sb_rc, not 1"
-    [[ "$sb_err" == *"codeo-1 does not exist"* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"$s1 does not exist"* ]] || fail "stderr was: $sb_err"
     [[ "$sb_err" != *"sbx is not installed"* ]] || fail "named the install: $sb_err"
 }
 
@@ -324,10 +338,10 @@ issue_clones_the_branch_on_the_host() {
     sb_setup clone
     sb_run issue 113 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'git clone --branch fix/x https://github.com/kbajpai/codeo.git codeo-113\n'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'git clone --branch fix/x https://github.com/kbajpai/codeo.git '"$s113"$'\n'* ]] || fail "calls: $(sb_calls)"
     sb_setup clone2
     CODEO_REPO_URL=https://example.test/r.git sb_run issue 113 fix/x
-    [[ "$(sb_calls)" == *'git clone --branch fix/x https://example.test/r.git codeo-113'* ]] || fail "override calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *"git clone --branch fix/x https://example.test/r.git $s113"* ]] || fail "override calls: $(sb_calls)"
 }
 
 issue_clone_failure_shows_no_credentials() {
@@ -384,7 +398,8 @@ end_fetch_failures_show_no_credentials() {
 
 issue_refuses_a_host_clone_on_another_branch() {
     sb_setup otherbranch
-    mkdir -p "$sb_dir/work/codeo-113/.git"
+    mkdir -p "$sb_dir/work/$s113/.git"
+    sb_meta "$s113"
     echo other >"$sb_dir/branch"
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc"
@@ -394,10 +409,11 @@ issue_refuses_a_host_clone_on_another_branch() {
 
 issue_refuses_a_folder_that_is_not_a_clone() {
     sb_setup notclone
-    mkdir -p "$sb_dir/work/codeo-113"
+    mkdir -p "$sb_dir/work/$s113"
+    sb_meta "$s113"
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == *codeo-113* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"$s113"* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *create* ]] || fail "create was called"
 }
 
@@ -408,12 +424,13 @@ issue_adds_the_windows_trust_line_once() {
     sb_run issue 113 fix/x
     got=$(grep -c '^git.exe config --global --add safe.directory ' "$sb_dir/calls" || true)
     ((got == 1)) || fail "add called $got times"
-    want="git.exe config --global --add safe.directory %(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "$sb_dir/work/codeo-113" && pwd -P)"
+    want="git.exe config --global --add safe.directory %(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "$sb_dir/work/$s113" && pwd -P)"
     [[ "$(sb_calls)" == *"$want"* ]] || fail "want '$want' in: $(sb_calls)"
     sb_setup trust2
     rm "$sb_dir/bin/sbx"
-    mkdir -p "$sb_dir/work/codeo-113/.git"
-    echo "%(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "$sb_dir/work/codeo-113" && pwd -P)" >"$sb_dir/trusted"
+    mkdir -p "$sb_dir/work/$s113/.git"
+    sb_meta "$s113"
+    echo "%(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "$sb_dir/work/$s113" && pwd -P)" >"$sb_dir/trusted"
     sb_run issue 113 fix/x
     [[ "$(sb_calls)" != *"--add"* ]] || fail "added though trusted: $(sb_calls)"
 }
@@ -449,8 +466,8 @@ issue_without_wsl_distro_name_prints_the_trust_todo() {
 issue_creates_with_the_limits() {
     sb_setup create
     sb_run issue 113 fix/x
-    [[ "$(sb_calls)" == *$'sbx create --clone --name codeo-113 --cpus 2 --memory 4g docker.io/sbx/claude@sha256:'* ]] || fail "calls: $(sb_calls)"
-    [[ "$(<"$sb_dir/create_cwd")" == "$(cd "$sb_dir/work/codeo-113" && pwd -P)" ]] || fail "create ran in: $(<"$sb_dir/create_cwd")"
+    [[ "$(sb_calls)" == *"sbx create --clone --name $s113 --cpus 2 --memory 4g docker.io/sbx/claude@sha256:"* ]] || fail "calls: $(sb_calls)"
+    [[ "$(<"$sb_dir/create_cwd")" == "$(cd "$sb_dir/work/$s113" && pwd -P)" ]] || fail "create ran in: $(<"$sb_dir/create_cwd")"
 }
 
 issue_creates_at_the_pinned_image() {
@@ -458,7 +475,7 @@ issue_creates_at_the_pinned_image() {
     local ref
     ref=$(<"$(dirname "$script")/claude-image")
     sb_run issue 113 fix/x
-    [[ "$(sb_calls)" == *$'sbx create --clone --name codeo-113 --cpus 2 --memory 4g '"$ref"$' .\n'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *"sbx create --clone --name $s113 --cpus 2 --memory 4g $ref ."$'\n'* ]] || fail "calls: $(sb_calls)"
     sb_setup pin2
     printf '%s\n' 'docker.io/sbx/claude@sha256:0000000000000000000000000000000000000000000000000000000000000000' >"$sb_dir/image"
     CODEO_SBX_IMAGE="$sb_dir/image" sb_run issue 113 fix/x
@@ -508,11 +525,12 @@ pin_setup() {
         $g -C "$sb_dir/seed" commit -q -m "no pin on the branch"
     fi
     $real_git -C "$sb_dir/seed" push -q "$sb_dir/origin.git" fix/x
-    $real_git clone -q --branch fix/x "$sb_dir/origin.git" "$w/codeo-113"
+    $real_git clone -q --branch fix/x "$sb_dir/origin.git" "$w/$s113"
+    sb_meta "$s113"
     rm -f "$sb_dir/default_pin"
     # The clone's origin reads as the project's repository; the fetches still go to the local bare one.
-    $real_git -C "$w/codeo-113" config "url.$sb_dir/origin.git.insteadOf" https://github.com/kbajpai/codeo.git
-    $real_git -C "$w/codeo-113" remote set-url origin https://github.com/kbajpai/codeo.git
+    $real_git -C "$w/$s113" config "url.$sb_dir/origin.git.insteadOf" https://github.com/kbajpai/codeo.git
+    $real_git -C "$w/$s113" remote set-url origin https://github.com/kbajpai/codeo.git
     cat >"$sb_dir/bin/git" <<STUB
 #!/bin/bash
 echo "\${0##*/} \$*" >>"$sb_dir/calls"
@@ -526,7 +544,7 @@ issue_reads_the_pin_from_the_clone() {
     sb_run issue 113 fix/x
     ((sb_rc == 0)) || fail "default exited $sb_rc: $sb_err"
     [[ "$(sb_calls)" == *"sbx create "*" $(pin_line b) ."* ]] || fail "default did not use origin/main pin: $(sb_calls)"
-    [[ "$sb_err" == *"ignoring modified codeo-113/.sbx/claude-image"* ]] || fail "missing base-pin notice: $sb_err"
+    [[ "$sb_err" == *"ignoring modified $s113/.sbx/claude-image"* ]] || fail "missing base-pin notice: $sb_err"
     # With --allow-branch-container, the branch's .sbx/claude-image is used.
     pin_setup pinclone_allow a b
     sb_run issue 113 fix/x --allow-branch-container
@@ -550,7 +568,7 @@ issue_without_any_pin_is_one_line() {
     pin_setup pinnone - -
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == *CODEO_SBX_IMAGE*origin/HEAD:.sbx/claude-image*codeo-113/.sbx/claude-image* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *CODEO_SBX_IMAGE*origin/HEAD:.sbx/claude-image*"$s113/.sbx/claude-image"* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create was called"
     # Branch-only pin without committed base-branch pin is refused unless --allow-branch-container is given.
     pin_setup pinbranchonly a -
@@ -578,20 +596,20 @@ issue_fast_forwards_a_stale_clone_before_creating() {
     advance_origin ahead
     sb_run issue 113 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$($real_git -C "$sb_dir/work/codeo-113" rev-parse HEAD)" == "$($real_git -C "$sb_dir/origin.git" rev-parse fix/x)" ]] ||
+    [[ "$($real_git -C "$sb_dir/work/$s113" rev-parse HEAD)" == "$($real_git -C "$sb_dir/origin.git" rev-parse fix/x)" ]] ||
         fail "clone is not at origin/fix/x"
     [[ "$(sb_calls)" == *"sbx create "* ]] || fail "create did not run: $(sb_calls)"
 }
 
 issue_refuses_a_clone_that_cannot_fast_forward() {
     pin_setup diverged a b
-    local c=$sb_dir/work/codeo-113 before
+    local c=$sb_dir/work/$s113 before
     $real_git -C "$c" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m local
     advance_origin remote
     before=$($real_git -C "$c" rev-parse HEAD)
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == "codeo-sandbox: codeo-113 cannot be brought up to origin/fix/x: settle it there, or remove codeo-113, then run this again" ]] ||
+    [[ "$sb_err" == "codeo-sandbox: $s113 cannot be brought up to origin/fix/x: settle it there, or remove $s113, then run this again" ]] ||
         fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create was called"
     [[ "$($real_git -C "$c" rev-parse HEAD)" == "$before" ]] || fail "HEAD moved"
@@ -610,12 +628,12 @@ issue_refuses_when_origin_has_no_branch() {
 issue_leaves_the_clone_alone_when_the_sandbox_exists() {
     pin_setup present a b
     advance_origin ahead
-    printf 'NAME AGENT STATUS\ncodeo-113 claude running (detached)\n' >"$sb_dir/sandboxes"
+    printf 'NAME AGENT STATUS\n%s claude running (detached)\n' "$s113" >"$sb_dir/sandboxes"
     local before
-    before=$($real_git -C "$sb_dir/work/codeo-113" rev-parse HEAD)
+    before=$($real_git -C "$sb_dir/work/$s113" rev-parse HEAD)
     sb_run issue 113 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$($real_git -C "$sb_dir/work/codeo-113" rev-parse HEAD)" == "$before" ]] || fail "HEAD moved"
+    [[ "$($real_git -C "$sb_dir/work/$s113" rev-parse HEAD)" == "$before" ]] || fail "HEAD moved"
     [[ "$(sb_calls)" != *fetch* ]] || fail "fetch ran: $(sb_calls)"
 }
 
@@ -629,7 +647,7 @@ issue_runs_the_start_script_with_the_identity() {
     sb_setup start
     unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL
     GIT_AUTHOR_NAME='Ann Dev' GIT_AUTHOR_EMAIL=a@x.test sb_run issue 113 fix/x
-    [[ "$(sb_calls)" == *'sbx exec codeo-113 env CODEO_CMD_MODE=1 GIT_AUTHOR_NAME=Ann Dev GIT_AUTHOR_EMAIL=a@x.test bash .devcontainer/scripts/devcontainer-start.sh'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *"sbx exec $s113 env CODEO_CMD_MODE=1 GIT_AUTHOR_NAME=Ann Dev GIT_AUTHOR_EMAIL=a@x.test bash .devcontainer/scripts/devcontainer-start.sh"* ]] || fail "calls: $(sb_calls)"
     [[ "$sb_out" == *start-output* ]] || fail "stdout was: $sb_out"
     sb_setup start2
     unset GIT_AUTHOR_EMAIL
@@ -641,8 +659,9 @@ issue_rerun_on_an_existing_sandbox_creates_nothing() {
     local state runs
     for state in 'running (detached)' running stopped; do
         sb_setup "rerun-${state%% *}"
-        mkdir -p "$sb_dir/work/codeo-113/.git"
-        printf 'NAME AGENT STATUS\ncodeo-113 claude %s\n' "$state" >"$sb_dir/sandboxes"
+        mkdir -p "$sb_dir/work/$s113/.git"
+        sb_meta "$s113"
+        printf 'NAME AGENT STATUS\n%s claude %s\n' "$s113" "$state" >"$sb_dir/sandboxes"
         sb_run issue 113 fix/x
         ((sb_rc == 0)) || fail "$state: exited $sb_rc: $sb_err"
         [[ "$(sb_calls)" != *"sbx create"* ]] || fail "$state: create: $(sb_calls)"
@@ -651,7 +670,7 @@ issue_rerun_on_an_existing_sandbox_creates_nothing() {
         if [[ $state == 'running (detached)' ]]; then
             ((runs == 0)) || fail "$state: run called: $(sb_calls)"
         else
-            { ((runs == 1)) && [[ "$(sb_calls)" == *'sbx run -d --name codeo-113'* ]]; } || fail "$state: runs=$runs: $(sb_calls)"
+            { ((runs == 1)) && [[ "$(sb_calls)" == *"sbx run -d --name $s113"* ]]; } || fail "$state: runs=$runs: $(sb_calls)"
         fi
     done
 }
@@ -662,18 +681,19 @@ issue_leaves_the_sandbox_running_detached() {
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     local calls before
     calls=$(sb_calls)
-    [[ "$(printf '%s\n' "$calls" | tail -n 1)" == 'sbx run -d --name codeo-113' ]] || fail "last call: $calls"
+    [[ "$(printf '%s\n' "$calls" | tail -n 1)" == "sbx run -d --name $s113" ]] || fail "last call: $calls"
     before=${calls%%sbx run -d*}
     [[ "$before" == *devcontainer-start.sh* && "$before" == *container-name.sh* ]] || fail "order: $calls"
 }
 
 issue_writes_the_sandbox_marker() {
     # shellcheck disable=SC2016
-    local state mark='sbx exec codeo-113 bash -c printf "%s\n" "$1" > "$HOME/.codeo-sandbox" _ codeo-113' calls
+    local state mark="sbx exec $s113 bash -c printf \"%s\n\" \"\$1\" > \"\$HOME/.codeo-sandbox\" _ $s113" calls
     for state in missing 'running (detached)'; do
         sb_setup "mark-${state%% *}"
-        mkdir -p "$sb_dir/work/codeo-113/.git"
-        [[ $state == missing ]] || printf 'NAME AGENT STATUS\ncodeo-113 claude %s\n' "$state" >"$sb_dir/sandboxes"
+        mkdir -p "$sb_dir/work/$s113/.git"
+        sb_meta "$s113"
+        [[ $state == missing ]] || printf 'NAME AGENT STATUS\n%s claude %s\n' "$s113" "$state" >"$sb_dir/sandboxes"
         sb_run issue 113 fix/x
         calls=$(sb_calls)
         [[ "$calls" == *"$mark"* ]] || fail "$state: no marker exec: $calls"
@@ -686,7 +706,7 @@ issue_names_the_next_step_when_the_start_script_fails() {
     sb_setup startfail
     : >"$sb_dir/startfail"
     sb_run issue 113 fix/x
-    local want='codeo-sandbox: the start script failed in codeo-113: fix what it printed above, then run codeo-sandbox.sh issue 113 fix/x again, or codeo-sandbox.sh shell 113 to look inside'
+    local want="codeo-sandbox: the start script failed in $s113: fix what it printed above, then run codeo-sandbox.sh issue 113 fix/x again, or codeo-sandbox.sh shell 113 to look inside"
     ((sb_rc == 1)) || fail "exited $sb_rc, not 1"
     [[ "$sb_err" == "$want" ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *container-name.sh* && "$(sb_calls)" != *"sbx run"* ]] || fail "calls: $(sb_calls)"
@@ -694,8 +714,9 @@ issue_names_the_next_step_when_the_start_script_fails() {
 
 issue_rerun_needs_no_pin() {
     sb_setup norepin
-    mkdir -p "$sb_dir/work/codeo-113/.git"
-    printf 'NAME AGENT STATUS\ncodeo-113 claude running (detached)\n' >"$sb_dir/sandboxes"
+    mkdir -p "$sb_dir/work/$s113/.git"
+    sb_meta "$s113"
+    printf 'NAME AGENT STATUS\n%s claude running (detached)\n' "$s113" >"$sb_dir/sandboxes"
     CODEO_SBX_IMAGE="$sb_dir/no-such-pin" sb_run issue 113 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create: $(sb_calls)"
@@ -705,7 +726,7 @@ issue_name_that_disagrees_with_the_lock_is_refused() {
     sb_setup lock
     echo codeo-98 >"$sb_dir/lockname"
     sb_run issue 113 fix/x
-    local want='codeo-sandbox: the sandbox is codeo-113 but its lock is for codeo-98: end it and run issue 98 <branch>'
+    local want="codeo-sandbox: the sandbox is $s113 but its lock is for codeo-98: end it and run issue 98 <branch>"
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
     [[ "$sb_err" == "$want" ]] || fail "stderr was: $sb_err"
     [[ "$sb_out" != *todo:* ]] || fail "stdout was: $sb_out"
@@ -716,7 +737,7 @@ check_name_refuses_a_lock_for_another_issue() {
     echo codeo-9 >"$sb_dir/lockname"
     sb_run issue 12 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_err" == *codeo-12* && "$sb_err" == *codeo-9* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"$s12"* && "$sb_err" == *codeo-9* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
 }
 
@@ -724,7 +745,7 @@ check_name_refuses_no_lock() {
     sb_setup cnnolock
     echo codeo-home >"$sb_dir/lockname"
     sb_run issue 113 fix/x
-    local want='codeo-sandbox: the sandbox is codeo-113 but its clone holds no workflow lock: run /codeo:init #113 on its branch, then issue 113 <branch> again'
+    local want="codeo-sandbox: the sandbox is $s113 but its clone holds no workflow lock: run /codeo:init #113 on its branch, then issue 113 <branch> again"
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
     [[ "$sb_err" == "$want" ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
@@ -735,7 +756,7 @@ check_name_refuses_when_the_lock_cannot_be_read() {
     : >"$sb_dir/lockfail"
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_err" == *"could not read the sandbox's lock"* && "$sb_err" == *codeo-113* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"could not read the sandbox's lock"* && "$sb_err" == *"$s113"* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
 }
 
@@ -744,7 +765,7 @@ check_name_refuses_another_repo() {
     echo https://github.com/other/thing.git >"$sb_dir/origin"
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_err" == *other/thing* && "$sb_err" == *kbajpai/codeo* && "$sb_err" == *codeo-113* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *other/thing* && "$sb_err" == *kbajpai/codeo* && "$sb_err" == *"$s113"* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
 }
 
@@ -756,7 +777,7 @@ check_name_refuses_an_unreadable_origin() {
         if [[ "$how" == fail ]]; then : >"$sb_dir/originfail"; else : >"$sb_dir/origin"; fi
         sb_run issue 113 fix/x
         ((sb_rc == 1)) || fail "$how: exited $sb_rc: $sb_err"
-        [[ "$sb_err" == *"codeo-113"*"origin is unreadable"* ]] || fail "$how: stderr was: $sb_err"
+        [[ "$sb_err" == *"$s113"*"origin is unreadable"* ]] || fail "$how: stderr was: $sb_err"
         [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "$how: ensure_detached ran: $(sb_calls)"
     done
 }
@@ -814,10 +835,11 @@ end_setup() {
     $g -C "$sb_dir/seed" commit -q --allow-empty -m base
     $g -C "$sb_dir/seed" branch -M main
     $real_git -C "$sb_dir/seed" push -q "$sb_dir/origin.git" main
-    $real_git clone -q "$sb_dir/origin.git" "$w/codeo-113"
+    $real_git clone -q "$sb_dir/origin.git" "$w/$s113"
+    sb_meta "$s113"
     $real_git clone -q --bare "$sb_dir/origin.git" "$sb_dir/sandbox.git"
-    $real_git -C "$w/codeo-113" remote add sandbox-codeo-113 "$sb_dir/sandbox.git"
-    $real_git -C "$w/codeo-113" config remote.sandbox-codeo-113.fetch '+refs/heads/*:refs/sandboxes/codeo-113/*'
+    $real_git -C "$w/$s113" remote add "sandbox-$s113" "$sb_dir/sandbox.git"
+    $real_git -C "$w/$s113" config "remote.sandbox-$s113.fetch" "+refs/heads/*:refs/sandboxes/$s113/*"
     local progs=(git)
     if [[ "${2:-}" == windows ]]; then progs+=(git.exe); fi
     for prog in "${progs[@]}"; do
@@ -829,7 +851,7 @@ exec "$real_git" "\$@"
 STUB
         chmod +x "$sb_dir/bin/$prog"
     done
-    echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
+    echo "$s113 claude running" >"$sb_dir/sandboxes"
 }
 
 # end_commit <count>: add that many commits on branch work in the sandbox repo.
@@ -846,8 +868,8 @@ end_with_nothing_to_lose_removes_the_sandbox() {
     end_setup endclean
     sb_run end 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_out" == "removed codeo-113" ]] || fail "stdout was: $sb_out"
-    [[ "$(sb_calls)" == *$'\nsbx rm --force codeo-113'* ]] || fail "calls: $(sb_calls)"
+    [[ "$sb_out" == "removed $s113" ]] || fail "stdout was: $sb_out"
+    [[ "$(sb_calls)" == *$'\nsbx rm --force '"$s113"* ]] || fail "calls: $(sb_calls)"
 }
 
 end_with_an_unpushed_commit_removes_nothing() {
@@ -865,8 +887,8 @@ end_force_removes_and_says_where_the_commits_are() {
     end_commit 1
     sb_run end 113 --force
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_out" =~ refs/codeo/ended/codeo-113/[0-9]{8}T[0-9]{6}Z/\ in\ ./codeo-113 ]] || fail "stdout was: $sb_out"
-    [[ "$(sb_calls)" == *$'\nsbx rm --force codeo-113'* ]] || fail "calls: $(sb_calls)"
+    [[ "$sb_out" =~ refs/codeo/ended/$s113/[0-9]{8}T[0-9]{6}Z/\ in\ \./$s113 ]] || fail "stdout was: $sb_out"
+    [[ "$(sb_calls)" == *$'\nsbx rm --force '"$s113"* ]] || fail "calls: $(sb_calls)"
 }
 
 end_with_uncommitted_changes_removes_nothing() {
@@ -874,7 +896,7 @@ end_with_uncommitted_changes_removes_nothing() {
     printf '## fix/x\n M a.txt\n?? b.txt\n' >"$sb_dir/status"
     sb_run end 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_out" == *"codeo-113 has uncommitted changes:"* && "$sb_out" == *" M a.txt"* && "$sb_out" == *"?? b.txt"* ]] || fail "stdout was: $sb_out"
+    [[ "$sb_out" == *"$s113 has uncommitted changes:"* && "$sb_out" == *" M a.txt"* && "$sb_out" == *"?? b.txt"* ]] || fail "stdout was: $sb_out"
     [[ "$(tail -n 1 <<<"$sb_out")" == "nothing removed: commit and push it from the sandbox, or run: codeo-sandbox.sh end 113 --force" ]] || fail "stdout was: $sb_out"
     [[ "$(sb_calls)" != *" rm "* ]] || fail "rm ran: $(sb_calls)"
 }
@@ -912,7 +934,7 @@ end_force_with_uncommitted_work_says_it_is_not_kept() {
     printf '## fix/x\n M a.txt\n' >"$sb_dir/status"
     sb_run end 113 --force
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\nsbx rm --force codeo-113'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nsbx rm --force '"$s113"* ]] || fail "calls: $(sb_calls)"
     [[ "$(tail -n 1 <<<"$sb_out")" == "its uncommitted work was not kept" ]] || fail "stdout was: $sb_out"
 }
 
@@ -921,7 +943,7 @@ end_with_a_failed_status_check_removes_nothing() {
     : >"$sb_dir/statusfail"
     sb_run end 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$(tail -n 1 <<<"$sb_err")" == "codeo-sandbox: could not check codeo-113 for uncommitted work, nothing removed" ]] || fail "stderr was: $sb_err"
+    [[ "$(tail -n 1 <<<"$sb_err")" == "codeo-sandbox: could not check $s113 for uncommitted work, nothing removed" ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *" rm "* ]] || fail "rm ran: $(sb_calls)"
 }
 
@@ -930,7 +952,7 @@ end_with_crlf_status_is_clean() {
     printf '## fix/x\r\n' >"$sb_dir/status"
     sb_run end 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\nsbx rm --force codeo-113'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nsbx rm --force '"$s113"* ]] || fail "calls: $(sb_calls)"
 }
 
 end_on_a_crlf_detached_head_removes_nothing() {
@@ -959,7 +981,7 @@ end_with_nothing_to_lose_deletes_the_sandbox_refs() {
     $real_git -C "$sb_dir/sandbox.git" push -q "$sb_dir/origin.git" refs/heads/work:refs/heads/work
     sb_run end 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ -z "$($real_git -C "$sb_dir/work/codeo-113" for-each-ref refs/sandboxes/codeo-113/)" ]] || fail "refs remain"
+    [[ -z "$($real_git -C "$sb_dir/work/$s113" for-each-ref "refs/sandboxes/$s113/")" ]] || fail "refs remain"
 }
 
 end_force_sets_the_refs_aside() {
@@ -967,10 +989,10 @@ end_force_sets_the_refs_aside() {
     end_commit 1
     sb_run end 113 --force
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    local c=$sb_dir/work/codeo-113 ref
-    [[ -z "$($real_git -C "$c" for-each-ref refs/sandboxes/codeo-113/)" ]] || fail "refs remain"
-    ref=$($real_git -C "$c" for-each-ref --format='%(refname)' refs/codeo/ended/codeo-113/ | grep '/work$' || true)
-    [[ "$ref" =~ ^refs/codeo/ended/codeo-113/[0-9]{8}T[0-9]{6}Z/work$ ]] || fail "ref was: $ref"
+    local c=$sb_dir/work/$s113 ref
+    [[ -z "$($real_git -C "$c" for-each-ref "refs/sandboxes/$s113/")" ]] || fail "refs remain"
+    ref=$($real_git -C "$c" for-each-ref --format='%(refname)' "refs/codeo/ended/$s113/" | grep '/work$' || true)
+    [[ "$ref" =~ ^refs/codeo/ended/$s113/[0-9]{8}T[0-9]{6}Z/work$ ]] || fail "ref was: $ref"
     [[ "$($real_git -C "$c" rev-parse "$ref")" == "$($real_git -C "$sb_dir/sandbox.git" rev-parse work)" ]] || fail "wrong tip"
     [[ "$sb_out" == *"${ref%work}"* ]] || fail "stdout was: $sb_out"
 }
@@ -980,14 +1002,14 @@ end_force_does_not_overwrite_refs_set_aside_earlier() {
     end_commit 1
     printf '#!/bin/bash\necho 20260101T000000Z\n' >"$sb_dir/bin/date"
     chmod +x "$sb_dir/bin/date"
-    local c=$sb_dir/work/codeo-113 early
+    local c=$sb_dir/work/$s113 early
     early=$($real_git -C "$c" rev-parse HEAD)
-    $real_git -C "$c" update-ref refs/codeo/ended/codeo-113/20260101T000000Z/work "$early"
+    $real_git -C "$c" update-ref "refs/codeo/ended/$s113/20260101T000000Z/work" "$early"
     sb_run end 113 --force
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "${sb_err##*$'\n'}" == "codeo-sandbox: removed codeo-113, but could not set aside its refs under refs/sandboxes/codeo-113/ in ./codeo-113" ]] || fail "stderr was: $sb_err"
-    [[ "$($real_git -C "$c" rev-parse refs/codeo/ended/codeo-113/20260101T000000Z/work)" == "$early" ]] || fail "earlier ref changed"
-    [[ -n "$($real_git -C "$c" for-each-ref refs/sandboxes/codeo-113/work)" ]] || fail "refs moved"
+    [[ "${sb_err##*$'\n'}" == "codeo-sandbox: removed $s113, but could not set aside its refs under refs/sandboxes/$s113/ in ./$s113" ]] || fail "stderr was: $sb_err"
+    [[ "$($real_git -C "$c" rev-parse "refs/codeo/ended/$s113/20260101T000000Z/work")" == "$early" ]] || fail "earlier ref changed"
+    [[ -n "$($real_git -C "$c" for-each-ref "refs/sandboxes/$s113/work")" ]] || fail "refs moved"
 }
 
 a_second_sandbox_for_the_number_starts_clean() {
@@ -998,11 +1020,12 @@ a_second_sandbox_for_the_number_starts_clean() {
     $real_git -C "$sb_dir/sandbox.git" branch -q -D work
     $real_git -C "$sb_dir/sandbox.git" branch -q second main
     $real_git -C "$sb_dir/sandbox.git" push -q "$sb_dir/origin.git" second
+    sb_meta "$s113"
     : >"$sb_dir/calls"
     sb_run end 113
     ((sb_rc == 0)) || fail "second exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *"sbx rm --force codeo-113"* ]] || fail "calls: $(sb_calls)"
-    [[ "$sb_out" == "removed codeo-113" ]] || fail "stdout was: $sb_out"
+    [[ "$(sb_calls)" == *"sbx rm --force $s113"* ]] || fail "calls: $(sb_calls)"
+    [[ "$sb_out" == "removed $s113" ]] || fail "stdout was: $sb_out"
 }
 
 # end_pull_head <k>: publish the sandbox's branch work as refs/pull/<k>/head on origin, as a pull request
@@ -1017,8 +1040,8 @@ end_after_a_squash_merge_removes_the_sandbox() {
     end_pull_head 7
     sb_run end 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_out" == "removed codeo-113" ]] || fail "stdout was: $sb_out"
-    [[ "$(sb_calls)" == *$'\nsbx rm --force codeo-113'* ]] || fail "calls: $(sb_calls)"
+    [[ "$sb_out" == "removed $s113" ]] || fail "stdout was: $sb_out"
+    [[ "$(sb_calls)" == *$'\nsbx rm --force '"$s113"* ]] || fail "calls: $(sb_calls)"
 }
 
 end_lists_a_commit_made_after_the_pull_request_head() {
@@ -1050,7 +1073,7 @@ STUB
 
 end_without_origin_removes_nothing() {
     end_setup endorigin
-    $real_git -C "$sb_dir/work/codeo-113" remote set-url origin "$sb_dir/nowhere.git"
+    $real_git -C "$sb_dir/work/$s113" remote set-url origin "$sb_dir/nowhere.git"
     sb_run end 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
     [[ "$sb_err" == *origin* ]] || fail "stderr was: $sb_err"
@@ -1059,14 +1082,14 @@ end_without_origin_removes_nothing() {
 
 end_with_a_failed_sandbox_fetch_removes_nothing() {
     end_setup endfetch
-    $real_git -C "$sb_dir/work/codeo-113" remote set-url sandbox-codeo-113 "$sb_dir/nowhere.git"
+    $real_git -C "$sb_dir/work/$s113" remote set-url "sandbox-$s113" "$sb_dir/nowhere.git"
     local form
     for form in "" --force; do
         sb_run end 113 $form
         ((sb_rc == 1)) || fail "[$form] exited $sb_rc"
         [[ "$(sb_calls)" != *" rm "* ]] || fail "[$form] rm ran: $(sb_calls)"
-        [[ "$sb_err" == *"could not fetch sandbox-codeo-113 into codeo-113"* ]] || fail "[$form] stderr was: $sb_err"
-        [[ "$sb_err" == *"nothing in it could be read, so nothing can be proved or kept; to remove it anyway run: sbx rm --force codeo-113"* ]] || fail "[$form] stderr was: $sb_err"
+        [[ "$sb_err" == *"could not fetch sandbox-$s113 into $s113"* ]] || fail "[$form] stderr was: $sb_err"
+        [[ "$sb_err" == *"nothing in it could be read, so nothing can be proved or kept; to remove it anyway run: sbx rm --force $s113"* ]] || fail "[$form] stderr was: $sb_err"
         if [[ -n "$form" ]]; then
             [[ "$sb_err" == *"(--force cannot keep commits it could not fetch), nothing removed"* ]] || fail "[$form] stderr was: $sb_err"
         else
@@ -1077,14 +1100,14 @@ end_with_a_failed_sandbox_fetch_removes_nothing() {
 
 end_names_a_way_out_when_a_stopped_sandbox_cannot_start() {
     end_setup endnostart
-    echo 'codeo-113 claude stopped' >"$sb_dir/sandboxes"
+    echo "$s113 claude stopped" >"$sb_dir/sandboxes"
     : >"$sb_dir/truefail"
     local form
     for form in "" --force; do
         sb_run end 113 $form
         ((sb_rc == 1)) || fail "[$form] exited $sb_rc"
         [[ "$(sb_calls)" != *" rm "* ]] || fail "[$form] rm ran: $(sb_calls)"
-        [[ "$sb_err" == *"could not start codeo-113"* && "$sb_err" == *"to remove it anyway run: sbx rm --force codeo-113"* ]] || fail "[$form] stderr was: $sb_err"
+        [[ "$sb_err" == *"could not start $s113"* && "$sb_err" == *"to remove it anyway run: sbx rm --force $s113"* ]] || fail "[$form] stderr was: $sb_err"
         if [[ -n "$form" ]]; then
             [[ "$sb_err" == *"(--force cannot keep commits it could not fetch), nothing removed"* ]] || fail "[$form] stderr was: $sb_err"
         else
@@ -1095,13 +1118,13 @@ end_names_a_way_out_when_a_stopped_sandbox_cannot_start() {
 
 end_starts_a_stopped_sandbox_first() {
     end_setup endstopped
-    echo 'codeo-113 claude stopped' >"$sb_dir/sandboxes"
+    echo "$s113 claude stopped" >"$sb_dir/sandboxes"
     sb_run end 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     local want
-    want=$'sbx ls\nsbx exec codeo-113 true\ngit -C codeo-113 fetch sandbox-codeo-113'
+    want=$'sbx ls\nsbx exec '"$s113"$' true\ngit -C '"$s113"$' fetch sandbox-'"$s113"
     [[ "$(sb_calls)" == "$want"* ]] || fail "calls: $(sb_calls)"
-    [[ "$(sb_calls)" == *$'\nsbx rm --force codeo-113'* ]] || fail "no rm: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nsbx rm --force '"$s113"* ]] || fail "no rm: $(sb_calls)"
 }
 
 end_on_a_missing_sandbox_is_one_line() {
@@ -1109,13 +1132,13 @@ end_on_a_missing_sandbox_is_one_line() {
     : >"$sb_dir/sandboxes"
     sb_run end 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == "codeo-sandbox: no sandbox codeo-113" ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == "codeo-sandbox: no sandbox $s113" ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" == "sbx ls" ]] || fail "calls: $(sb_calls)"
 }
 
 end_without_the_clone_is_one_line() {
     end_setup endnoclone
-    rm -rf "$sb_dir/work/codeo-113"
+    rm -rf "$sb_dir/work/$s113"
     sb_run end 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
     [[ "$(sb_err_lines)" == 1 ]] || fail "stderr was: $sb_err"
@@ -1124,19 +1147,19 @@ end_without_the_clone_is_one_line() {
 
 end_with_no_sandbox_refs_removes_nothing() {
     end_setup endnorefs
-    $real_git -C "$sb_dir/work/codeo-113" config remote.sandbox-codeo-113.fetch '+refs/heads/*:refs/remotes/sandbox-codeo-113/*'
+    $real_git -C "$sb_dir/work/$s113" config "remote.sandbox-$s113.fetch" "+refs/heads/*:refs/remotes/sandbox-$s113/*"
     sb_run end 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "${sb_err##*$'\n'}" == "codeo-sandbox: no branches of codeo-113 were found under refs/sandboxes/codeo-113/ after the fetch, so nothing can be proved and nothing is removed: end 113 --force removes it anyway" ]] || fail "stderr was: $sb_err"
+    [[ "${sb_err##*$'\n'}" == "codeo-sandbox: no branches of $s113 were found under refs/sandboxes/$s113/ after the fetch, so nothing can be proved and nothing is removed: end 113 --force removes it anyway" ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *" rm "* ]] || fail "rm ran: $(sb_calls)"
 }
 
 end_force_with_no_sandbox_refs_removes() {
     end_setup endnorefsforce
-    $real_git -C "$sb_dir/work/codeo-113" config remote.sandbox-codeo-113.fetch '+refs/heads/*:refs/remotes/sandbox-codeo-113/*'
+    $real_git -C "$sb_dir/work/$s113" config "remote.sandbox-$s113.fetch" "+refs/heads/*:refs/remotes/sandbox-$s113/*"
     sb_run end 113 --force
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\nsbx rm --force codeo-113'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nsbx rm --force '"$s113"* ]] || fail "calls: $(sb_calls)"
 }
 
 end_lists_at_most_ten_commits() {
@@ -1153,18 +1176,19 @@ end_with_sbx_exe_fetches_with_git_exe_from_the_clone() {
     rm "$sb_dir/bin/sbx"
     sb_run end 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(<"$sb_dir/git.exe_cwd")" == "$sb_dir/work/codeo-113" ]] || fail "git.exe ran in: $(<"$sb_dir/git.exe_cwd")"
-    [[ "$(sb_calls)" == *$'\ngit.exe fetch sandbox-codeo-113\n'* ]] || fail "calls: $(sb_calls)"
-    [[ "$(sb_calls)" == *$'\nsbx.exe rm --force codeo-113'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(<"$sb_dir/git.exe_cwd")" == "$sb_dir/work/$s113" ]] || fail "git.exe ran in: $(<"$sb_dir/git.exe_cwd")"
+    [[ "$(sb_calls)" == *$'\ngit.exe fetch sandbox-'"$s113"$'\n'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nsbx.exe rm --force '"$s113"* ]] || fail "calls: $(sb_calls)"
 }
 
 open_writes_the_title_and_opens_the_clone_folder() {
     sb_setup open
-    echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running (detached)" >"$sb_dir/sandboxes"
     sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     local want
-    want=$'sbx ls\nsbx exec codeo-113 bash .devcontainer/scripts/window-title.sh\nsbx exec codeo-113 pwd\nssh -o BatchMode=yes -o ConnectTimeout=10 codeo-113.sbx -- true\ncode --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/sandbox/clone'
+    want=$'sbx ls\nsbx exec '"$s113"$' bash .devcontainer/scripts/window-title.sh\nsbx exec '"$s113"$' pwd\nssh -o BatchMode=yes -o ConnectTimeout=10 '"$s113"$'.sbx -- true\ncode --folder-uri vscode-remote://ssh-remote+'"$s113"$'.sbx/sandbox/clone'
     [[ "$(sb_calls)" == "$want" ]] || fail "calls: $(sb_calls)"
     # CODEO_CODE replaces code
     printf '#!/bin/bash\necho "mycode $*" >>"%s/calls"\n' "$sb_dir" >"$sb_dir/bin/mycode"
@@ -1172,22 +1196,24 @@ open_writes_the_title_and_opens_the_clone_folder() {
     : >"$sb_dir/calls"
     CODEO_CODE=mycode sb_run open 113
     ((sb_rc == 0)) || fail "CODEO_CODE exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\nmycode --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/sandbox/clone' ]] || fail "CODEO_CODE calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nmycode --folder-uri vscode-remote://ssh-remote+'"$s113"$'.sbx/sandbox/clone' ]] || fail "CODEO_CODE calls: $(sb_calls)"
     [[ "$(sb_calls)" != *$'\ncode '* ]] || fail "code also ran"
 }
 
 open_starts_a_stopped_sandbox_detached() {
     sb_setup openstopped
-    echo 'codeo-113 claude stopped' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude stopped" >"$sb_dir/sandboxes"
     sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls | sed -n 2p)" == "sbx run -d --name codeo-113" ]] || fail "calls: $(sb_calls)"
-    [[ "$(sb_calls | sed -n 3p)" == "sbx exec codeo-113 bash .devcontainer/scripts/window-title.sh" ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls | sed -n 2p)" == "sbx run -d --name $s113" ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls | sed -n 3p)" == "sbx exec $s113 bash .devcontainer/scripts/window-title.sh" ]] || fail "calls: $(sb_calls)"
 }
 
 open_on_a_detached_sandbox_runs_nothing_more() {
     sb_setup opendetached
-    echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running (detached)" >"$sb_dir/sandboxes"
     sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     [[ "$(sb_calls)" != *"sbx run"* ]] || fail "calls: $(sb_calls)"
@@ -1195,23 +1221,25 @@ open_on_a_detached_sandbox_runs_nothing_more() {
 
 a_failed_run_d_is_one_line() {
     sb_setup runfail
-    echo 'codeo-113 claude stopped' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude stopped" >"$sb_dir/sandboxes"
     : >"$sb_dir/runfail"
     sb_run open 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == *"run -d --name codeo-113"* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"run -d --name $s113"* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_err_lines)" == 1 ]] || fail "stderr not one line: $sb_err"
     [[ "$(sb_calls)" != *$'\ncode '* ]] || fail "code ran: $(sb_calls)"
 }
 
 issue_with_a_failed_run_d_is_one_line() {
     sb_setup issuerunfail
-    mkdir -p "$sb_dir/work/codeo-113/.git"
-    echo 'codeo-113 claude stopped' >"$sb_dir/sandboxes"
+    mkdir -p "$sb_dir/work/$s113/.git"
+    sb_meta "$s113"
+    echo "$s113 claude stopped" >"$sb_dir/sandboxes"
     : >"$sb_dir/runfail"
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == *"run -d --name codeo-113"* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"run -d --name $s113"* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_err_lines)" == 1 ]] || fail "stderr not one line: $sb_err"
 }
 
@@ -1229,24 +1257,26 @@ open_on_a_missing_sandbox_names_the_command_that_creates_it() {
 
 open_without_ssh_setup_says_to_run_setup_ssh() {
     sb_setup opennossh
-    echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running" >"$sb_dir/sandboxes"
     : >"$sb_dir/sshfail"
     sb_run open 113
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == "codeo-sandbox: codeo-113.sbx does not resolve over SSH: run sbx setup ssh, then open again" ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == "codeo-sandbox: $s113.sbx does not resolve over SSH: run sbx setup ssh, then open again" ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *$'\ncode '* ]] || fail "code ran: $(sb_calls)"
     SB_SBX=sbx.exe sb_run open 113
     ((sb_rc == 1)) || fail "sbx.exe exited $sb_rc"
     [[ "$sb_err" == *"run sbx.exe setup ssh"* ]] || fail "sbx.exe stderr was: $sb_err"
-    [[ "$(sb_calls)" == *"ssh.exe -o BatchMode=yes -o ConnectTimeout=10 codeo-113.sbx -- true"* && "$(sb_calls)" != *cmd.exe* ]] || fail "sbx.exe calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *"ssh.exe -o BatchMode=yes -o ConnectTimeout=10 $s113.sbx -- true"* && "$(sb_calls)" != *cmd.exe* ]] || fail "sbx.exe calls: $(sb_calls)"
 }
 
 open_with_sbx_exe_launches_through_cmd_exe() {
     sb_setup opencmd
-    echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running" >"$sb_dir/sandboxes"
     SB_SBX=sbx.exe sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\nssh.exe -o BatchMode=yes -o ConnectTimeout=10 codeo-113.sbx -- true\ncmd.exe /c code --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/sandbox/clone' ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nssh.exe -o BatchMode=yes -o ConnectTimeout=10 '"$s113"$'.sbx -- true\ncmd.exe /c code --folder-uri vscode-remote://ssh-remote+'"$s113"$'.sbx/sandbox/clone' ]] || fail "calls: $(sb_calls)"
     [[ "$(sb_calls)" != *$'\ncode '* ]] || fail "code ran directly: $(sb_calls)"
     if [[ -d /mnt/c ]]; then
         [[ "$(<"$sb_dir/cmd_cwd")" == /mnt/c ]] || fail "cmd.exe ran in $(<"$sb_dir/cmd_cwd")"
@@ -1255,24 +1285,27 @@ open_with_sbx_exe_launches_through_cmd_exe() {
 
 open_checks_ssh_without_prompting() {
     sb_setup openbatch
-    echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running" >"$sb_dir/sandboxes"
     sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\nssh -o BatchMode=yes -o ConnectTimeout=10 codeo-113.sbx'* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\nssh -o BatchMode=yes -o ConnectTimeout=10 '"$s113"$'.sbx'* ]] || fail "calls: $(sb_calls)"
 }
 
 open_percent_encodes_the_folder_path() {
     sb_setup openenc
-    echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
-    echo '/wsl.localhost/U/home/a b/codeo-113' >"$sb_dir/sbxpwd"
+    sb_meta "$s113"
+    echo "$s113 claude running" >"$sb_dir/sandboxes"
+    echo "/wsl.localhost/U/home/a b/$s113" >"$sb_dir/sbxpwd"
     sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\ncode --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/wsl.localhost/U/home/a%20b/codeo-113' ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\ncode --folder-uri vscode-remote://ssh-remote+'"$s113"$'.sbx/wsl.localhost/U/home/a%20b/'"$s113" ]] || fail "calls: $(sb_calls)"
 }
 
 issue_takes_the_identity_from_the_host_gitconfig() {
     sb_setup gitcfg
-    mkdir -p "$sb_dir/home" "$sb_dir/work/codeo-113/.git"
+    mkdir -p "$sb_dir/home" "$sb_dir/work/$s113/.git"
+    sb_meta "$s113"
     printf '[user]\n\tname = Cfg Dev\n\temail = cfg@x.test\n' >"$sb_dir/home/.gitconfig"
     unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL
     HOME="$sb_dir/home" GIT_CONFIG_GLOBAL="$sb_dir/home/.gitconfig" SB_REAL_GIT="$real_git" sb_run issue 113 fix/x
@@ -1282,7 +1315,8 @@ issue_takes_the_identity_from_the_host_gitconfig() {
 # sb_gitcfg_macos <xcode-select exit code|none>: a macOS issue run with a gitconfig holding Cfg Dev and the
 # environment holding Env Dev.
 sb_gitcfg_macos() {
-    mkdir -p "$sb_dir/home" "$sb_dir/work/codeo-113/.git"
+    mkdir -p "$sb_dir/home" "$sb_dir/work/$s113/.git"
+    sb_meta "$s113"
     printf '[user]\n\tname = Cfg Dev\n\temail = cfg@x.test\n' >"$sb_dir/home/.gitconfig"
     sb_macos
     # "none" still installs a stub, exiting 127 as a missing command would, so a real /usr/bin/xcode-select is never reached
@@ -1313,7 +1347,8 @@ a_missing_xcode_select_on_macos_counts_as_no_git() {
 
 open_on_macos_without_code_is_one_line() {
     sb_setup macnocode
-    echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running (detached)" >"$sb_dir/sandboxes"
     sb_macos
     rm "$sb_dir/bin/code"
     sb_run open 113
@@ -1337,37 +1372,40 @@ issue_on_macos_without_command_line_tools_says_so_before_the_clone() {
 
 open_on_macos_with_codeo_code_skips_the_code_check() {
     sb_setup maccodeocode
-    echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running (detached)" >"$sb_dir/sandboxes"
     sb_macos
     rm "$sb_dir/bin/code"
     printf '#!/bin/bash\necho "mycode $*" >>"%s/calls"\n' "$sb_dir" >"$sb_dir/bin/mycode"
     chmod +x "$sb_dir/bin/mycode"
     CODEO_CODE=mycode sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls | tail -n 1)" == 'mycode --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/sandbox/clone' ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls | tail -n 1)" == "mycode --folder-uri vscode-remote://ssh-remote+$s113.sbx/sandbox/clone" ]] || fail "calls: $(sb_calls)"
     [[ "$sb_err" != *"code is not on PATH"* ]] || fail "stderr was: $sb_err"
 }
 
 open_on_macos_with_code_launches_it() {
     sb_setup maccode
-    echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running (detached)" >"$sb_dir/sandboxes"
     sb_macos
     sb_run open 113
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls | tail -n 1)" == 'code --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/sandbox/clone' ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls | tail -n 1)" == "code --folder-uri vscode-remote://ssh-remote+$s113.sbx/sandbox/clone" ]] || fail "calls: $(sb_calls)"
 }
 
 shell_execs_bash_in_the_clone() {
     sb_setup shell
-    echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
+    sb_meta "$s113"
+    echo "$s113 claude running" >"$sb_dir/sandboxes"
     sb_run shell 113 </dev/null
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls | tail -n 1)" == "sbx exec -i codeo-113 bash -l" ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls | tail -n 1)" == "sbx exec -i $s113 bash -l" ]] || fail "calls: $(sb_calls)"
     if command -v script >/dev/null 2>&1; then
         : >"$sb_dir/calls"
-        echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
-        script -qec "env -u CODEO_SBX PATH='$sb_dir/bin:$mirror' '$bash_abs' '$script' shell 113" /dev/null >/dev/null 2>&1 || true
-        [[ "$(sb_calls | tail -n 1)" == "sbx exec -it codeo-113 bash -l" ]] || fail "tty calls: $(sb_calls)"
+        echo "$s113 claude running" >"$sb_dir/sandboxes"
+        (cd "$sb_dir/work" && script -qec "env -u CODEO_SBX STUB_LOGIN=tester PATH='$sb_dir/bin:$mirror' '$bash_abs' '$script' shell 113" /dev/null >/dev/null 2>&1) || true
+        [[ "$(sb_calls | tail -n 1)" == "sbx exec -it $s113 bash -l" ]] || fail "tty calls: $(sb_calls)"
     fi
 }
 
@@ -1506,8 +1544,8 @@ issue_confirms_then_creates_then_adds_the_sandbox_row() {
     sb_run issue 152 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     local c
-    c=$(grep '^track confirm 152$\|^sbx create\|^track add 152 sandbox codeo-152$' "$sb_dir/calls" | sed 's/ --clone.*//')
-    [[ "$c" == "track confirm 152"$'\nsbx create'$'\ntrack add 152 sandbox codeo-152' ]] || fail "order: $c"
+    c=$(grep "^track confirm 152\$\|^sbx create\|^track add 152 sandbox $s152\$" "$sb_dir/calls" | sed 's/ --clone.*//')
+    [[ "$c" == "track confirm 152"$'\nsbx create'$'\ntrack add 152 sandbox '"$s152" ]] || fail "order: $c"
 }
 
 refusal_leaves_no_clone() {
@@ -1515,7 +1553,7 @@ refusal_leaves_no_clone() {
     STUB_CONFIRM_RC=1 sb_run issue 152 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc, not 1"
     [[ "$(sb_calls)" != *"git clone"* ]] || fail "cloned: $(sb_calls)"
-    [[ ! -e "$sb_dir/work/codeo-152" ]] || fail "codeo-152 exists"
+    [[ ! -e "$sb_dir/work/$s152" ]] || fail "$s152 exists"
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "created: $(sb_calls)"
 }
 
@@ -1550,29 +1588,29 @@ issue_warns_about_a_local_container_named_for_the_owner() {
     cat >"$sb_dir/bin/docker" <<'STUB'
 #!/bin/bash
 echo "docker $*" >>"${0%/bin/docker}/calls"
-printf 'other\ncodeo-alice-152\n'
+printf 'other\ncodeo-alice-2bd806c9-152\n'
 STUB
     chmod +x "$sb_dir/bin/docker"
     STUB_LOGIN=Alice sb_run issue 152 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local a container codeo-alice-152 exists on this host\n'* ]] || fail "owner form calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local a container codeo-alice-2bd806c9-152 exists on this host\n'* ]] || fail "owner form calls: $(sb_calls)"
     sb_setup trk_other_owner
-    printf '#!/bin/bash\nprintf "other\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    printf '#!/bin/bash\nprintf "other\\ncodeo-alice-2bd806c9-152\\n"\n' >"$sb_dir/bin/docker"
     chmod +x "$sb_dir/bin/docker"
     STUB_LOGIN=bob sb_run issue 152 fix/x
     [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "another owner's container named: $(sb_calls)"
     sb_setup trk_both
-    printf '#!/bin/bash\nprintf "codeo-152\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    printf '#!/bin/bash\nprintf "codeo-152\\ncodeo-alice-2bd806c9-152\\n"\n' >"$sb_dir/bin/docker"
     chmod +x "$sb_dir/bin/docker"
     STUB_LOGIN=alice sb_run issue 152 fix/x
-    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local containers codeo-alice-152 and codeo-152 exist on this host\n'* ]] || fail "both calls: $(sb_calls)"
-    # CODEO_OWNER names no one; with no GitHub login the owner-named container is not looked for, and nothing else changes
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local containers codeo-alice-2bd806c9-152 and codeo-152 exist on this host\n'* ]] || fail "both calls: $(sb_calls)"
+    # CODEO_OWNER names no one; with no GitHub login codeo-sandbox.sh refuses rather than reading CODEO_OWNER.
     sb_setup trk_nologin
-    printf '#!/bin/bash\nprintf "other\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    printf '#!/bin/bash\nprintf "other\\ncodeo-alice-2bd806c9-152\\n"\n' >"$sb_dir/bin/docker"
     chmod +x "$sb_dir/bin/docker"
-    CODEO_OWNER=alice sb_run issue 152 fix/x
-    ((sb_rc == 0)) || fail "no login: exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "CODEO_OWNER was read: $(sb_calls)"
+    STUB_LOGIN='' CODEO_OWNER=alice sb_run issue 152 fix/x
+    ((sb_rc == 1)) || fail "no login: exited $sb_rc, want 1: $sb_err"
+    [[ "$sb_err" == *"cannot tell who you are"* ]] || fail "no login stderr: $sb_err"
 }
 
 check_name_follows_codeo_repo_url() {
@@ -1602,10 +1640,11 @@ check_name_follows_codeo_repo_url() {
     [[ "$sb_err" == *example.com/fork/repo* && "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
 }
 
-# host_clone_setup <name>: an existing clone work/codeo-113 on fix/x, no sandbox yet.
+# host_clone_setup <name>: an existing clone work/<owner-scoped> on fix/x, no sandbox yet.
 host_clone_setup() {
     sb_setup "$1"
-    mkdir -p "$sb_dir/work/codeo-113/.git"
+    mkdir -p "$sb_dir/work/$s113/.git"
+    sb_meta "$s113"
 }
 
 an_existing_clone_of_another_repository_is_refused_before_anything_starts() {
@@ -1613,7 +1652,7 @@ an_existing_clone_of_another_repository_is_refused_before_anything_starts() {
     echo https://user:SECRET@github.com/Other/Thing.git >"$sb_dir/hostorigin"
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_err" == *"codeo-113"*"github.com/kbajpai/codeo"*"github.com/other/thing"* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"$s113"*"github.com/kbajpai/codeo"*"github.com/other/thing"* ]] || fail "stderr was: $sb_err"
     [[ "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create was called: $(sb_calls)"
     [[ "$(sb_calls)" != *devcontainer-start* ]] || fail "the start script ran: $(sb_calls)"
@@ -1624,7 +1663,7 @@ an_unreadable_origin_is_refused_before_create() {
     : >"$sb_dir/hostoriginfail"
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
-    [[ "$sb_err" == *"codeo-113"*"origin is unreadable"* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *"$s113"*"origin is unreadable"* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create was called: $(sb_calls)"
     [[ "$(sb_calls)" != *devcontainer-start* ]] || fail "the start script ran: $(sb_calls)"
 }
@@ -1639,6 +1678,7 @@ a_matching_origin_goes_on_to_create() {
 
 the_origin_of_a_clone_made_from_CODEO_REPO_URL_matches() {
     host_clone_setup hostcreds
+    sb_meta "$s113" tester example.com/fork/repo
     echo https://example.com/fork/repo.git >"$sb_dir/hostorigin"
     echo https://example.com/fork/repo.git >"$sb_dir/origin"
     CODEO_REPO_URL=https://user:SECRET@example.com/fork/repo.git sb_run issue 113 fix/x
@@ -1660,8 +1700,9 @@ a_confirm_stop_creates_nothing() {
 
 issue_on_an_existing_sandbox_neither_confirms_nor_adds() {
     sb_setup trk_exists
-    mkdir -p "$sb_dir/work/codeo-152/.git"
-    echo 'codeo-152 claude running' >"$sb_dir/sandboxes"
+    mkdir -p "$sb_dir/work/$s152/.git"
+    sb_meta "$s152"
+    echo "$s152 claude running" >"$sb_dir/sandboxes"
     echo 'codeo-152' >"$sb_dir/lockname"
     echo 'fix/x' >"$sb_dir/branch"
     sb_run issue 152 fix/x
@@ -1674,7 +1715,7 @@ a_failing_tracker_does_not_fail_the_creation() {
     printf 'echo "track $*" >>"${0%%/track.sh}/calls"\n[[ "$1" == confirm ]] || exit 3\n' >"$sb_dir/track.sh"
     sb_run issue 152 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *"track add 152 sandbox codeo-152"* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" == *"track add 152 sandbox $s152"* ]] || fail "calls: $(sb_calls)"
     [[ "$sb_err" == *"note: the tracking comment was not updated (track add exited 3); see the track: line above"* ]] || fail "no note: $sb_err"
 }
 
@@ -1727,7 +1768,7 @@ end_marks_the_sandbox_removed_after_the_rm() {
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     local c
     c=$(grep '^sbx rm\|^track mark' "$sb_dir/calls")
-    [[ "$c" == "sbx rm --force codeo-113"$'\ntrack mark 113 sandbox codeo-113 removed' ]] || fail "calls: $c"
+    [[ "$c" == "sbx rm --force $s113"$'\ntrack mark 113 sandbox '"$s113 removed" ]] || fail "calls: $c"
 }
 
 a_refused_end_marks_nothing() {
@@ -1785,7 +1826,53 @@ system_mirror_leaves_out_the_hidden_names() {
     [[ "$(readlink "$m/keep")" == "$s1/keep" ]] || fail "keep does not link to the first directory"
 }
 
+sandbox_owner_namespacing_and_permissions() {
+    sb_setup ownerns
+    STUB_LOGIN=alice sb_run issue 113 fix/x
+    ((sb_rc == 0)) || fail "alice issue failed: rc=$sb_rc err=$sb_err"
+    STUB_LOGIN=bob sb_run issue 113 fix/x
+    ((sb_rc == 0)) || fail "bob issue failed: rc=$sb_rc err=$sb_err"
+    [[ -d "$sb_dir/work/codeo-alice-2bd806c9-113" && -d "$sb_dir/work/codeo-bob-81b637d8-113" ]] ||
+        fail "owner-scoped sandbox clones missing"
+    [[ "$(ls -ld "$sb_dir/work/codeo-alice-2bd806c9-113" | awk '{print substr($1,1,10)}')" == "drwx------" ]] ||
+        fail "clone dir mode not 0700: $(ls -ld "$sb_dir/work/codeo-alice-2bd806c9-113")"
+    [[ "$(ls -ld "$sb_dir/work/.meta-codeo-alice-2bd806c9-113" | awk '{print substr($1,1,10)}')" == "-rw-------" ]] ||
+        fail "meta file mode not 0600: $(ls -ld "$sb_dir/work/.meta-codeo-alice-2bd806c9-113")"
+}
+
+sandbox_owner_gate_refuses_foreign_and_unowned_and_records_override() {
+    sb_setup ownergate
+    echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
+    sb_meta codeo-113 alice
+    # Foreign owner bob is refused on open and shell without --override
+    STUB_LOGIN=bob sb_run open 113
+    ((sb_rc == 1)) || fail "bob open without override: rc=$sb_rc"
+    [[ "$sb_err" == *"belongs to alice, not bob"* ]] || fail "bob open err: $sb_err"
+    [[ "$(sb_calls)" != *"code "* ]] || fail "bob open launched code"
+    STUB_LOGIN=bob sb_run shell 113 </dev/null
+    ((sb_rc == 1)) || fail "bob shell without override: rc=$sb_rc"
+    [[ "$sb_err" == *"belongs to alice, not bob"* ]] || fail "bob shell err: $sb_err"
+    # Failed override recording fails closed and touches nothing
+    : >"$sb_dir/calls"
+    STUB_LOGIN=bob STUB_OVERRIDE_RC=3 sb_run open 113 --override "alice is OOO"
+    ((sb_rc == 1)) || fail "failed override should exit 1: rc=$sb_rc"
+    [[ "$sb_err" == *"could not record --override"* && "$(sb_calls)" != *"code "* ]] ||
+        fail "failed override not fail-closed: err=$sb_err calls=$(sb_calls)"
+    # Valid override records on tracker and proceeds
+    : >"$sb_dir/calls"
+    STUB_LOGIN=bob sb_run open 113 --override "alice is OOO"
+    ((sb_rc == 0)) || fail "valid override failed: rc=$sb_rc err=$sb_err"
+    [[ "$(sb_calls)" == *"track override 113 alice alice is OOO"* ]] || fail "override not recorded: $(sb_calls)"
+    # Unowned legacy sandbox (no metadata file) is refused without --override
+    rm -f "$sb_dir/work/.meta-codeo-113"
+    STUB_LOGIN=bob sb_run open 113
+    ((sb_rc == 1)) || fail "unowned without override: rc=$sb_rc"
+    [[ "$sb_err" == *"has no recorded owner"* ]] || fail "unowned err: $sb_err"
+}
+
 cases=(
+    sandbox_owner_namespacing_and_permissions
+    sandbox_owner_gate_refuses_foreign_and_unowned_and_records_override
     issue_fetch_failure_shows_no_credentials
     issue_create_failure_shows_no_credentials
     end_fetch_failures_show_no_credentials

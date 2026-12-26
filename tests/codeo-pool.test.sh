@@ -157,8 +157,8 @@ t_add_derives_the_public_key_from_the_volume_only() {
     reset
     run_pool add b eng@10.0.0.5
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    grep -qF 'docker run --rm -v codeo-serve-tester'"$vsuf"':/d:ro --entrypoint ssh-keygen codeo-dev:codeo-tester-home -y -f /d/id_ed25519' "$POOL_CALLS" ||
-        fail "no derivation from the volume: $(docker_calls)"
+    grep -qE 'docker run --rm -v codeo-serve-tester-9bba5c53'"$vsuf"':/d:ro --entrypoint cat ubuntu:26\.04@sha256:[0-9a-f]{64} /d/id_ed25519\.pub' "$POOL_CALLS" ||
+        fail "no derivation from the volume via pinned utility image: $(docker_calls)"
     if grep -q '^ssh-keygen ' "$POOL_CALLS"; then fail "ssh-keygen ran on the host"; fi
 }
 
@@ -169,6 +169,8 @@ t_add_runs_authorize_with_the_engineers_login() {
     calls=$(ssh_calls)
     [[ "$calls" == *'[-o] [BatchMode=yes]'* ]] || fail "no BatchMode=yes: $calls"
     [[ "$calls" == *'[ConnectTimeout=10]'* ]] || fail "no ConnectTimeout: $calls"
+    [[ "$calls" == *'[-o] [ForwardAgent=no]'* ]] || fail "no ForwardAgent=no: $calls"
+    [[ "$calls" == *'[-o] [ClearAllForwardings=yes]'* ]] || fail "no ClearAllForwardings=yes: $calls"
     [[ "$calls" == *"[--] [eng@10.0.0.5] [bash -lc 'codeo serve authorize ssh-ed25519 $pubkey_blob b tester']" ]] ||
         fail "the remote command is not exactly the key words, the name and the login: $calls"
     [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 1 ]] || fail "more than one ssh call: $calls"
@@ -193,6 +195,10 @@ t_add_records_entry_and_host_key() {
     run_pool add b eng@10.0.0.5
     [[ "$(<"$home/pool.conf")" == "b eng 10.0.0.5 22" ]] || fail "pool.conf: $(cat "$home/pool.conf" 2>&1)"
     [[ "$(<"$home/pool.known_hosts")" == "10.0.0.5 ssh-ed25519 $hostkey_blob" ]] || fail "pool.known_hosts: $(cat "$home/pool.known_hosts" 2>&1)"
+    local p
+    for p in "$home/pool.conf" "$home/pool.known_hosts"; do
+        [[ "$(ls -ld "$p" | awk '{print substr($1,1,10)}')" == "-rw-------" ]] || fail "$p mode not 0600: $(ls -ld "$p")"
+    done
 }
 
 t_add_with_port_writes_bracketed_known_hosts_spec() {
@@ -469,7 +475,7 @@ t_sync_sends_pool_and_known_hosts_on_stdin_only() {
     stdin=$(<"$POOL_CTL/run_stdin")
     [[ "$stdin" == $'2\nlocal eng host.docker.internal 22\nb eng 10.0.0.5 22\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY\n10.0.0.5 ssh-ed25519 '"$hostkey_blob" ]] || fail "stdin: $stdin"
     d=$(docker_calls)
-    [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester'"$vsuf"':/d --entrypoint bash codeo-dev:codeo-tester-home -c '* ]] || fail "docker call: $d"
+    [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester-9bba5c53'"$vsuf"':/d --entrypoint bash ubuntu:26.04@sha256:'*' -c '* ]] || fail "docker call: $d"
     [[ "$d" != *10.0.0.5* && "$d" != *LOCALHOSTKEY* && "$d" != *"$hostkey_blob"* && "$d" != *eng* ]] || fail "data in a docker argument: $d"
     grep -qF 'chown "$u:$u"' "$POOL_CALLS" || fail "no chown in the script"
     # Run twice: the same stdin, and without serve.conf there is no local entry.
@@ -571,7 +577,7 @@ t_holder_is_local_without_a_pool() {
 
 t_holder_is_local_when_this_docker_has_it() {
     pool3
-    printf 'other\ncodeo-tester-5\n' >"$POOL_CTL/ps_out"
+    printf 'other\ncodeo-tester-9bba5c53-5\n' >"$POOL_CTL/ps_out"
     run_pool holder 5
     [[ "$rc" == 0 && "$out" == local ]] || fail "rc=$rc out=$out err=$err"
     [[ -z "$(ssh_calls)" ]] || fail "asked a host: $(ssh_calls)"
@@ -580,10 +586,10 @@ t_holder_is_local_when_this_docker_has_it() {
     run_pool holder 6
     rm -f "$POOL_CTL/label"
     [[ "$out" == local ]] || fail "legacy name: out=$out"
-    printf 'codeo-tester-55\n' >"$POOL_CTL/ps_out"
+    printf 'codeo-tester-9bba5c53-55\n' >"$POOL_CTL/ps_out"
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     run_pool holder 5
-    [[ "$rc" != 0 ]] || fail "codeo-tester-55 matched #5"
+    [[ "$rc" != 0 ]] || fail "codeo-tester-9bba5c53-55 matched #5"
 }
 
 t_local_has_counts_a_legacy_container_only_when_it_is_mine() {
@@ -604,7 +610,7 @@ t_local_has_counts_a_legacy_container_only_when_it_is_mine() {
 
 t_holder_names_the_container_for_the_github_login() {
     pool3
-    printf 'other\ncodeo-bob-smith-5\n' >"$POOL_CTL/ps_out"
+    printf 'other\ncodeo-bob-smith-365b77fb-5\n' >"$POOL_CTL/ps_out"
     STUB_LOGIN=Bob.Smith run_pool holder 5
     [[ "$rc" == 0 && "$out" == local ]] || fail "login name: rc=$rc out=$out err=$err"
     # CODEO_OWNER and serve.conf's owner do not name anyone
@@ -647,7 +653,7 @@ t_holder_believes_a_tracked_local_only_when_this_machine_lists_it() {
     [[ "$rc" == 0 && "$out" == c ]] || fail "tracked local, not held here: rc=$rc out=$out err=$err"
     [[ -n "$(ssh_calls)" ]] || fail "the pool was not asked"
     rm -f "$POOL_CTL/ssh_out_10.0.0.3"
-    echo codeo-tester-5 >"$POOL_CTL/ps_out"
+    echo codeo-tester-9bba5c53-5 >"$POOL_CTL/ps_out"
     : >"$POOL_CALLS"
     run_pool holder 5
     [[ "$rc" == 0 && "$out" == local && -z "$(ssh_calls)" ]] || fail "held here: rc=$rc out=$out"
@@ -775,11 +781,11 @@ t_run_builds_the_remote_command_from_fixed_words() {
     pool3
     run_pool run c shell 7
     [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
-    [[ "$(ssh_last)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-o] [ForwardAgent=no] [-o] [ClearAllForwardings=yes] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
         fail "shell: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7 --force
-    [[ "$(ssh_last)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-o] [ForwardAgent=no] [-o] [ClearAllForwardings=yes] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
         fail "rm --force: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7

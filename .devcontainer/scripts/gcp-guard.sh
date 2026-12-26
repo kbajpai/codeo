@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # Fail-closed GCP dev-project guardrail for dev containers (issue #592).
 # Reads cloud.gcp.allowedProjects from the committed base branch (refs/remotes/origin/<base>:.codeo/config.json)
 # when available — never trusting an unmerged PR branch to widen the allowlist — falling back to .codeo/config.json
@@ -9,6 +9,29 @@
 set -euo pipefail
 
 root=${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)}
+
+# gcp_json_project_id <file>: if <file> is a readable GCP credential JSON key, print its project_id / quota_project_id.
+gcp_json_project_id() {
+    local f=$1 out=""
+    [[ -n "$f" && -f "$f" && -r "$f" ]] || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    out=$(jq -r '
+        if type == "object" and (
+            .type == "service_account" or
+            .type == "authorized_user" or
+            .type == "external_account" or
+            .type == "impersonated_service_account" or
+            ((.private_key | type) == "string" and (.client_email | type) == "string")
+        ) then
+            (.project_id // .quota_project_id // "") | tostring
+        else
+            ""
+        end
+    ' "$f" 2>/dev/null || true)
+    out=${out//$'\r'/}
+    out=${out//$'\n'/}
+    [[ -z "$out" ]] || printf '%s\n' "$out"
+}
 
 gcp_active_project() {
     local p="" cfg_dir active_cfg cfg_file
@@ -43,6 +66,13 @@ gcp_active_project() {
             fi
         fi
     fi
+    for cfg_file in "${GOOGLE_APPLICATION_CREDENTIALS:-}" "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" "$cfg_dir/application_default_credentials.json"; do
+        p=$(gcp_json_project_id "$cfg_file")
+        if [[ -n "$p" ]]; then
+            printf '%s\n' "$p"
+            return 0
+        fi
+    done
     if command -v gcloud >/dev/null 2>&1; then
         p=$(gcloud config get-value core/project 2>/dev/null </dev/null || true)
         p=${p//$'\r'/}
@@ -67,23 +97,38 @@ gcp_creds_present() {
     return 1
 }
 
-# Read committed base-branch .codeo/config.json whenever origin/<base> exists so an unmerged PR cannot widen
-# cloud.gcp.allowedProjects. Fall back to working tree .codeo/config.json only when no origin/<base> exists.
+# Read committed base-branch .codeo/config.json whenever origin exists so an unmerged PR cannot widen
+# cloud.gcp.allowedProjects or redirect baseBranch via the working tree. When refs/remotes/origin/HEAD is unset,
+# query `git ls-remote --symref origin HEAD` instead of trusting working-tree baseBranch. Fall back to working tree
+# .codeo/config.json only outside a git repo or when no origin remote and no refs/remotes/origin/* exist.
 read_trusted_config() {
-    local base="main" sym="" out=""
+    local base="" sym="" ls_out="" out="" has_origin=0
     if command -v git >/dev/null 2>&1 && git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+        if git -C "$root" remote get-url origin >/dev/null 2>&1; then
+            has_origin=1
+        fi
         sym=$(git -C "$root" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
         if [[ "$sym" == refs/remotes/origin/* ]]; then
             base=${sym#refs/remotes/origin/}
-        elif [[ -f "$root/.codeo/config.json" ]] && command -v jq >/dev/null 2>&1; then
-            base=$(jq -r '.baseBranch // "main"' "$root/.codeo/config.json" 2>/dev/null || echo main)
-            [[ -n "$base" ]] || base=main
+        elif ((has_origin == 1)); then
+            ls_out=$(GIT_TERMINAL_PROMPT=0 git -C "$root" ls-remote --symref origin HEAD 2>/dev/null || true)
+            base=$(awk '/^ref: refs\/heads\/[^[:space:]]+[[:space:]]+HEAD$/ { sub(/^ref: refs\/heads\//, ""); sub(/[[:space:]]+HEAD$/, ""); print; exit }' <<<"$ls_out")
+            base=${base//$'\r'/}
+            if [[ -n "$base" ]] && [[ ! "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ || "$base" == *..* ]]; then
+                base=""
+            fi
         fi
+        [[ -n "$base" ]] || base=main
         if git -C "$root" rev-parse --verify -q "refs/remotes/origin/$base" >/dev/null 2>&1; then
             if out=$(git -C "$root" show "refs/remotes/origin/$base:.codeo/config.json" 2>/dev/null); then
                 printf '%s\n' "$out"
                 return 0
             fi
+            return 1
+        fi
+        # When an origin remote is configured (or any origin remote-tracking ref exists), never trust the
+        # working tree's .codeo/config.json as a fallback.
+        if ((has_origin == 1)) || [[ -n "$(git -C "$root" for-each-ref --count=1 refs/remotes/origin/ 2>/dev/null || true)" ]]; then
             return 1
         fi
     fi
@@ -187,6 +232,21 @@ if ((count == 0)); then
     echo "fail: cloud.gcp.allowedProjects is empty (fail closed)"
     exit 1
 fi
+
+# Also verify any project_id embedded in explicit credential JSON files (fail closed if any points outside allowlist).
+cfg_dir_check=${CLOUDSDK_CONFIG:-${HOME:-}/.config/gcloud}
+for cred_f in "${GOOGLE_APPLICATION_CREDENTIALS:-}" "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" "$cfg_dir_check/application_default_credentials.json"; do
+    cred_pid=$(gcp_json_project_id "$cred_f")
+    [[ -n "$cred_pid" ]] || continue
+    cred_hit=0
+    while IFS= read -r p; do
+        if [[ "$p" == "$cred_pid" ]]; then cred_hit=1; break; fi
+    done < <(printf '%s\n' "$cfg_json" | jq -r '.cloud.gcp.allowedProjects[]' 2>/dev/null)
+    if ((cred_hit == 0)); then
+        echo "fail: credential file GCP project $cred_pid is not in cloud.gcp.allowedProjects ($allowed_list)"
+        exit 1
+    fi
+done
 
 active=$(gcp_active_project)
 if [[ -z "$active" ]]; then

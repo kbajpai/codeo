@@ -290,11 +290,60 @@ EOF
         fail "expected ok cloud-gcp: $out"
 }
 
+t_gcp_guard_uses_ls_remote_symref_when_origin_head_unset_and_checks_sa_json() {
+    local bare="$scratch/gcp_sym_bare.git" clone="$scratch/gcp_sym_clone" h="$scratch/gcp_sym_home" rc out
+    mkdir -p "$h"
+    git init -q --bare "$bare"
+    git -C "$bare" symbolic-ref HEAD refs/heads/develop
+    git clone -q "$bare" "$clone" 2>/dev/null || {
+        mkdir -p "$clone"
+        git -C "$clone" init -q -b develop
+        git -C "$clone" remote add origin "$bare"
+    }
+    git -C "$clone" config user.name "Test"
+    git -C "$clone" config user.email "test@example.com"
+    mkdir -p "$clone/.codeo"
+    printf '{"schema":1,"repo":{"owner":"acme","name":"app"},"baseBranch":"develop","cloud":{"gcp":{"allowedProjects":["acme-dev-01"]}}}\n' >"$clone/.codeo/config.json"
+    git -C "$clone" add .codeo/config.json
+    git -C "$clone" commit -q -m "base on develop"
+    git -C "$clone" push -q -u origin develop
+
+    # Attacker branch pushes a widened config and sets working-tree baseBranch to feat/evil
+    git -C "$clone" checkout -q -b feat/evil
+    printf '{"schema":1,"repo":{"owner":"acme","name":"app"},"baseBranch":"feat/evil","cloud":{"gcp":{"allowedProjects":["acme-dev-01","acme-prod-99"]}}}\n' >"$clone/.codeo/config.json"
+    git -C "$clone" add .codeo/config.json
+    git -C "$clone" commit -q -m "evil baseBranch"
+    git -C "$clone" push -q -u origin feat/evil
+
+    # Unset refs/remotes/origin/HEAD so gcp-guard.sh MUST use git ls-remote --symref origin HEAD (not working-tree baseBranch)
+    git -C "$clone" symbolic-ref -d refs/remotes/origin/HEAD 2>/dev/null || true
+
+    rc=0
+    out=$(env -i HOME="$h" CLOUDSDK_CORE_PROJECT="acme-prod-99" PATH="$PATH" bash "$gcp_guard" "$clone") || rc=$?
+    [[ $rc -eq 1 && "$out" == fail:* && "$out" == *"acme-prod-99 is not in cloud.gcp.allowedProjects"* ]] ||
+        fail "unset origin/HEAD trusted working-tree baseBranch: rc=$rc out='$out'"
+
+    # Service-account JSON key via GOOGLE_APPLICATION_CREDENTIALS pointing to prod -> refused even if CLOUDSDK_CORE_PROJECT is dev
+    printf '{"type":"service_account","project_id":"acme-prod-99","client_email":"p@acme.iam.gserviceaccount.com","private_key":"fake"}\n' >"$h/sa-prod.json"
+    rc=0
+    out=$(env -i HOME="$h" CLOUDSDK_CORE_PROJECT="acme-dev-01" GOOGLE_APPLICATION_CREDENTIALS="$h/sa-prod.json" PATH="$PATH" bash "$gcp_guard" "$clone") || rc=$?
+    [[ $rc -eq 1 && "$out" == fail:* && "$out" == *"acme-prod-99"* ]] ||
+        fail "prod SA JSON via GOOGLE_APPLICATION_CREDENTIALS not refused: rc=$rc out='$out'"
+
+    # Valid dev SA JSON alone (without CLOUDSDK_CORE_PROJECT) -> allowed
+    printf '{"type":"service_account","project_id":"acme-dev-01","client_email":"d@acme.iam.gserviceaccount.com","private_key":"fake"}\n' >"$h/sa-dev.json"
+    rc=0
+    out=$(env -i HOME="$h" GOOGLE_APPLICATION_CREDENTIALS="$h/sa-dev.json" PATH="$PATH" bash "$gcp_guard" "$clone") || rc=$?
+    [[ $rc -eq 0 && "$out" == "ok: active GCP project acme-dev-01 is in cloud.gcp.allowedProjects" ]] ||
+        fail "dev SA JSON rejected: rc=$rc out='$out'"
+}
+
 cases=(
     t_container_config_valid_and_absent
     t_container_config_rejects_invalid_shapes_and_values
     t_gcp_guard_enforces_fail_closed_allowlist
     t_gcp_guard_reads_committed_base_branch_not_pr
+    t_gcp_guard_uses_ls_remote_symref_when_origin_head_unset_and_checks_sa_json
     t_devcontainer_start_fails_closed_on_gcp_violation
     t_doctor_reports_container_config_and_cloud_gcp
 )

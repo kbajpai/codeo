@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 90
+# codeo-template: 94
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -465,16 +465,40 @@ owner_is_mine() {
     [[ "$a" == "$b" ]]
 }
 
-# owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
-# or trailing -, at most 24 characters; die when nothing is left.
+# owner_slug <raw>: print the owner as a collision-free name part: lowercase sanitized prefix (at most 15 characters)
+# plus "-" and the first 8 hex characters of SHA-256 of the full lowercased login (at most 24 characters total); die
+# when nothing is left or no SHA-256 tool is installed.
 owner_slug() {
+    local lower s sum
+    lower=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || lower=''
+    s=$(printf '%s' "$lower" | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | sha256sum) || sum=''
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | shasum -a 256) || sum=''
+    else
+        sum=''
+    fi
+    sum=${sum%% *}
+    [[ -n "$sum" ]] || die "need sha256sum or shasum to name a container for '$1'"
+    s=${s:0:15}
+    s=${s%-}
+    printf '%s-%s\n' "$s" "${sum:0:8}"
+}
+
+# legacy_owner_slug <raw>: prior unhashed owner slug (lowercase, sanitized, at most 24 chars) for backward-compatible
+# lookup of existing owner-labelled containers on single-developer hosts.
+legacy_owner_slug() {
     local s
     s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    [[ -n "$s" ]] || return 1
     printf '%s\n' "$s"
 }
 
@@ -494,9 +518,72 @@ url_norm() {
     printf '%s\n' "$url"
 }
 
-# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+# redact_stream: copy stdin to stdout redacting PEM private keys, tokens, headers, cookies, secrets, URL userinfo, and
+# 40+ hex strings using codeo-track.sh's credential redaction rules (self-contained).
 redact_stream() {
-    sed 's#://[^/[:space:]]*@#://#g'
+    local sed_prog
+    sed_prog='
+        s/-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/<redacted>/g
+        s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(sk_live_|rk_live_)[A-Za-z0-9_]{8,}/<redacted>/g
+        s/sk-ant-[A-Za-z0-9_-]{8,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])sk-(proj-)?[A-Za-z0-9_-]{20,}/\1<redacted>/g
+        s/xox[baprs]-[0-9A-Za-z-]{10,}/<redacted>/g
+        s/npm_[A-Za-z0-9]{10,}/<redacted>/g
+        s/pypi-[A-Za-z0-9_-]{10,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_=-]{6,}/\1<redacted>/g
+        s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn].*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]/b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?(bearer|basic|token) /b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/b rest
+        :header
+        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        :rest
+        s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+\\"#\1\\"<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+$#\1\\"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+"#\1"<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+$#\1"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+'"'"'#\1\5<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+$#\1\5<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)(\\[^"'"'"']|>[^[:space:]"'"'"'&]|[^[:space:]"'"'"'&=:>\\])[^[:space:]"'"'"'&]*#\1<redacted>#g
+        s#(([?&#]|\\[Uu]0026|[&][Aa][Mm][Pp];|%26)([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>\\]+#\1<redacted>#g
+        s#://[^/[:space:]]*@#://<redacted>@#g
+        s/[0-9A-Fa-f]{40,}/<redacted>/g'
+    if command -v awk >/dev/null 2>&1; then
+        awk '
+            BEGIN { in_pem = 0 }
+            {
+                line = $0
+                if (in_pem) {
+                    if (match(line, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = substr(line, RSTART + RLENGTH)
+                        in_pem = 0
+                        if (line == "" || line == "\r") next
+                    } else {
+                        next
+                    }
+                }
+                while (match(line, /-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                    pre = substr(line, 1, RSTART - 1)
+                    rest = substr(line, RSTART + RLENGTH)
+                    if (match(rest, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = pre "<redacted>" substr(rest, RSTART + RLENGTH)
+                    } else {
+                        print pre "<redacted>"
+                        in_pem = 1
+                        next
+                    }
+                }
+                print line
+            }
+        ' | sed -E "$sed_prog"
+    else
+        sed -E "$sed_prog"
+    fi
 }
 
 # Capture: unless CODEO_VERBOSE is on, the stderr of the named noisy commands (docker build, git clone, docker run, the
@@ -793,15 +880,30 @@ override_words=''
 override_owner=''
 override_recorded=0
 
-# resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the GitHub
-# login; else, when that is missing, the bare legacy name @CODENAME@-<suffix> when it exists and has no owner label or is
-# the caller's (owner_gate refuses the unlabelled one). A legacy-named container labelled for another login is left alone:
-# the login-named container stays the answer, missing.
+# resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the hashed
+# GitHub login; else, when missing, the prior unhashed owner-slug container when it exists and is labelled for the caller;
+# else the bare legacy name @CODENAME@-<suffix> when it exists and has no owner label or is the caller's (owner_gate refuses
+# the unlabelled one). Any legacy-named container labelled for another login is left alone.
 resolve_name() {
-    local legacy legacy_state legacy_owner
+    local legacy legacy_state legacy_owner lslug lslug_name lslug_state lslug_owner
     resolved_name=$(container_name "$1") || exit 1
     resolved_state=$(container_state "$resolved_name") || exit 1
     if [[ "$resolved_state" == missing ]]; then
+        lslug=$(legacy_owner_slug "$(owner_raw)" 2>/dev/null) || lslug=''
+        if [[ -n "$lslug" ]]; then
+            lslug_name="$proj_codename-$lslug-$1"
+            if [[ "$lslug_name" != "$resolved_name" ]]; then
+                lslug_state=$(container_state "$lslug_name") || exit 1
+                if [[ "$lslug_state" != missing ]]; then
+                    lslug_owner=$(container_label "$lslug_name" codeo.owner) || die "could not read the owner of $lslug_name; nothing was touched"
+                    if [[ -n "$lslug_owner" ]] && owner_is_mine "$lslug_owner"; then
+                        resolved_name=$lslug_name
+                        resolved_state=$lslug_state
+                        return 0
+                    fi
+                fi
+            fi
+        fi
         legacy=$(legacy_name "$1")
         legacy_state=$(container_state "$legacy") || exit 1
         if [[ "$legacy_state" != missing ]]; then
@@ -1085,6 +1187,74 @@ volume_labels() {
     if [[ "$v_branch" == '<no value>' ]]; then v_branch=''; fi
 }
 
+# ensure_cred_volume <volume> <owner>: verify an existing credential volume is labelled for <owner>, or create it
+# labelled (codeo.owner=<owner>, codeo.kind=credentials). Fails closed on unlabelled, foreign, or unreadable volumes.
+ensure_cred_volume() {
+    local vol=$1 owner=$2 listing v_owner=""
+    if ! docker volume inspect "$vol" >/dev/null 2>&1; then
+        if listing=$(docker volume ls --format '{{.Name}}' 2>/dev/null) && [[ $'\n'"$listing"$'\n' != *$'\n'"$vol"$'\n'* ]]; then
+            docker_step "could not create credential volume $vol" volume create \
+                --label "codeo.owner=$owner" --label "codeo.kind=credentials" "$vol" >/dev/null
+            return 0
+        fi
+        die "could not read credential volume $vol; nothing was touched"
+    fi
+    v_owner=$(volume_label "$vol" codeo.owner) || die "could not read the owner of credential volume $vol; refusing to mount"
+    if [[ -z "$v_owner" ]]; then
+        die "credential volume $vol has no codeo.owner label; refusing to mount (inspect with 'docker volume inspect $vol' and remove with 'docker volume rm $vol' once nothing in it is needed)"
+    fi
+    if ! owner_matches "$v_owner" "$owner"; then
+        die "credential volume $vol belongs to $v_owner, not $owner; refusing to mount"
+    fi
+}
+
+# check_override_cred_mounts <name> <suffix> <caller_owner>: when entering another owner's container via --override,
+# refuse if the container mounts any credential volume (gh, git, gemini, serve, gcloud) not owned by <caller_owner>
+# or any bind mount at a credential destination. Fails closed if mounts cannot be inspected.
+check_override_cred_mounts() {
+    local name=$1 suffix=$2 caller_owner=$3 mounts="" entry dest rest mtype msrc is_cred=0 v_owner="" foreign=""
+    mounts=$(docker inspect --format '{{range .Mounts}}{{.Destination}}={{.Type}}:{{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}} {{end}}' "$name" 2>/dev/null) ||
+        die "could not inspect mounts of $name; refusing --override"
+    mounts=${mounts//$'\r'/}
+    mounts=${mounts//$'\n'/}
+    for entry in $mounts; do
+        [[ "$entry" == *=* ]] || continue
+        dest=${entry%%=*}
+        rest=${entry#*=}
+        mtype=${rest%%:*}
+        msrc=${rest#*:}
+        is_cred=0
+        case "$dest" in
+            /home/dev/.config/gh | /home/dev/.config/gh/* | \
+            /home/dev/.config/git | /home/dev/.config/git/* | \
+            /home/dev/.gemini | /home/dev/.gemini/* | \
+            /home/dev/.config/codeo-serve | /home/dev/.config/codeo-serve/* | \
+            /home/dev/.config/gcloud | /home/dev/.config/gcloud/*)
+                is_cred=1
+                ;;
+        esac
+        if [[ "$mtype" == volume ]]; then
+            case "$msrc" in
+                "$proj_codename-gh-"* | "$proj_codename-git-"* | "$proj_codename-gemini-"* | \
+                "$proj_codename-home-git-"* | "$proj_codename-home-gemini-"* | "$proj_codename-serve-"*)
+                    is_cred=1
+                    ;;
+            esac
+        fi
+        ((is_cred == 1)) || continue
+        if [[ "$mtype" != volume || -z "$msrc" ]]; then
+            foreign="${foreign:+$foreign, }$dest"
+            continue
+        fi
+        if ! v_owner=$(volume_label "$msrc" codeo.owner 2>/dev/null) || [[ -z "$v_owner" ]] || ! owner_matches "$v_owner" "$caller_owner"; then
+            foreign="${foreign:+$foreign, }$msrc"
+        fi
+    done
+    if [[ -n "$foreign" ]]; then
+        die "refusing to enter $name with --override: it mounts another owner's credential volume(s) ($foreign); rebuild it with 'codeo issue $suffix <branch> --rebuild --override \"<words>\"' to attach your own credentials instead"
+    fi
+}
+
 # check_volume <name> <branch>: decide whether the volume <name> may be used for docker run, touching
 # nothing. volume_missing is set to 1 when there is no such volume (ensure_container creates it), else 0. An existing one is
 # reused only when its labels codeo.owner, codeo.repo and codeo.branch match the caller (or the owner overridden), the project and <branch>; one with no
@@ -1366,16 +1536,17 @@ privileged_opt_in() {
     return 1
 }
 
-# gcloud_dir_project <dir>: print the active GCP project recorded inside a gcloud config directory (never reads
-# non-forwarded host env vars, so a host CLOUDSDK_CORE_PROJECT cannot mask a mounted prod gcloud config).
+# gcloud_dir_project <dir> [<active-cfg-override>]: print the active GCP project recorded inside a gcloud config
+# directory (never reads non-forwarded host env vars, so a host CLOUDSDK_CORE_PROJECT cannot mask a mounted prod
+# gcloud config). Honors an explicit CLOUDSDK_ACTIVE_CONFIG_NAME override when passed from envFile.
 gcloud_dir_project() {
-    local cfg_dir=$1 active_cfg="default" cfg_file p=""
+    local cfg_dir=$1 active_cfg=${2:-} cfg_file p=""
     [[ -d "$cfg_dir" ]] || return 0
-    if [[ -r "$cfg_dir/active_config" ]]; then
+    if [[ -z "$active_cfg" && -r "$cfg_dir/active_config" ]]; then
         IFS= read -r active_cfg <"$cfg_dir/active_config" || active_cfg="default"
-        active_cfg=${active_cfg//$'\r'/}
-        [[ -n "$active_cfg" ]] || active_cfg="default"
     fi
+    active_cfg=${active_cfg//$'\r'/}
+    [[ -n "$active_cfg" ]] || active_cfg="default"
     cfg_file="$cfg_dir/configurations/config_$active_cfg"
     if [[ -r "$cfg_file" ]]; then
         p=$(awk '
@@ -1389,36 +1560,161 @@ gcloud_dir_project() {
     fi
 }
 
-# envfile_gcp_project <file>: print CLOUDSDK_CORE_PROJECT / GOOGLE_CLOUD_PROJECT / GCLOUD_PROJECT from an envFile.
-envfile_gcp_project() {
+# parse_envfile_gcp <file>: parse Docker --env-file with last-wins semantics, leading whitespace handling, and
+# bare-key host pass-through, populating ef_has_gcp, ef_proj_core, ef_proj_google, ef_proj_gcloud, and ef_active_cfg.
+ef_has_gcp=0
+ef_proj_core=""
+ef_proj_google=""
+ef_proj_gcloud=""
+ef_active_cfg=""
+parse_envfile_gcp() {
     local ef=$1 line k v
+    ef_has_gcp=0
+    ef_proj_core=""
+    ef_proj_google=""
+    ef_proj_gcloud=""
+    ef_active_cfg=""
     [[ -r "$ef" ]] || return 0
     while IFS= read -r line || [[ -n "$line" ]]; do
         line=${line//$'\r'/}
+        line=${line#"${line%%[![:space:]]*}"}
         case "$line" in "" | \#*) continue ;; esac
-        k=${line%%=*}
-        v=${line#*=}
-        v=${v#\"}; v=${v%\"}
-        v=${v#\'}; v=${v%\'}
+        if [[ "$line" == *=* ]]; then
+            k=${line%%=*}
+            v=${line#*=}
+            k=${k%"${k##*[![:space:]]}"}
+            if [[ "$v" == \"*\" && ${#v} -ge 2 ]]; then
+                v=${v#\"}; v=${v%\"}
+            elif [[ "$v" == \'*\' && ${#v} -ge 2 ]]; then
+                v=${v#\'}; v=${v%\'}
+            fi
+        else
+            k=${line%"${line##*[![:space:]]}"}
+            v=""
+            case "$k" in
+                CLOUDSDK_CORE_PROJECT | GOOGLE_CLOUD_PROJECT | GCLOUD_PROJECT | CLOUDSDK_ACTIVE_CONFIG_NAME | GOOGLE_APPLICATION_CREDENTIALS | CLOUDSDK_*)
+                    if [[ "$k" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+                        v=${!k:-}
+                    fi
+                    ;;
+            esac
+        fi
         case "$k" in
-            CLOUDSDK_CORE_PROJECT | GOOGLE_CLOUD_PROJECT | GCLOUD_PROJECT)
-                if [[ -n "$v" ]]; then printf '%s\n' "$v"; return 0; fi
+            GOOGLE_APPLICATION_CREDENTIALS | CLOUDSDK_* | GOOGLE_CLOUD_PROJECT | GCLOUD_PROJECT)
+                ef_has_gcp=1
                 ;;
+        esac
+        case "$k" in
+            CLOUDSDK_CORE_PROJECT) ef_proj_core=$v ;;
+            GOOGLE_CLOUD_PROJECT) ef_proj_google=$v ;;
+            GCLOUD_PROJECT) ef_proj_gcloud=$v ;;
+            CLOUDSDK_ACTIVE_CONFIG_NAME) ef_active_cfg=$v ;;
         esac
     done <"$ef"
 }
 
-# envfile_has_gcp_vars <file>: return 0 if envFile sets any GCP credential or project variable.
+# envfile_has_gcp_vars <file>: return 0 if envFile sets or forwards any GCP credential or project variable.
 envfile_has_gcp_vars() {
-    local ef=$1
-    [[ -r "$ef" ]] || return 1
-    grep -Eq '^[[:space:]]*(GOOGLE_APPLICATION_CREDENTIALS|CLOUDSDK_|GOOGLE_CLOUD_PROJECT|GCLOUD_PROJECT)=' "$ef" 2>/dev/null
+    parse_envfile_gcp "$1"
+    [[ "$ef_has_gcp" == 1 ]]
 }
 
-# check_host_gcp_guard <cfg-json> <gcloud-dir> <env-file>: fail closed when mounting GCP credentials or injecting
-# GCP env vars and the project that will be active inside the container is not in cloud.gcp.allowedProjects.
+# check_envfile_path <top> <rel>: refuse symlinks anywhere along <rel> under <top> and verify canonical parent dir
+# stays within canonical <top>.
+check_envfile_path() {
+    local top=$1 rel=$2 cur=$1 seg="" top_real="" parent_real=""
+    local IFS='/'
+    for seg in $rel; do
+        cur="$cur/$seg"
+        [[ ! -L "$cur" ]] || die "container.envFile '$rel' (or a parent directory) is a symbolic link; refusing to read it"
+    done
+    top_real=$(cd -- "$top" 2>/dev/null && pwd -P) || die "could not canonicalize repository root '$top'"
+    if [[ -d "$(dirname -- "$top/$rel")" ]]; then
+        parent_real=$(cd -- "$(dirname -- "$top/$rel")" 2>/dev/null && pwd -P) ||
+            die "could not canonicalize parent directory of container.envFile '$rel'"
+        if [[ "$parent_real" != "$top_real" && "$parent_real" != "$top_real/"* ]]; then
+            die "container.envFile '$rel' resolves outside repository root; refusing to read it"
+        fi
+    fi
+}
+
+# gcp_json_project_id <file>: succeed (exit 0) when <file> is a GCP credential JSON key (service_account,
+# authorized_user, external_account, impersonated_service_account, or private_key+client_email) and print its
+# project_id / quota_project_id (empty if absent). Return 1 when <file> is not a GCP credential JSON.
+gcp_json_project_id() {
+    local f=$1 out=""
+    [[ -f "$f" && -r "$f" ]] || return 1
+    command -v jq >/dev/null 2>&1 || return 1
+    out=$(jq -r '
+        if type == "object" and (
+            .type == "service_account" or
+            .type == "authorized_user" or
+            .type == "external_account" or
+            .type == "impersonated_service_account" or
+            ((.private_key | type) == "string" and (.client_email | type) == "string")
+        ) then
+            "GCP:" + ((.project_id // .quota_project_id // "") | tostring)
+        else
+            empty
+        end
+    ' "$f" 2>/dev/null) || return 1
+    [[ "$out" == GCP:* ]] || return 1
+    printf '%s\n' "${out#GCP:}"
+    return 0
+}
+
+# mount_inspect_gcp <source-raw> <target> <src-expanded>: classify whether a container.mounts entry exposes GCP
+# config or credential files (sets mnt_is_gcp=1, mnt_gcloud_dir, mnt_sa_projects).
+mnt_is_gcp=0
+mnt_gcloud_dir=""
+mnt_sa_projects=""
+mount_inspect_gcp() {
+    local source=$1 target=$2 src_exp=$3 jf="" pid=""
+    mnt_is_gcp=0
+    mnt_gcloud_dir=""
+    mnt_sa_projects=""
+    case "$source:$target" in
+        *gcloud*)
+            mnt_is_gcp=1
+            mnt_gcloud_dir=$src_exp
+            ;;
+    esac
+    if [[ -d "$src_exp/gcloud" ]]; then
+        mnt_is_gcp=1
+        [[ -n "$mnt_gcloud_dir" ]] || mnt_gcloud_dir="$src_exp/gcloud"
+    elif [[ -f "$src_exp/application_default_credentials.json" || -f "$src_exp/credentials.db" || -d "$src_exp/legacy_credentials" ]]; then
+        mnt_is_gcp=1
+        [[ -n "$mnt_gcloud_dir" ]] || mnt_gcloud_dir=$src_exp
+    fi
+    if [[ -f "$src_exp" ]]; then
+        if pid=$(gcp_json_project_id "$src_exp"); then
+            mnt_is_gcp=1
+            [[ -z "$pid" ]] || mnt_sa_projects="${mnt_sa_projects:+$mnt_sa_projects$'\n'}$pid"
+        fi
+    elif [[ -d "$src_exp" ]]; then
+        while IFS= read -r jf; do
+            [[ -n "$jf" ]] || continue
+            if pid=$(gcp_json_project_id "$jf"); then
+                mnt_is_gcp=1
+                [[ -z "$pid" ]] || mnt_sa_projects="${mnt_sa_projects:+$mnt_sa_projects$'\n'}$pid"
+            fi
+        done < <(find "$src_exp" -maxdepth 2 -type f -name '*.json' 2>/dev/null)
+    fi
+}
+
+# gcp_project_in_allowlist <project> <cfg-json>: return 0 when <project> appears in cloud.gcp.allowedProjects.
+gcp_project_in_allowlist() {
+    local want=$1 cfg_json=$2 p
+    while IFS= read -r p; do
+        [[ "$p" != "$want" ]] || return 0
+    done < <(printf '%s\n' "$cfg_json" | jq -r '.cloud.gcp.allowedProjects[]' 2>/dev/null)
+    return 1
+}
+
+# check_host_gcp_guard <cfg-json> <gcloud-dir> <env-file> [<sa-projects>]: fail closed when mounting GCP credentials
+# or injecting GCP env vars and any active or credential-embedded project is not in cloud.gcp.allowedProjects.
 check_host_gcp_guard() {
-    local cfg_json=$1 gdir=${2:-} efile=${3:-} count=0 active="" allowed_list="" hit=0 p
+    local cfg_json=$1 gdir=${2:-} efile=${3:-} sa_projects=${4:-} count=0 allowed_list="" p found_any=0 gproj=""
     count=$(printf '%s\n' "$cfg_json" | jq -r 'if (.cloud.gcp.allowedProjects | type) == "array" then (.cloud.gcp.allowedProjects | length) else 0 end' 2>/dev/null) || count=0
     if [[ "$count" == 0 ]]; then
         die "refusing to mount GCP credentials: cloud.gcp.allowedProjects is not configured in base-branch .codeo/config.json (fail closed)"
@@ -1427,20 +1723,40 @@ check_host_gcp_guard() {
         [[ "$p" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || die "cloud.gcp.allowedProjects has invalid project ID '$p'"
         allowed_list="${allowed_list:+$allowed_list, }$p"
     done < <(printf '%s\n' "$cfg_json" | jq -r '.cloud.gcp.allowedProjects[]' 2>/dev/null)
+    ef_has_gcp=0 ef_proj_core="" ef_proj_google="" ef_proj_gcloud="" ef_active_cfg=""
     if [[ -n "$efile" ]]; then
-        active=$(envfile_gcp_project "$efile")
+        parse_envfile_gcp "$efile"
     fi
-    if [[ -z "$active" && -n "$gdir" ]]; then
-        active=$(gcloud_dir_project "$gdir")
+    # Every non-empty project variable in envFile (last-wins) must be allowed.
+    for p in "$ef_proj_core" "$ef_proj_google" "$ef_proj_gcloud"; do
+        [[ -n "$p" ]] || continue
+        found_any=1
+        gcp_project_in_allowlist "$p" "$cfg_json" ||
+            die "refusing to mount GCP credentials: active GCP project '$p' is not in cloud.gcp.allowedProjects ($allowed_list)"
+    done
+    # Every project_id embedded in mounted GCP service-account / ADC JSON files must be allowed.
+    if [[ -n "$sa_projects" ]]; then
+        while IFS= read -r p; do
+            [[ -n "$p" ]] || continue
+            found_any=1
+            gcp_project_in_allowlist "$p" "$cfg_json" ||
+                die "refusing to mount GCP credentials: service-account JSON project '$p' is not in cloud.gcp.allowedProjects ($allowed_list)"
+        done <<<"$sa_projects"
     fi
-    if [[ -z "$active" ]]; then
+    # Check active gcloud directory config (honoring CLOUDSDK_ACTIVE_CONFIG_NAME from envFile when present).
+    if [[ -n "$gdir" ]]; then
+        gproj=$(gcloud_dir_project "$gdir" "$ef_active_cfg")
+        if [[ -n "$gproj" ]]; then
+            # When envFile did not override the active project (or set CLOUDSDK_ACTIVE_CONFIG_NAME), gcloud dir decides it.
+            if [[ -z "$ef_proj_core" && -z "$ef_proj_google" && -z "$ef_proj_gcloud" ]] || [[ -n "$ef_active_cfg" ]]; then
+                found_any=1
+                gcp_project_in_allowlist "$gproj" "$cfg_json" ||
+                    die "refusing to mount GCP credentials: active GCP project '$gproj' is not in cloud.gcp.allowedProjects ($allowed_list)"
+            fi
+        fi
+    fi
+    if [[ "$found_any" != 1 ]]; then
         die "refusing to mount GCP credentials: active GCP project in mounted config/envFile is unset; configure an allowed dev project ($allowed_list)"
-    fi
-    while IFS= read -r p; do
-        if [[ "$p" == "$active" ]]; then hit=1; break; fi
-    done < <(printf '%s\n' "$cfg_json" | jq -r '.cloud.gcp.allowedProjects[]' 2>/dev/null)
-    if [[ "$hit" != 1 ]]; then
-        die "refusing to mount GCP credentials: active GCP project '$active' is not in cloud.gcp.allowedProjects ($allowed_list)"
     fi
 }
 
@@ -1702,7 +2018,7 @@ prepare_container_config() {
     cont_extra_n=0
     unset cont_extra
     local cfg_json="" rid pf="" missing_priv="" v t item name target source ro has_gcloud=0
-    local gcloud_src="" envfile_abs="" top="" seen_caches=" " src_exp=""
+    local gcloud_src="" gcp_sa_projects="" envfile_abs="" top="" seen_caches=" " src_exp=""
     cfg_json=$(base_file_read .codeo/config.json 2>/dev/null) || return 0
     # Existing repositories without a "container" section stay byte-for-byte identical to v1.8.0 (no jq required).
     [[ "$cfg_json" == *'"container"'* ]] || return 0
@@ -1746,21 +2062,23 @@ prepare_container_config() {
         done < <(printf '%s\n' "$cfg_json" | jq -c '.container.ports[]')
     fi
 
-    # Validate envFile (must be safe repo-relative, non-symlink, untracked/gitignored when present)
+    # Validate envFile (must be safe repo-relative, non-symlink in any component, canonical parent inside repo, untracked when present)
     t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("envFile") then (.container.envFile | type) else "absent" end')
     if [[ "$t" != absent ]]; then
         v=$(printf '%s\n' "$cfg_json" | jq -r '.container.envFile // ""')
         [[ "$t" == string ]] && valid_rel_file "$v" || die "base-branch container.envFile '$v' is invalid"
         top=$(base_checkout_dir 2>/dev/null) || top=""
-        if [[ -n "$top" && ( -e "$top/$v" || -L "$top/$v" ) ]]; then
-            [[ ! -L "$top/$v" ]] || die "container.envFile '$v' is a symbolic link; refusing to read it"
-            if git -C "$top" ls-files --error-unmatch -- "$v" >/dev/null 2>&1; then
-                die "container.envFile '$v' is tracked by git; envFile must be a local gitignored file"
-            fi
-            if [[ -f "$top/$v" && -r "$top/$v" ]]; then
-                envfile_abs="$top/$v"
-                if envfile_has_gcp_vars "$envfile_abs"; then
-                    has_gcloud=1
+        if [[ -n "$top" ]]; then
+            check_envfile_path "$top" "$v"
+            if [[ -e "$top/$v" || -L "$top/$v" ]]; then
+                if git -C "$top" ls-files --error-unmatch -- "$v" >/dev/null 2>&1; then
+                    die "container.envFile '$v' is tracked by git; envFile must be a local gitignored file"
+                fi
+                if [[ -f "$top/$v" && -r "$top/$v" ]]; then
+                    envfile_abs="$top/$v"
+                    if envfile_has_gcp_vars "$envfile_abs"; then
+                        has_gcloud=1
+                    fi
                 fi
             fi
         fi
@@ -1820,18 +2138,13 @@ prepare_container_config() {
             case "$src_exp" in
                 \~/*) [[ -n "${HOME:-}" ]] && src_exp="$HOME/${src_exp#\~/}" ;;
             esac
-            case "$source:$target" in
-                *gcloud*)
-                    has_gcloud=1
-                    [[ -n "$gcloud_src" ]] || gcloud_src=$src_exp
-                    ;;
-            esac
-            if [[ -d "$src_exp/gcloud" ]]; then
+            mount_inspect_gcp "$source" "$target" "$src_exp"
+            if [[ "$mnt_is_gcp" == 1 ]]; then
                 has_gcloud=1
-                [[ -n "$gcloud_src" ]] || gcloud_src="$src_exp/gcloud"
-            elif [[ -f "$src_exp/application_default_credentials.json" || -f "$src_exp/credentials.db" || -d "$src_exp/legacy_credentials" ]]; then
-                has_gcloud=1
-                [[ -n "$gcloud_src" ]] || gcloud_src=$src_exp
+                if [[ -n "$mnt_gcloud_dir" && -z "$gcloud_src" ]]; then gcloud_src=$mnt_gcloud_dir; fi
+                if [[ -n "$mnt_sa_projects" ]]; then
+                    gcp_sa_projects="${gcp_sa_projects:+$gcp_sa_projects$'\n'}$mnt_sa_projects"
+                fi
             fi
         done < <(printf '%s\n' "$cfg_json" | jq -c '.container.mounts[]')
     fi
@@ -1852,7 +2165,7 @@ prepare_container_config() {
     fi
 
     if [[ "$has_gcloud" == 1 ]]; then
-        check_host_gcp_guard "$cfg_json" "$gcloud_src" "$envfile_abs"
+        check_host_gcp_guard "$cfg_json" "$gcloud_src" "$envfile_abs" "$gcp_sa_projects"
     fi
 
     # Pre-read committed base-branch composeFile and inspect YAML for dangerous directives.
@@ -1899,6 +2212,9 @@ apply_container_runtime() {
     v=$(printf '%s\n' "$cont_cfg_json" | jq -r '.container.envFile // empty')
     if [[ -n "$v" ]]; then
         top=$(base_checkout_dir 2>/dev/null) || top=""
+        if [[ -n "$top" ]]; then
+            check_envfile_path "$top" "$v"
+        fi
         if [[ -n "$top" && -f "$top/$v" && ! -L "$top/$v" && -r "$top/$v" ]]; then
             cont_extra[cont_extra_n++]=--env-file
             cont_extra[cont_extra_n++]="$top/$v"
@@ -1952,11 +2268,13 @@ apply_container_runtime() {
         cont_extra[cont_extra_n++]="$v"
     done < <(printf '%s\n' "$cont_cfg_json" | jq -r '(.container.devices // [])[]')
 
-    # Privileged: host mounts
+    # Privileged: host mounts (GCP credential/config mounts default to readonly: true when readonly is omitted)
+    local source_raw ro_type
     while IFS= read -r item; do
-        source=$(printf '%s\n' "$item" | jq -r '.source')
+        source_raw=$(printf '%s\n' "$item" | jq -r '.source')
+        source=$source_raw
         target=$(printf '%s\n' "$item" | jq -r '.target')
-        ro=$(printf '%s\n' "$item" | jq -r '.readonly // false')
+        ro_type=$(printf '%s\n' "$item" | jq -r 'if has("readonly") then (.readonly | type) else "absent" end')
         case "$source" in
             \~/*)
                 [[ -n "${HOME:-}" ]] || die "HOME must be set to expand mount source '$source'"
@@ -1966,6 +2284,16 @@ apply_container_runtime() {
         if [[ ! -e "$source" ]]; then
             echo "codeo-container: note: host mount source '$source' does not exist; skipped" >&2
             continue
+        fi
+        if [[ "$ro_type" == boolean ]]; then
+            ro=$(printf '%s\n' "$item" | jq -r '.readonly')
+        else
+            mount_inspect_gcp "$source_raw" "$target" "$source"
+            if [[ "$mnt_is_gcp" == 1 ]]; then
+                ro=true
+            else
+                ro=false
+            fi
         fi
         cont_extra[cont_extra_n++]=-v
         if [[ "$ro" == true ]]; then
@@ -1980,7 +2308,7 @@ apply_container_runtime() {
     if [[ -n "$cont_compose_file" ]]; then
         local pdir=""
         sdir=$(serve_home 2>/dev/null) || sdir=$script_dir
-        mkdir -p "$sdir" 2>/dev/null || die "could not create $sdir for sidecar compose state"
+        (umask 077; mkdir -p "$sdir") 2>/dev/null || die "could not create $sdir for sidecar compose state"
         cfile="$sdir/.compose-$name.yml"
         pdir="$sdir/.compose-$name.d"
         rm -rf "$pdir" 2>/dev/null || true
@@ -2013,8 +2341,8 @@ ensure_container() {
     override_owner=''
     if [[ "$state" != missing ]]; then owner_gate "$name"; fi
     owner=$(owner_raw) || exit 1
-    # A container let through with --override keeps its owner's label and credential volumes.
-    if [[ -n "$override_owner" ]]; then owner=$override_owner; fi
+    # Credential volumes, cache volumes, and the rebuilt container's ownership ALWAYS belong to the caller — never to
+    # an overridden previous owner (preventing credential takeover on rebuild --override).
     slug=$(owner_slug "$owner") || exit 1
     # Before any change: no hash tool refuses here, rather than after the old container is removed.
     sfx=""
@@ -2112,7 +2440,8 @@ ensure_container() {
     fi
     # Indexed assignments, not extra=(...): the bash 3.2 check forbids the array literal.
     local -a extra
-    local git_vol gemini_vol
+    local gh_vol git_vol gemini_vol
+    gh_vol="$proj_codename-gh-$slug"
     if [[ $kind == home ]]; then
         extra[0]=-v
         extra[1]=$proj_codename-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
@@ -2132,11 +2461,14 @@ ensure_container() {
         fi
         apply_container_runtime "$name" "$slug" "$owner"
     fi
+    ensure_cred_volume "$gh_vol" "$owner"
+    ensure_cred_volume "$git_vol" "$owner"
+    ensure_cred_volume "$gemini_vol" "$owner"
     cap_step_start "starting container..."
     local run_rc=0
     { docker run -d --init --name "$name" --hostname "$name" "--memory=$cont_memory" ${extra[@]+"${extra[@]}"} ${cont_extra[@]+"${cont_extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
-        -v "$name:/workspaces" -v "$proj_codename-gh-$slug:/home/dev/.config/gh" -v "$git_vol:/home/dev/.config/git" -v "$gemini_vol:/home/dev/.gemini" \
+        -v "$name:/workspaces" -v "$gh_vol:/home/dev/.config/gh" -v "$git_vol:/home/dev/.config/git" -v "$gemini_vol:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "$proj_codename-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1 || run_rc=$?
     if [[ "$run_rc" -ne 0 ]]; then
@@ -2483,6 +2815,9 @@ ready_container() {
     ready_folder=$proj_codename-$suffix
     [[ "$resolved_state" != missing ]] || die "no container $ready_name: create it with '$create'"
     owner_gate "$ready_name"
+    if [[ -n "$override_owner" ]]; then
+        check_override_cred_mounts "$ready_name" "$suffix" "$caller_login"
+    fi
     commit_override "$suffix"
     if [[ "$resolved_state" == stopped ]]; then docker start "$ready_name" >&2; fi
     ensure_record "$ready_name" "$proj_codename-dev:$ready_name" 0
