@@ -2398,7 +2398,7 @@ proof_comment() {
     head+="- base (\`$gate_base_branch\`): \`$BASE_SHA\`"$'\n'
     head+="- PR head: \`$PR_HEAD\`"$'\n'
     if [[ $what == merged ]] && ((${GATE_BYPASS:-0})); then
-        head+="- review rule: bypassed with --admin (solo repository: $GATE_BYPASS_USER is the only account with push access)"$'\n'
+        head+="- review rule: bypassed with --admin (solo repository: $GATE_BYPASS_USER is the only user with push access)"$'\n'
     fi
     [[ -z ${TRIAL_SHA:-} ]] || head+="- trial merge: \`$TRIAL_SHA\`"$'\n'
     head+="- wall time: $((SECONDS - RUN_START))s"

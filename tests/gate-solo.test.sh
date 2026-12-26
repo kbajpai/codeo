@@ -38,7 +38,7 @@ t_solo_run_merges_with_admin_and_records_it() {
     gate_run run 7
     assert_eq "rc ($err)" 0 "$rc"
     assert_contains "admin" "--admin" "$(merges)"
-    assert_contains "recorded" "review rule: bypassed with --admin (solo repository: dev is the only account with push access)" "$(gh_comments 7)"
+    assert_contains "recorded" "review rule: bypassed with --admin (solo repository: dev is the only user with push access)" "$(gh_comments 7)"
     assert_eq "states" "pending success " "$(states)"
 }
 
