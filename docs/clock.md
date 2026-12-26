@@ -1,6 +1,6 @@
 # The clock
 
-> **Status:** current. `scripts/clock.sh` reads a Claude Code session's transcript and says where a skill's time went; this page is the authority on its buckets, its tables, the Log time part, the workflow total and the machine comparison.
+> **Status:** current. `scripts/clock.sh` reads a Claude Code session's transcript (or agy's, under agy mode) and says where a skill's time went; this page is the authority on its buckets, its tables, the Log time part, the workflow total and the machine comparison.
 
 Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close`) takes one clock snapshot of its own invocation and appends the time to its `## Log` line. It prints a compact table above its closing block only when `clock.chat` is `step`. `/codeo:close` prints the whole workflow's summary once and posts it on the issue, each as the [settings](#the-settings) allow. The same figures, from machines of different kinds, can be put side by side.
 
@@ -300,7 +300,7 @@ What the DGX Spark, like every platform, does not get: no accelerator or GPU tim
 |---|---|---|
 | `CODEO_CLOCK_NOW` | `clock.sh snap` | Ends the snapshot at this ISO-8601 time (`Z` or an offset, as for `--since`) instead of now. For tests: a fixed end gives a fixed figure |
 | `CODEO_HOST_RECORD` | `lib/host.sh`, so the machine tag and label | The path of the host record, instead of `$HOME/.codeo-host`. The record is read as text, never sourced |
-| `CLAUDE_CODE_SESSION_ID` | `clock.sh snap`, `usage.sh`, `review.sh run` | Names the session whose transcript is read, and the session each agy record stores; set by Claude Code, and `snap` stops without it |
+| `CLAUDE_CODE_SESSION_ID` | `clock.sh snap`, `usage.sh`, `review.sh run` | Names the session whose transcript is read, and the session each agy record stores; set by Claude Code, and under Claude Code `snap` stops without it |
 | `CLAUDE_CONFIG_DIR` | `clock.sh snap` | Where the transcripts live, `$HOME/.claude` when unset |
 
 ## How a figure travels
