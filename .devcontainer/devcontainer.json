@@ -6,9 +6,9 @@
   "remoteUser": "dev",
   "runArgs": ["--name=${containerWorkspaceFolderBasename}", "--memory=4g"],
   "mounts": [
-    "source=codeo-gh,target=/home/dev/.config/gh,type=volume",
-    "source=codeo-git,target=/home/dev/.config/git,type=volume",
-    "source=codeo-gemini,target=/home/dev/.gemini,type=volume"
+    "source=codeo-gh-${localEnv:USER:shared},target=/home/dev/.config/gh,type=volume",
+    "source=codeo-git-${localEnv:USER:shared},target=/home/dev/.config/git,type=volume",
+    "source=codeo-gemini-${localEnv:USER:shared},target=/home/dev/.gemini,type=volume"
   ],
   "containerEnv": {
     "GIT_CONFIG_GLOBAL": "/home/dev/.config/git/config"

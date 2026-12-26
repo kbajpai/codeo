@@ -27,19 +27,24 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"
-stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+stub_real="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+mkdir -p "$scratch/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$stub_real" > "$scratch/stubbin/stub-agy"
+chmod +x "$scratch/stubbin/stub-agy"
+stub="stub-agy"
 # shellcheck source=fixtures/path-without.sh
 source "$plugin_root/tests/fixtures/path-without.sh"
 # shellcheck source=fixtures/agy-boundary-shims.sh
 source "$plugin_root/tests/fixtures/agy-boundary-shims.sh"
 
 # A real agy may sit on this machine's PATH; no case may reach it.
+mkdir -p "$scratch/stubbin"
 PATH="$(path_without "$scratch/realpath" agy)"
 export PATH
 shims=$scratch/shim
 shims_install "$shims"
 calls=$shims/calls.log
-PATH=$shims/bin:$PATH
+PATH=$scratch/stubbin:$shims/bin:$PATH
 export PATH
 
 failures=0
@@ -82,7 +87,7 @@ new_repo() {
 agy_log=$scratch/agy.log
 new_agy() {
     local f
-    f=$(mktemp -p "$scratch" agy.XXXXXX)
+    f=$(mktemp -p "$scratch/stubbin" agy.XXXXXX)
     {
         printf '#!/bin/sh\n{\n    pwd -P\n'
         # shellcheck disable=SC2016 # the wrapper expands these, not this test
@@ -91,10 +96,10 @@ new_agy() {
         printf '    echo "as=${SHIM_AS_USER:-none}"\n    printf '"'"'arg=%%s\\n'"'"' "$@"\n} >> %q\n' "$agy_log"
         printf '%s\n' "${2:-:}"
         # shellcheck disable=SC2016
-        printf 'AGY_STUB_MODE=%s exec %q "$@"\n' "$1" "$stub"
+        printf 'AGY_STUB_MODE=%s exec %q "$@"\n' "$1" "$stub_real"
     } > "$f"
     chmod 755 "$f"
-    echo "$f"
+    echo "${f##*/}"
 }
 
 # last_call: the last logged call that is not a find: review.sh's own cleanup runs find (remove_tree) after
@@ -403,14 +408,14 @@ case_fallback_cleanup_does_not_follow_a_replaced_directory() {
 case_group_is_ended_before_boundary_down() {
     local repo agy pid i first_pkill term_line
     reset_world
-    agy=$(mktemp -p "$scratch" agy.XXXXXX)
+    agy=$(mktemp -p "$scratch/stubbin" agy.XXXXXX)
     {
         printf '#!/bin/sh\necho started >> %q\n' "$agy_log"
         printf "trap 'echo agy-terminated >> %q; exit 0' TERM\n" "$calls"
         printf 'while :; do sleep 0.1; done\n'
     } > "$agy"
     chmod 755 "$agy"
-    repo=$(new_repo "$agy")
+    repo=$(new_repo "${agy##*/}")
     (cd "$repo" && exec bash "$script" run --boundary a qc file.txt > /dev/null 2> "$scratch/err") &
     pid=$!
     for ((i = 0; i < 100; i++)); do
@@ -427,7 +432,44 @@ case_group_is_ended_before_boundary_down() {
     assert_has userdel-last "userdel" "$(last_call)"
 }
 
-for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup case_boundary_runs_in_a_second_directory case_fallback_runs_in_the_staging_directory case_tmpdir_inside_the_checkout_falls_back case_cleanup_does_not_follow_a_replaced_directory case_fallback_cleanup_does_not_follow_a_replaced_directory case_group_is_ended_before_boundary_down; do
+case_require_boundary_usage_and_fail_closed() {
+    local repo agy
+    reset_world
+    agy=$(new_agy ok)
+    repo=$(new_repo "$agy")
+
+    # --require-boundary without --boundary exits 2
+    run_review "$repo" run --require-boundary qc file.txt
+    assert_eq no-profile-exit 2 "$rc"
+    assert_has no-profile-msg "--require-boundary requires --boundary" "$err"
+
+    # --require-boundary given twice exits 2
+    run_review "$repo" run --boundary b --require-boundary --require-boundary qc file.txt
+    assert_eq twice-exit 2 "$rc"
+
+    # manifest names required fail-closed boundary
+    run_review "$repo" manifest --boundary b --require-boundary qc file.txt
+    assert_eq manifest-exit 0 "$rc"
+    assert_has manifest-line "review:   agy boundary: profile b (required; fails closed when a check fails)" "$out"
+
+    # when boundary setup fails, --require-boundary fails closed (exit 13) and never runs agy
+    : > "$agy_log"
+    touch "$shims/flag.sudo"
+    run_review "$repo" run --boundary b --require-boundary qc file.txt
+    assert_eq fail-closed-exit 13 "$rc"
+    assert_has fail-closed-msg "codeo: agy not run: boundary required — sudo — " "$err"
+    assert_eq agy-never-ran "" "$(cat "$agy_log")"
+    assert_eq tmp-empty "" "$(find "$TMPDIR" -mindepth 1)"
+
+    # when boundary setup succeeds, --require-boundary runs as the throwaway user
+    rm -f "$shims/flag.sudo"
+    run_review "$repo" run --boundary b --require-boundary qc file.txt
+    assert_eq ok-exit 0 "$rc"
+    assert_has ok-boundary "review: agy boundary: profile b, as codeo-agy-" "$err"
+    assert_has ok-as-user "as=codeo-agy-" "$(cat "$agy_log")"
+}
+
+for c in case_usage case_manifest_line_and_no_user case_run_as_user case_profile_b case_fallback_names_the_check case_fallback_when_the_user_cannot_be_made case_cleanup_every_ending case_no_brain_cleanup case_boundary_runs_in_a_second_directory case_fallback_runs_in_the_staging_directory case_tmpdir_inside_the_checkout_falls_back case_cleanup_does_not_follow_a_replaced_directory case_fallback_cleanup_does_not_follow_a_replaced_directory case_group_is_ended_before_boundary_down case_require_boundary_usage_and_fail_closed; do
     case_desc=$c
     "$c"
 done

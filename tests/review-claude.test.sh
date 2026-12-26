@@ -41,9 +41,12 @@ assert_not_contains() {
     [[ "$hay" != *"$needle"* ]] || fail "$label: [$hay] unexpectedly contains [$needle]"
 }
 
-# Build a stub `claude` executable that logs argv, cwd, and env, and answers according to CLAUDE_STUB_MODE.
-stub="$scratch/stub-claude"
-cat >"$stub" <<'STUB'
+# Build a stub `claude` executable on PATH that logs argv, cwd, and env, and answers according to CLAUDE_STUB_MODE.
+mkdir -p "$scratch/stubbin"
+stub_path="$scratch/stubbin/stub-claude"
+export PATH="$scratch/stubbin:$PATH"
+stub="stub-claude"
+cat >"$stub_path" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 if [[ -n "${STUB_CLAUDE_LOG:-}" ]]; then
@@ -109,7 +112,7 @@ case "${STUB_CLAUDE_MODE:-findings}" in
         ;;
 esac
 STUB
-chmod +x "$stub"
+chmod +x "$stub_path"
 
 make_repo() {
     local d="$scratch/$1"
@@ -186,6 +189,11 @@ t_readonly_argv_and_env_strip() {
         CLAUDE_PROJECT_DIR=/secret/repo \
         CLAUDE_PLUGIN_ROOT=/secret/plugin \
         CLAUDE_CODE_SESSION_ID=sess-123 \
+        AWS_SECRET_ACCESS_KEY=aws_secret_stripped \
+        DATABASE_URL=postgres://user:pass@host/db \
+        GOOGLE_APPLICATION_CREDENTIALS=/secret/gcp-sa.json \
+        STRIPE_API_KEY=sk_live_secret_stripped \
+        UNRELATED_HOST_VAR=host_stripped \
         CLAUDE_CONFIG_DIR="$scratch/ccfg" \
         CLAUDE_CODE_OAUTH_TOKEN=oauth_kept \
         ANTHROPIC_API_KEY=sk_ant_kept \
@@ -216,6 +224,11 @@ t_readonly_argv_and_env_strip() {
     assert_not_contains "CLAUDE_PROJECT_DIR stripped" "CLAUDE_PROJECT_DIR=" "$slog"
     assert_not_contains "CLAUDE_PLUGIN_ROOT stripped" "CLAUDE_PLUGIN_ROOT=" "$slog"
     assert_not_contains "CLAUDE_CODE_SESSION_ID stripped" "CLAUDE_CODE_SESSION_ID=" "$slog"
+    assert_not_contains "AWS_SECRET_ACCESS_KEY stripped" "AWS_SECRET_ACCESS_KEY=" "$slog"
+    assert_not_contains "DATABASE_URL stripped" "DATABASE_URL=" "$slog"
+    assert_not_contains "GOOGLE_APPLICATION_CREDENTIALS stripped" "GOOGLE_APPLICATION_CREDENTIALS=" "$slog"
+    assert_not_contains "STRIPE_API_KEY stripped" "STRIPE_API_KEY=" "$slog"
+    assert_not_contains "UNRELATED_HOST_VAR stripped" "UNRELATED_HOST_VAR=" "$slog"
     assert_contains "CLAUDE_CONFIG_DIR kept" "CLAUDE_CONFIG_DIR=$scratch/ccfg" "$slog"
     assert_contains "CLAUDE_CODE_OAUTH_TOKEN kept" "CLAUDE_CODE_OAUTH_TOKEN=oauth_kept" "$slog"
     assert_contains "ANTHROPIC_API_KEY kept" "ANTHROPIC_API_KEY=sk_ant_kept" "$slog"
@@ -299,8 +312,15 @@ t_exit_codes_redaction_and_isolation() {
     assert_eq "refused input exit 15" 15 "$rc"
     assert_contains "refused prefix" "claude not run: refused input" "$err"
 
-    # Exit 10: missing command
+    # Exit 2: command with '/' is rejected
     jq '.review.claude.command = "/nonexistent/no-such-claude"' "$d/.codeo/config.json" >"$d/.codeo/c.tmp" && mv "$d/.codeo/c.tmp" "$d/.codeo/config.json"
+    rc=0
+    err=$(cd "$d" && CODEO_HOST_MODE=claude bash "$review" manifest --backend claude qc "$inp" 2>&1 >/dev/null) || rc=$?
+    assert_eq "slash command exit 2" 2 "$rc"
+    assert_contains "slash command msg" "must be a bare executable name on PATH" "$err"
+
+    # Exit 10: missing bare command on PATH
+    jq '.review.claude.command = "no-such-claude-bin"' "$d/.codeo/config.json" >"$d/.codeo/c.tmp" && mv "$d/.codeo/c.tmp" "$d/.codeo/config.json"
     rc=0
     err=$(cd "$d" && CODEO_HOST_MODE=claude bash "$review" manifest --backend claude qc "$inp" 2>&1 >/dev/null) || rc=$?
     assert_eq "not installed exit 10" 10 "$rc"

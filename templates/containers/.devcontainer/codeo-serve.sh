@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 76
+# codeo-template: 79
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -57,7 +57,7 @@ DESCRIPTION
     start <N> <branch> [<project>] [--engine claude|agy] [--verbose]
                                              start the dev container of issue N on <branch>
     start-worktree <N> <branch> [<project>] [--engine claude|agy] [--verbose]
-                                             start a native git worktree of issue N on <branch>
+                                             start a native git worktree of issue N on <branch> (disabled unless allow_start_worktree=1 is set in serve.conf)
     status <N> [<project>]                   report the dev container or worktree of issue N
     info                                     report read-only host status (docker, containers, platform, codeo)
     ping                                     answer "serve: ok"
@@ -145,7 +145,6 @@ valid_base_branch() {
 
 req_codename=@CODENAME@
 proj_base_branch=@BASE_BRANCH@
-proj_repo_slug=@REPO_SLUG@
 
 serve_projects_file() {
     printf '%s/serve-projects.conf\n' "$(serve_home)"
@@ -249,10 +248,14 @@ read_conf() {
 
 # project_lookup <codename>: resolve a trusted project entry from serve-projects.conf (or serve.conf when <codename> is
 # @CODENAME@) and set req_codename, proj_repo_slug, proj_base_branch, conf_repo_url and conf_container_script; refuses
-# any unregistered codename so an untrusted request can never direct a worker to an arbitrary repository.
+# any unregistered codename so an untrusted request can never direct a worker to an arbitrary repository. Always keeps
+# conf_container_script pointing at the host's own verified codeo-container.sh (never a per-project copy downloaded from
+# an adopter repository).
 project_lookup() {
-    local want=$1 pf line cn repo base extra found=0
+    local want=$1 pf line cn repo base extra found=0 bundled=""
     valid_codename "$want" || refuse "bad project codename"
+    read_conf
+    bundled=$conf_container_script
     pf=$(serve_projects_file)
     if [[ -r "$pf" && -f "$pf" ]]; then
         while IFS= read -r line || [[ -n "$line" ]]; do
@@ -264,10 +267,9 @@ project_lookup() {
                 [[ -z "$extra" ]] && valid_repo_slug "$repo" && valid_base_branch "$base" ||
                     refuse "serve-projects.conf has an invalid entry for $want"
                 req_codename=$cn
-                proj_repo_slug=$repo
                 proj_base_branch=$base
                 conf_repo_url="https://github.com/$repo.git"
-                conf_container_script="$(default_home_for "$cn")/codeo-container.sh"
+                conf_container_script=$bundled
                 found=1
                 break
             fi
@@ -276,94 +278,10 @@ project_lookup() {
     if ((found)); then return 0; fi
     if [[ "$want" == "@CODENAME@" ]]; then
         req_codename="@CODENAME@"
-        proj_repo_slug="@REPO_SLUG@"
         proj_base_branch="@BASE_BRANCH@"
-        read_conf
         return 0
     fi
     refuse "unknown project $want"
-}
-
-# serve_gh_token: print a validated GitHub token (GH_TOKEN, GITHUB_TOKEN, or timed gh auth token) or nothing.
-serve_gh_token() {
-    local raw="" t="" tmo=""
-    if [[ -n "${CODEO_NO_GH_AUTH:-}" && "${CODEO_NO_GH_AUTH}" != 0 ]]; then
-        return 0
-    fi
-    for raw in "${GH_TOKEN:-}" "${GITHUB_TOKEN:-}"; do
-        raw=${raw//$'\r'/}
-        raw=${raw//$'\n'/}
-        raw="${raw#"${raw%%[![:space:]]*}"}"
-        raw="${raw%"${raw##*[![:space:]]}"}"
-        if [[ -n "$raw" && "$raw" =~ ^[A-Za-z0-9_.~+/=-]+$ ]]; then
-            printf '%s\n' "$raw"
-            return 0
-        fi
-    done
-    if command -v gh >/dev/null 2>&1; then
-        if command -v timeout >/dev/null 2>&1; then
-            tmo=timeout
-        elif command -v gtimeout >/dev/null 2>&1; then
-            tmo=gtimeout
-        fi
-        if [[ -n "$tmo" ]]; then
-            t=$("$tmo" 10 gh auth token --hostname github.com 2>/dev/null </dev/null || true)
-        else
-            t=$(gh auth token --hostname github.com 2>/dev/null </dev/null || true)
-        fi
-        t=${t//$'\r'/}
-        t=${t//$'\n'/}
-        t="${t#"${t%%[![:space:]]*}"}"
-        t="${t%"${t##*[![:space:]]}"}"
-        if [[ -n "$t" && "$t" =~ ^[A-Za-z0-9_.~+/=-]+$ ]]; then
-            printf '%s\n' "$t"
-            return 0
-        fi
-    fi
-}
-
-# ensure_project_scripts: download missing helper scripts for a registered project into its isolated home directory
-# before launching its container on a worker (uses a validated GitHub token for private repos when available).
-ensure_project_scripts() {
-    local dir f name tmp tok="" url api_url
-    dir=$(dirname -- "$conf_container_script")
-    mkdir -p "$dir" 2>/dev/null || die "failed: could not create $dir"
-    tok=$(serve_gh_token)
-    tmp_dir=$(mktemp -d "$dir/.fetch.XXXXXX") || die "failed: could not create a temporary directory in $dir"
-    trap cleanup_exit EXIT
-    for f in .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-worktree.sh; do
-        name=${f##*/}
-        [[ -s "$dir/$name" ]] && continue
-        command -v curl >/dev/null 2>&1 || {
-            [[ "$name" == codeo-worktree.sh ]] && continue
-            die "failed: $name is missing for project $req_codename and curl is not installed"
-        }
-        tmp="$tmp_dir/$name"
-        url="https://raw.githubusercontent.com/$proj_repo_slug/$proj_base_branch/$f"
-        api_url="https://api.github.com/repos/$proj_repo_slug/contents/$f?ref=$proj_base_branch"
-        if [[ -n "$tok" ]]; then
-            if ! printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github.raw"\n' "$tok" |
-                curl --connect-timeout 10 --max-time 60 -fsSL -K - -o "$tmp" "$api_url" 2>/dev/null; then
-                curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null || {
-                    [[ "$name" == codeo-worktree.sh ]] && continue
-                    die "failed: could not download $name for project $req_codename"
-                }
-            fi
-        else
-            curl --connect-timeout 10 --max-time 60 -fsSL -o "$tmp" "$url" 2>/dev/null || {
-                [[ "$name" == codeo-worktree.sh ]] && continue
-                die "failed: could not download $name for project $req_codename"
-            }
-        fi
-        if [[ "$(head -c2 "$tmp")" != "#!" ]]; then
-            [[ "$name" == codeo-worktree.sh ]] && { rm -f "$tmp"; continue; }
-            die "failed: downloaded $name for project $req_codename is not a script"
-        fi
-        chmod +x "$tmp" 2>/dev/null || true
-        mv -f "$tmp" "$dir/$name" || die "failed: could not install $name for project $req_codename"
-    done
-    cleanup_tmp
-    tmp_dir=""
 }
 
 # valid_conf_path <value>: a non-empty, colon-separated list of absolute paths of A-Za-z0-9._/+- (no leading dash).
@@ -515,9 +433,9 @@ do_start() {
     if [[ -n "$proj" ]]; then
         project_lookup "$proj"
         apply_host_env
-        ensure_project_scripts
     else
         req_codename=@CODENAME@
+        proj_base_branch=@BASE_BRANCH@
         read_conf
         apply_host_env
     fi
@@ -546,8 +464,9 @@ do_start() {
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional words are validated tokens
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE -u CODEO_ALLOW_BRANCH_CONTAINER \
         ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
+        CODEO_PROJECT_CODENAME="$req_codename" CODEO_BASE_BRANCH="$proj_base_branch" \
         CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
         bash "$conf_container_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
@@ -639,17 +558,22 @@ worktree_script_path() {
 }
 
 # do_start_worktree <N> <branch> [<codename>]: start a native git worktree of issue N on branch.
+# Refused unless allow_start_worktree=1 (or true) is explicitly set in serve.conf on this host.
 do_start_worktree() {
-    local n=$1 branch=$2 proj=${3:-} wt_script track_host log rc=0 st_line
+    local n=$1 branch=$2 proj=${3:-} wt_script track_host log rc=0 st_line allow_wt=""
     if [[ -n "$proj" ]]; then
         project_lookup "$proj"
         apply_host_env
-        ensure_project_scripts
     else
         req_codename=@CODENAME@
+        proj_base_branch=@BASE_BRANCH@
         read_conf
         apply_host_env
     fi
+    allow_wt=$(conf_value allow_start_worktree)
+    allow_wt=${allow_wt//$'\r'/}
+    [[ "$allow_wt" == 1 || "$allow_wt" == true ]] ||
+        refuse "start-worktree is disabled on this host (add allow_start_worktree=1 to $(serve_home)/serve.conf to enable it)"
     request_login >/dev/null || exit 1
     wt_script=$(worktree_script_path) || die "failed: codeo-worktree.sh is not installed on this host"
     track_host=$(conf_value name)
@@ -666,7 +590,7 @@ do_start_worktree() {
     trap '' HUP PIPE
     set +e
     # shellcheck disable=SC2086 # optional validated env words
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE -u CODEO_ALLOW_BRANCH_CONTAINER \
         ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
         CODEO_PROJECT_CODENAME="$req_codename" \
         CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
@@ -1199,9 +1123,11 @@ write_docker_config() {
 
 # write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps=""
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps="" existing_allow_wt=""
     existing_caps=$(conf_value capabilities)
     existing_caps=${existing_caps//$'\r'/}
+    existing_allow_wt=$(conf_value allow_start_worktree)
+    existing_allow_wt=${existing_allow_wt//$'\r'/}
     [[ "$role" == controller || "$role" == worker ]] || die "no role to record"
     [[ "$role" != controller ]] || kind=installed
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
@@ -1227,6 +1153,7 @@ write_conf() {
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
         [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
         [[ -z "$existing_caps" ]] || printf 'capabilities=%s\n' "$existing_caps"
+        [[ -z "$existing_allow_wt" ]] || printf 'allow_start_worktree=%s\n' "$existing_allow_wt"
     } >"$home_d/serve.conf"
 }
 

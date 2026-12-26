@@ -130,8 +130,10 @@ devcontainer_json_lists_claude_and_antigravity() {
 # devcontainer_metadata_filter_builds_the_label: the jq filter codeo-container.sh builds the devcontainer.metadata label with, run by the host's jq over both devcontainer.json files, gives remoteUser, workspaceFolder, the extensions, the settings and the title command.
 devcontainer_metadata_filter_builds_the_label() {
     local f filter out
-    filter=$(sed -n "s/.*--entrypoint jq .* -c --arg wf \"\$folder\" '\(.*\)' <\"\$file\".*/\1/p" "$repo/templates/containers/.devcontainer/codeo-container.sh")
-    [[ -n "$filter" ]] || { fail "found no jq filter in codeo-container.sh"; return 0; }
+    filter=$(sed -n "s/^[[:space:]]*jq -c --arg wf \"\$folder\" '\(.*\)' <\"\$file\".*/\1/p" "$repo/templates/containers/.devcontainer/codeo-container.sh")
+    [[ -n "$filter" ]] || { fail "found no host jq filter in codeo-container.sh"; return 0; }
+    ! grep -q -- '--entrypoint jq' "$repo/templates/containers/.devcontainer/codeo-container.sh" \
+        || fail "codeo-container.sh still executes jq inside container image"
     for f in "$repo/.devcontainer/devcontainer.json" "$repo/templates/containers/.devcontainer/devcontainer.json"; do
         out=$(jq -c --arg wf /workspaces/codeo-9 "$filter" "$f") || { fail "$f: the filter failed"; continue; }
         jq -e '.[0] | .remoteUser == "dev" and .workspaceFolder == "/workspaces/codeo-9"
@@ -160,8 +162,9 @@ devcontainer_json_passes_the_host_mode() {
 }
 
 volumes_hold_the_gh_login_and_the_git_config() {
-    jq -e '.mounts == ["source=codeo-gh,target=/home/dev/.config/gh,type=volume","source=codeo-git,target=/home/dev/.config/git,type=volume","source=codeo-gemini,target=/home/dev/.gemini,type=volume"]' "$(dc_json)" >/dev/null \
-        || fail 'mounts is not the codeo-gh, codeo-git and codeo-gemini volumes'
+    # shellcheck disable=SC2016 # literal Dev Containers localEnv substitution
+    jq -e '.mounts == ["source=codeo-gh-${localEnv:USER:shared},target=/home/dev/.config/gh,type=volume","source=codeo-git-${localEnv:USER:shared},target=/home/dev/.config/git,type=volume","source=codeo-gemini-${localEnv:USER:shared},target=/home/dev/.gemini,type=volume"]' "$(dc_json)" >/dev/null \
+        || fail 'mounts is not the user-scoped codeo-gh, codeo-git and codeo-gemini volumes'
 }
 
 dockerfile_creates_and_cleans_gemini_dir() {
@@ -196,8 +199,9 @@ no_bind_mounts_or_secrets() {
     local f text word
     f=$(dc_json)
     text=$(cat "$f") || { fail 'devcontainer.json is unreadable'; return 0; }
-    # The one host value let in is the engine's name (claude or agy); no other localEnv.
+    # Only CODEO_HOST_MODE and USER (for shared-daemon volume scoping) may use localEnv; no other localEnv or bind mounts.
     text=${text/'"CODEO_HOST_MODE": "${localEnv:CODEO_HOST_MODE}"'/}
+    text=${text//'${localEnv:USER:shared}'/}
     for word in type=bind secrets localEnv; do
         if grep -q -- "$word" <<<"$text"; then
             fail "devcontainer.json contains $word"
@@ -256,12 +260,19 @@ dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints() {
 }
 
 dockerfile_creates_dev_uid_1000_and_the_gh_dir() {
-    local code
+    local code f
     code=$(dockerfile_code) || { fail 'Dockerfile is missing or unreadable'; return 0; }
     grep -q '^ARG USER_UID=1000$' <<<"$code" || fail 'no ARG USER_UID=1000'
     grep -q '^ARG USERNAME=dev$' <<<"$code" || fail 'no ARG USERNAME=dev'
     grep -q 'userdel.* ubuntu' <<<"$code" || fail 'no userdel of the ubuntu user'
     grep -q 'install -d -o.*\.config/gh' <<<"$code" || fail 'no install -d -o for .config/gh'
+    local fcode
+    for f in "$repo/.devcontainer/Dockerfile" "$repo/templates/containers/.devcontainer/Dockerfile"; do
+        fcode=$(grep -v '^[[:space:]]*#' "$f" || true)
+        if grep -qE 'NOPASSWD|/etc/sudoers\.d|\bsudo\b' <<<"$fcode"; then
+            fail "$f still installs sudo or configures NOPASSWD sudoers"
+        fi
+    done
 }
 
 dockerfile_creates_the_git_config_dir() {
@@ -1683,15 +1694,24 @@ ds_sudo_calls() { grep -c '^sudo' "$ds_dir/calls" || true; }
 ds_safe_dir_set() { grep -qxF -- "$1" <(git config --file "$ds_dir/gitconfig" --get-all safe.directory); }
 
 start_chowns_the_clone_on_a_named_volume() {
-    local mine other clone
+    local mine other clone n
     ds_setup volume || return 0
     mine=$(id -u); other=$((mine + 1)); clone="$ds_dir/codeo-home"
     ds_mountinfo /var/lib/docker/volumes/v1/_data "$clone"
     STUB_STAT_UID=$other ds_run
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
-    grep -qxF "sudo chown -R $mine:$(id -g) $clone" "$ds_dir/calls" || fail "no chown of the clone: $(cat "$ds_dir/calls")"
-    if grep -qxF "sudo chown -R $mine:$(id -g) $ds_dir" "$ds_dir/calls"; then fail "sudo named the clone's parent: $(cat "$ds_dir/calls")"; fi
+    grep -qxF "sudo -n chown -R $mine:$(id -g) $clone" "$ds_dir/calls" || fail "no chown of the clone: $(cat "$ds_dir/calls")"
+    if grep -qxF "sudo -n chown -R $mine:$(id -g) $ds_dir" "$ds_dir/calls"; then fail "sudo named the clone's parent: $(cat "$ds_dir/calls")"; fi
     ds_safe_dir_set "$clone" || fail 'safe.directory was not set'
+    # Without passwordless sudo (as in the hardened Dockerfile), emits a non-fatal host docker exec -u root TODO.
+    ds_setup volume_nosudo || return 0
+    clone="$ds_dir/codeo-home"
+    ds_mountinfo /var/lib/docker/volumes/v1/_data "$clone"
+    printf '#!/usr/bin/env bash\nexit 1\n' >"$ds_dir/bin/sudo"
+    chmod +x "$ds_dir/bin/sudo"
+    STUB_STAT_UID=$other ds_run
+    ((ds_rc == 0)) || fail "nosudo exit $ds_rc, wanted 0"
+    n=$(ds_todos 'docker exec -u root'); ((n == 1)) || fail "nosudo wanted docker exec -u root TODO, got $n: $ds_err"
 }
 
 start_never_chowns_a_bind_mount() {
@@ -2305,10 +2325,10 @@ start_lists_a_todo_for_each_missing_tool_naming_it() {
 # review.agy.command set by absolute path to a stub whose `usage` exits with the code (so the machine's own agy never counts),
 # to a path that holds no command (none), or with a plugin root that has no review.sh (no-review).
 ds_agy_run() {
-    local cmd="$ds_dir/bin/agy"
-    printf '#!/usr/bin/env bash\n[[ ${1:-} == usage ]] && exit %s\nexit 1\n' "${1//[!0-9]/0}" > "$cmd"
-    chmod +x "$cmd"
-    [[ $1 != none ]] || cmd="$ds_dir/no-such-agy"
+    local cmd="test-agy"
+    printf '#!/usr/bin/env bash\n[[ ${1:-} == usage ]] && exit %s\nexit 1\n' "${1//[!0-9]/0}" > "$ds_dir/bin/test-agy"
+    chmod +x "$ds_dir/bin/test-agy"
+    [[ $1 != none ]] || cmd="no-such-agy"
     jq -n --arg c "$cmd" '{schema:1,repo:{owner:"o",name:"n"},baseBranch:"main",codename:"codeo",review:{agy:{command:$c}}}' > "$ds_dir/codeo-home/.codeo/config.json"
     DS_CODEO_ROOT=$repo
     if [[ $1 == no-review ]]; then

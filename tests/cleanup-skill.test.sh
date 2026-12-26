@@ -109,6 +109,9 @@ printf '{"state":"closed","merged_at":"2026-01-01T00:00:00Z","head":{"ref":"feat
 run() {
     mkdir -p "$scratch/work/.codeo/overlays"
     printf '## removal-command\n%s\n' "$1" >"$scratch/work/.codeo/overlays/cleanup.md"
+    git -C "$scratch/work" add .codeo/overlays/cleanup.md
+    git -C "$scratch/work" commit -q -m "overlay"
+    git -C "$scratch/work" push -q origin main
     (cd "$scratch/work" && PATH="$scratch/bin:$PATH" bash "$repo/scripts/cleanup.sh" 2>&1) || true
 }
 

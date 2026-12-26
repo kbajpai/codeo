@@ -2,10 +2,14 @@
 # Checks the project is ready to run codeo. Prints one `ok|fail <check>: <detail>` line per check,
 # runs every check even after a failure, and exits non-zero if any failed.
 #
-#   doctor.sh [--markdown] [--team] [-h|--help]
+#   doctor.sh [--markdown] [--run-probes] [--team] [-h|--help]
 #
 # --help (or -h) prints the usage and the exit statuses on stdout and exits 0; an unknown argument prints
-# `usage: doctor.sh [--markdown] [--team]` on stderr and exits 2.
+# `usage: doctor.sh [--markdown] [--run-probes] [--team]` on stderr and exits 2.
+#
+# By default doctor.sh is read-only with respect to unmerged working-tree code: it does not execute
+# suites[].preflight commands, and only executes .devcontainer/scripts/{home-launch,image-check}.sh when
+# they match committed origin/<baseBranch>. Pass --run-probes to explicitly execute working-tree probes.
 #
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
@@ -45,10 +49,11 @@
 #                    /.dockerenv, /run/.containerenv and ~/.codeo-sandbox) none of those probes runs: the
 #                    settings and the user file are still validated, and the row is unverified,
 #                    "host-only checks skipped inside a container". The ruleset rows
-#                    follow the committed gate.mode, not the effective one: under a committed local, ruleset and the five
-#                    ruleset-* rows (base, review, bypass, branches, tags) are printed ok, `not checked, gate.mode is
-#                    local`, the base branch's rules are not read, and ruleset-claims is read and judged (the rulesets
-#                    list, not the base branch's rules).
+#                    follow the committed gate.mode, not the effective one: under a committed local, all ruleset
+#                    checks (base, review, bypass, branches, tags, claims) remain active, with `ruleset` checking
+#                    `codeo/gate` (and optional `gate.appId` integration_id pinning) instead of `ci.requiredChecks`;
+#                    when GitHub reports HTTP 403 because rulesets are unavailable on the repository's plan, local
+#                    mode reports them as unverified (`ok` in plain text) while github mode fails.
 #   tools            only in a dev container, and only when the config lists tools.
 #   agy              only when the configured review.agy.command is found or any review.agy.* key is set. Fails only
 #                    for an invalid review.agy.* setting; installed or not, signed in or not and the model are
@@ -78,30 +83,33 @@ set -uo pipefail
 
 help_text() {
     cat <<'HELP'
-usage: doctor.sh [--markdown] [--team] [-h|--help]
+usage: doctor.sh [--markdown] [--run-probes] [--team] [-h|--help]
 
 Checks the project is ready to run codeo and prints one `ok|fail <check>: <detail>` line per check.
 
-  --markdown   print the checks once, after the last one, as a Markdown table (Check, Status, Detail)
-  --team       verify GitHub Org 2FA, team memberships/permissions, CODEOWNERS, and token scopes against team.roles
-  -h, --help   print this help and exit
+  --markdown     print the checks once, after the last one, as a Markdown table (Check, Status, Detail)
+  --run-probes   execute working-tree suite preflights and modified .devcontainer/scripts probes
+  --team         verify GitHub Org 2FA, team memberships/permissions, CODEOWNERS, and token scopes against team.roles
+  -h, --help     print this help and exit
 
 Exit status: 0 all rows ok or unverified, 1 a check failed, 2 usage.
 HELP
 }
 
 markdown=0
+run_probes=0
 team_mode=0
 for arg in "$@"; do
     case $arg in
     --markdown) markdown=1 ;;
+    --run-probes) run_probes=1 ;;
     --team) team_mode=1 ;;
     -h | --help)
         help_text
         exit 0
         ;;
     *)
-        echo "usage: doctor.sh [--markdown] [--team]" >&2
+        echo "usage: doctor.sh [--markdown] [--run-probes] [--team]" >&2
         exit 2
         ;;
     esac
@@ -270,6 +278,36 @@ fetch_get() {
     fetch_out=$(cat "$fetch_dir/$key.out" 2>/dev/null) || fetch_out=""
 }
 
+# doctor_trusted_base: resolve the trusted origin base branch (preferring origin/HEAD over working-tree config).
+doctor_trusted_base() {
+    local head_ref="" b="" cfg_b=""
+    head_ref=$(git -C "$CODEO_PROJECT_ROOT" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    head_ref=${head_ref#refs/remotes/origin/}
+    if [[ -n "$head_ref" && "$head_ref" != -* && "$head_ref" != *..* ]]; then
+        cfg_b=$(git -C "$CODEO_PROJECT_ROOT" show "origin/$head_ref:.codeo/config.json" 2>/dev/null | jq -r '.baseBranch // empty' 2>/dev/null || true)
+        if [[ -n "$cfg_b" && "$cfg_b" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$cfg_b" != *..* ]]; then
+            b=$cfg_b
+        else
+            b=$head_ref
+        fi
+    fi
+    if [[ -z "$b" && -n "${base:-}" && "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$base" != *..* ]]; then
+        b=$base
+    fi
+    printf '%s\n' "${b:-main}"
+}
+
+# doctor_matches_base <rel-path>: return 0 iff working-tree <rel-path> matches committed origin/<trusted_base>:<rel-path>.
+doctor_matches_base() {
+    local rel=$1 tb base_blob wt_blob
+    [[ -n "${CODEO_PROJECT_ROOT:-}" && -f "$CODEO_PROJECT_ROOT/$rel" ]] || return 1
+    tb=$(doctor_trusted_base)
+    base_blob=$(git -C "$CODEO_PROJECT_ROOT" rev-parse -q --verify "origin/$tb:$rel" 2>/dev/null || true)
+    [[ -n "$base_blob" ]] || return 1
+    wt_blob=$(git -C "$CODEO_PROJECT_ROOT" hash-object -- "$CODEO_PROJECT_ROOT/$rel" 2>/dev/null || true)
+    [[ -n "$wt_blob" && "$base_blob" == "$wt_blob" ]]
+}
+
 # Wave 1: what the config allows to be read now. Values are computed once here and the checks below reuse them.
 fetch_gh=0
 command -v gh >/dev/null 2>&1 && fetch_gh=1
@@ -280,9 +318,10 @@ board_owner="" projects="" gate="" gate_mode="" gate_repo_mode="" gate_user_err=
 repo="" base="" base_enc=""
 allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
+claude_review_rc=0 claude_review_diag=""
 host_mode="" agy_allowed=0 agy_cross_rc=0 agy_cross_err=""
 host_mode=$(codeo_host_mode 2>/dev/null) || host_mode=claude
-hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh" hs_bin="" hs_start=0
+hs_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/home-launch.sh" hs_bin="" hs_start=0 hs_untrusted=0
 if [[ $config_ok -eq 1 ]]; then
     board_owner=$(cfg '.board.owner // empty')
     projects=$(cfg '.board.projects[]?')
@@ -320,9 +359,8 @@ if [[ $config_ok -eq 1 ]]; then
             done <<<"$projects"
         fi
         [[ $(cfg '.issue.priority == true') != true ]] || fetch_start -q labels gh api --paginate "repos/$repo/labels" -q '.[].name'
-        # The rulesets list is always read (ruleset-claims is judged under every mode); the committed gate.mode
-        # local keeps no ruleset on the base branch, so the base branch's effective rules are not read there.
-        [[ $gate_repo_mode == local ]] || fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
+        # Both the base branch's effective rules and the rulesets list are read under every committed gate.mode.
+        fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
         fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
         fetch_start repo-meta gh api "repos/$repo"
         # actions-policy: only when .github/workflows/qc-verdict.yml uses pull_request_target.
@@ -365,15 +403,18 @@ if [[ $config_ok -eq 1 ]]; then
     agy_settings=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>"$agy_err") || agy_settings_rc=$?
     agy_diag=$(head -n 1 "$agy_err" 2>/dev/null) || agy_diag=""
     [[ $agy_err == /dev/null ]] || rm -f "$agy_err"
+    # Also validate review.claude.* settings when present so `/` in review.claude.command is caught even when default backend is agy.
+    if [[ $agy_settings_rc -eq 0 ]] && jq -e '(.review | type == "object") and (.review | has("claude")) and .review.claude != null' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+        claude_err=$(mktemp "$fetch_dir/claude-rev.XXXXXX") || claude_err=/dev/null
+        bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings --backend claude >/dev/null 2>"$claude_err" || claude_review_rc=$?
+        claude_review_diag=$(head -n 1 "$claude_err" 2>/dev/null) || claude_review_diag=""
+        [[ $claude_err == /dev/null ]] || rm -f "$claude_err"
+    fi
     agy_cmd=$(sed -n 's/^command=//p' <<<"$agy_settings")
-    if [[ $agy_settings_rc -eq 0 ]]; then
+    if [[ $agy_settings_rc -eq 0 && $claude_review_rc -eq 0 ]]; then
         agy_keys=$(jq -r '(.review.agy // {}) | if type == "object" then keys | length else 0 end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || agy_keys=0
-        if [[ -n "$agy_cmd" ]]; then
-            if [[ "$agy_cmd" == */* ]]; then
-                [[ -f "$agy_cmd" && -x "$agy_cmd" ]] && agy_found=1
-            elif command -v -- "$agy_cmd" >/dev/null 2>&1; then
-                agy_found=1
-            fi
+        if [[ -n "$agy_cmd" ]] && command -v -- "$agy_cmd" >/dev/null 2>&1; then
+            agy_found=1
         fi
         if [[ $agy_allowed -eq 1 && ( $host_mode == agy || $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ) ]]; then
             # Bounded by timeout, or gtimeout when timeout is absent, or a pure-bash watchdog when neither is on PATH.
@@ -398,14 +439,19 @@ if [[ $config_ok -eq 1 ]]; then
 fi
 
 # host-service: only inside a container (not a sandbox) whose clone ships home-launch.sh and whose serve directory exists;
-# the ping is bounded, and with neither timeout nor gtimeout on PATH it is not run.
+# the ping is bounded, and with neither timeout nor gtimeout on PATH it is not run. Working-tree home-launch.sh is only
+# executed when --run-probes is passed or its blob matches committed origin/<baseBranch>.
 if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
     && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -d ${CODEO_SERVE_DIR:-${HOME:-}/.config/codeo-serve} && -f $hs_script ]]; then
     hs_start=1
-    hs_bin=$(codeo_timeout_bin)
-    # stdout is the read's output; stderr goes to its own file, because the row tells the two apart.
-    hs_run() { CODEO_POOL_TIMEOUT=10 "$hs_bin" 40 bash "$hs_script" ping 2>"$fetch_dir/hostservice.err"; }
-    [[ -z $hs_bin ]] || fetch_start -q hostservice hs_run
+    if [[ $run_probes -eq 1 ]] || doctor_matches_base ".devcontainer/scripts/home-launch.sh"; then
+        hs_bin=$(codeo_timeout_bin)
+        # stdout is the read's output; stderr goes to its own file, because the row tells the two apart.
+        hs_run() { CODEO_POOL_TIMEOUT=10 "$hs_bin" 40 bash "$hs_script" ping 2>"$fetch_dir/hostservice.err"; }
+        [[ -z $hs_bin ]] || fetch_start -q hostservice hs_run
+    else
+        hs_untrusted=1
+    fi
 fi
 
 # exec_word <command>: the first word after any leading KEY=VAL assignments; nothing when none is left.
@@ -910,24 +956,6 @@ if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
 elif [[ $config_ok -eq 0 ]]; then
     report fail ruleset "skipped: config is unusable"
     ruleset_skip "skipped: config is unusable"
-elif [[ $gate_repo_mode == local ]]; then
-    gate_skip="not checked, gate.mode is local"
-    report ok ruleset "$gate_skip"
-    for r in "${ruleset_rows[@]}"; do
-        if [[ $r == ruleset-branches ]] && lt_err=$(label_types_invalid); then
-            report fail ruleset-branches "$lt_err"
-        elif [[ $r != ruleset-claims ]]; then
-            report ok "$r" "$gate_skip"
-        fi
-    done
-    if ! command -v gh >/dev/null 2>&1; then report fail ruleset-claims "gh is not installed"
-    else
-        read_rulesets
-        if [[ -n $rs_err && -n $rs_unavail ]]; then
-            report ok ruleset-claims "rulesets are not available for $repo, so none blocks codeo-claim/** or codeo-live/**"
-        elif [[ -n $rs_err ]]; then report fail ruleset-claims "$rs_err"
-        else judge_claims; fi
-    fi
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
     ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
@@ -940,43 +968,71 @@ else
     if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rules"; then
         rules_read_ok=1
         have=$(jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' <<<"$rules")
-        missing=() wrongid=()
-        while IFS= read -r c; do
-            grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
-        done <<<"$required"
-        # qc-verdict is reported by this plugin's workflow, so it must come from GitHub Actions; any other
-        # required check must name an integration, since a check with none can be satisfied by any status.
-        while IFS= read -r c; do
-            [[ -n "$c" ]] || continue
-            if [[ "${c%%$'\t'*}" == qc-verdict ]]; then
-                wrongid+=("qc-verdict has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
-            else
-                wrongid+=("${c%%$'\t'*} has no integration id: pin it to the app that reports it")
+        if [[ $gate_repo_mode == local ]]; then
+            gate_app_id=""
+            gate_app_id_bad=0
+            if [[ $(jq -r 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null then "set" else "unset" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == set ]]; then
+                gate_app_id=$(jq -r 'if (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then (.gate.appId | tostring) else "BAD" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null)
+                [[ $gate_app_id != BAD ]] || gate_app_id_bad=1
             fi
-        done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
-            [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
-            | map(select(.context as $c | ($req | split("\n") | index($c)) != null
-                and (if .context == "qc-verdict" then (.integration_id // null) != $want else (.integration_id // null) == null end)))
-            | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
-        detail=""
-        [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
-        if [[ ${#wrongid[@]} -gt 0 ]]; then
-            detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
-        fi
-        if [[ -z "$detail" ]]; then
-            list=$(tr '\n' ' ' <<<"$required" | sed 's/ $//')
-            if [[ "$(jq -r --argjson want "$actions_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id != $want)] | length' <<<"$rules")" -eq 0 ]]; then
-                rs_ok_msg="$base requires: $list from GitHub Actions"
+            if [[ $gate_app_id_bad -eq 1 ]]; then
+                report fail ruleset "gate.appId must be a positive integer"
+            elif ! grep -Fxq -- "codeo/gate" <<<"$have"; then
+                report fail ruleset "$base does not require: codeo/gate"
+            elif [[ -n $gate_app_id ]]; then
+                if [[ $(jq -r --argjson want "$gate_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "codeo/gate" and (.integration_id // null) == $want)] | length' <<<"$rules") -gt 0 ]]; then
+                    report ok ruleset "$base requires: codeo/gate from integration id $gate_app_id"
+                else
+                    got_id=$(jq -r '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "codeo/gate") | (.integration_id // "none" | tostring)] | first // "none"' <<<"$rules")
+                    report fail ruleset "codeo/gate has integration id $got_id, not $gate_app_id (gate.appId)"
+                fi
             else
-                rs_ok_msg="$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
-            fi
-            if [[ $(jq '[.[] | select(.type == "required_status_checks" and .parameters.strict_required_status_checks_policy == true)] | length' <<<"$rules") -gt 0 ]]; then
-                report ok ruleset "$rs_ok_msg"
-            else
-                report unverified ruleset "$rs_ok_msg; warning: strict_required_status_checks_policy is disabled"
+                got_id=$(jq -r '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "codeo/gate") | .integration_id | select(. != null) | tostring] | first // empty' <<<"$rules")
+                if [[ -n $got_id ]]; then
+                    report ok ruleset "$base requires: codeo/gate from integration id $got_id"
+                else
+                    report unverified ruleset "$base requires: codeo/gate; warning: no integration_id pinned (set gate.appId to pin a GitHub App)"
+                fi
             fi
         else
-            report fail ruleset "$detail"
+            missing=() wrongid=()
+            while IFS= read -r c; do
+                grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
+            done <<<"$required"
+            # qc-verdict is reported by this plugin's workflow, so it must come from GitHub Actions; any other
+            # required check must name an integration, since a check with none can be satisfied by any status.
+            while IFS= read -r c; do
+                [[ -n "$c" ]] || continue
+                if [[ "${c%%$'\t'*}" == qc-verdict ]]; then
+                    wrongid+=("qc-verdict has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+                else
+                    wrongid+=("${c%%$'\t'*} has no integration id: pin it to the app that reports it")
+                fi
+            done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
+                [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
+                | map(select(.context as $c | ($req | split("\n") | index($c)) != null
+                    and (if .context == "qc-verdict" then (.integration_id // null) != $want else (.integration_id // null) == null end)))
+                | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
+            detail=""
+            [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
+            if [[ ${#wrongid[@]} -gt 0 ]]; then
+                detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
+            fi
+            if [[ -z "$detail" ]]; then
+                list=$(tr '\n' ' ' <<<"$required" | sed 's/ $//')
+                if [[ "$(jq -r --argjson want "$actions_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id != $want)] | length' <<<"$rules")" -eq 0 ]]; then
+                    rs_ok_msg="$base requires: $list from GitHub Actions"
+                else
+                    rs_ok_msg="$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
+                fi
+                if [[ $(jq '[.[] | select(.type == "required_status_checks" and .parameters.strict_required_status_checks_policy == true)] | length' <<<"$rules") -gt 0 ]]; then
+                    report ok ruleset "$rs_ok_msg"
+                else
+                    report unverified ruleset "$rs_ok_msg; warning: strict_required_status_checks_policy is disabled"
+                fi
+            else
+                report fail ruleset "$detail"
+            fi
         fi
 
         lacks=()
@@ -1048,10 +1104,17 @@ else
             report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
         fi
     else
-        msg="could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
-        report fail ruleset "$msg"
-        report fail ruleset-base "$msg"
-        report fail ruleset-review "$msg"
+        if [[ $gate_repo_mode == local && $rules == *"HTTP 403"* && $rules == *"Upgrade to GitHub Pro or make this repository public to enable this feature"* ]]; then
+            plan_msg="rulesets are not available on this repository's GitHub plan (HTTP 403)"
+            report unverified ruleset "$plan_msg"
+            report unverified ruleset-base "$plan_msg"
+            report unverified ruleset-review "$plan_msg"
+        else
+            msg="could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
+            report fail ruleset "$msg"
+            report fail ruleset-base "$msg"
+            report fail ruleset-review "$msg"
+        fi
     fi
 
     # The rulesets themselves: the list (every page of it) carries no conditions or bypass actors, so each one is
@@ -1060,10 +1123,22 @@ else
     # visible to repository admins only; a ruleset without the key was read by a non-admin.
     read_rulesets
     if [[ -n "$rs_err" ]]; then
-        report fail ruleset-bypass "$rs_err"
-        report fail ruleset-branches "$rs_err"
-        if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report fail ruleset-tags "$rs_err"; fi
-        report fail ruleset-claims "$rs_err"
+        if [[ $gate_repo_mode == local && -n $rs_unavail ]]; then
+            plan_msg="rulesets are not available on this repository's GitHub plan (HTTP 403)"
+            report unverified ruleset-bypass "$plan_msg"
+            if lt_err=$(label_types_invalid); then
+                report fail ruleset-branches "$lt_err"
+            else
+                report unverified ruleset-branches "$plan_msg"
+            fi
+            if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report unverified ruleset-tags "$plan_msg"; fi
+            report ok ruleset-claims "rulesets are not available for $repo, so none blocks codeo-claim/** or codeo-live/**"
+        else
+            report fail ruleset-bypass "$rs_err"
+            report fail ruleset-branches "$rs_err"
+            if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report fail ruleset-tags "$rs_err"; fi
+            report fail ruleset-claims "$rs_err"
+        fi
     else
         rl="$CODEO_PLUGIN_ROOT/lib"
         # Rulesets that are active branch rulesets applying to the base branch.
@@ -1129,9 +1204,7 @@ fi
 # commit-signing: advisory check for required_signatures on baseBranch (and codeo-claim/**, codeo-live/** exclusions).
 # Always unverified (never fail) when disabled or unavailable on GitHub Free plans.
 if [[ $config_ok -eq 1 ]]; then
-    if [[ $gate_repo_mode == local ]]; then
-        report ok commit-signing "not checked, gate.mode is local"
-    elif ! command -v gh >/dev/null 2>&1; then
+    if ! command -v gh >/dev/null 2>&1; then
         report unverified commit-signing "cannot verify, gh is not installed"
     elif [[ $rules_read_ok -eq 0 ]]; then
         if [[ $rules == *"HTTP 403"* && $rules == *"Upgrade to GitHub Pro or make this repository public"* ]]; then
@@ -1269,6 +1342,15 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         report fail gate "gate.mode must be \"github\" or \"local\", not \"$gate_mode\""
     elif ! gate_set=$(bash "$CODEO_PLUGIN_ROOT/scripts/gate.sh" settings 2>&1 </dev/null); then
         report fail gate "$(head -n 1 <<<"${gate_set#codeo gate: }")"
+    elif { [[ $(jq -r 'if (.gate | type) == "object" and .gate.requireApproval == true then "true"
+        elif (.gate | type) == "object" and .gate.requireApproval == false then "false"
+        else "auto" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == true ]] \
+        || { [[ $(jq -r 'if (.gate | type) == "object" and (.gate | has("requireApproval")) then "set" else "auto" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) == auto ]] \
+             && [[ -f "$CODEO_PROJECT_ROOT/.github/rulesets/default-branch.json" ]] \
+             && jq -e '([.rules[]? | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0) >= 1 and ((.bypass_actors // []) | length) == 0' "$CODEO_PROJECT_ROOT/.github/rulesets/default-branch.json" >/dev/null 2>&1; }; } \
+        && jq -e '[.suites[]? | select((.runner // "host") == "host")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 \
+        && [[ $(jq -r 'if (.gate | type) == "object" and .gate.allowHostRunner == true then "true" else "false" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) != true ]]; then
+        report fail gate 'multi-developer repo (gate.requireApproval active) has runner "host" suite(s); switch to runner "container", gate.mode "github", or set gate.allowHostRunner: true'
     elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} || -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
         # codeo gate runs on the host: its tools and the Mac are not this container's to probe.
         report unverified gate "local; settings valid; host-only checks skipped inside a container (codeo gate runs on the host; run /codeo:doctor there)"
@@ -1296,22 +1378,30 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
                 command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
             fi
         fi
+        gate_has_preflight=$(jq -r '[.suites[]? | select((.runner // "host") == "host" and (.preflight // "") != "")] | length' "$CODEO_STATE_DIR/config.json" 2>/dev/null || echo 0)
+        gate_preflight_skipped=0
         if [[ ${#gate_miss[@]} -gt 0 ]]; then
             report fail gate "not on PATH: ${gate_miss[*]}"
         elif ! setsid --wait true >/dev/null 2>&1 </dev/null; then
             # --wait (util-linux 2.24 or later), probed as gate.sh does
             report fail gate "setsid --wait is required (util-linux 2.24 or later)"
-        elif ! gate_pre_err=$(gate_host_preflight_check); then
+        elif [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 1 ]] && ! gate_pre_err=$(gate_host_preflight_check); then
             report fail gate "$gate_pre_err"
         else
             gate_tools_str=$(printf '%s, ' "${gate_found[@]}")
             gate_tools_str="${gate_tools_str%, }"
             gate_tail=""
-            [[ -n $(codeo_timeout_bin) ]] || gate_tail="; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
+            if [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 0 ]]; then
+                gate_preflight_skipped=1
+                gate_tail="; suite preflight skipped (read-only; pass --run-probes to run)"
+            fi
+            [[ -n $(codeo_timeout_bin) ]] || gate_tail="${gate_tail}; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
+            gate_ok_status=ok
+            [[ $gate_preflight_skipped -eq 0 ]] || gate_ok_status=unverified
             if [[ $gate_macmode == off ]]; then
-                report ok gate "local; $gate_tools_str found; no Mac$gate_tail"
+                report "$gate_ok_status" gate "local; $gate_tools_str found; no Mac$gate_tail"
             elif [[ $gate_need_mac -eq 0 ]]; then
-                report ok gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)$gate_tail"
+                report "$gate_ok_status" gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)$gate_tail"
             elif ! command -v ssh >/dev/null 2>&1; then
                 gate_msg="ssh is not installed (macMode $gate_macmode)"
                 gate_mac_state=bad
@@ -1320,7 +1410,7 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
                 ui_step_start "ssh" "probing $gate_host..."
                 if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 "$gate_host" true >/dev/null 2>&1 </dev/null; then
                     ui_step_done "ssh" "$gate_host reachable"
-                    report ok gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
+                    report "$gate_ok_status" gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
                 else
                     ui_step_fail "ssh" "$gate_host did not answer"
                     gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
@@ -1612,9 +1702,12 @@ if [[ $config_ok -eq 1 ]]; then
     elif [[ $agy_settings_rc -ne 0 ]]; then
         [[ -n "$agy_diag" ]] || agy_diag="review.sh settings failed"
         report fail agy "${agy_diag#codeo: }"
+    elif [[ $claude_review_rc -ne 0 ]]; then
+        [[ -n "$claude_review_diag" ]] || claude_review_diag="review.sh settings --backend claude failed"
+        report fail agy "${claude_review_diag#codeo: }"
     elif [[ $agy_allowed -eq 0 ]]; then
         if [[ "${agy_keys:-0}" =~ ^[1-9][0-9]*$ || ${#agy_default_files[@]} -gt 0 ]]; then
-            agy_msg="skipped (single-engine claude mode; set CODEO_CROSS_ENGINE=1 or review.crossEngine=true to opt in)"
+            agy_msg="skipped (single-engine claude mode; set CODEO_CROSS_ENGINE=1 or {\"crossEngine\": true} in ~/.config/codeo/review.json to opt in)"
             if [[ ${#agy_default_files[@]} -gt 0 ]]; then
                 agy_msg="$agy_msg; warning: CODEO_REVIEW_DEFAULT is set in ${agy_default_files[*]} (keep it in the engineer's personal environment, not committed container files)"
             fi
@@ -1727,7 +1820,9 @@ fi
 # `home-launch.sh ping` asks every configured host (exit 0 when one answers, 3 when no service answers, 1 when refused or
 # misconfigured). Silence is unverified (a sleeping worker is not a broken setup); a refused or malformed configuration fails.
 if [[ $hs_start -eq 1 ]]; then
-    if [[ -z $hs_bin ]]; then
+    if [[ $hs_untrusted -eq 1 ]]; then
+        report unverified host-service "not checked: working-tree .devcontainer/scripts/home-launch.sh differs from origin/$(doctor_trusted_base); pass --run-probes to run"
+    elif [[ -z $hs_bin ]]; then
         report unverified host-service "not checked: no timeout or gtimeout on PATH"
     else
         fetch_get hostservice
@@ -1778,7 +1873,9 @@ fi
 img_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/image-check.sh"
 if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
     && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -f $img_script ]]; then
-    if img_out=$(bash "$img_script" "$CODEO_PROJECT_ROOT" 2>&1); then
+    if [[ $run_probes -eq 0 ]] && ! doctor_matches_base ".devcontainer/scripts/image-check.sh"; then
+        report unverified image "not checked: working-tree .devcontainer/scripts/image-check.sh differs from origin/$(doctor_trusted_base); pass --run-probes to run"
+    elif img_out=$(bash "$img_script" "$CODEO_PROJECT_ROOT" 2>&1); then
         img_line=${img_out%%$'\n'*}
         case $img_line in
             mismatch:\ *) report fail image "${img_line#mismatch: }" ;;

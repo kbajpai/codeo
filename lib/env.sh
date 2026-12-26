@@ -79,22 +79,30 @@
 #   models{subagent,reviewer,agy{subagent,reviewer}}  subagent and QC reviewer model names; models.agy.*
 #                           sets explicit Antigravity (agy) model tiers (flash_lite, flash, pro, inherit)
 #                           instead of mapping haiku/sonnet/opus automatically in agy host mode
-#   review{backend,crossEngine,agy{command,model,effort,timeout,repoContext,mapRepos,points},claude{command,model,effort,timeout,repoContext,mapRepos,points}}
+#   review{backend,crossEngine,allowPaths[],agy{command,model,effort,timeout,repoContext,mapRepos,points},claude{command,model,effort,timeout,repoContext,mapRepos,points}}
 #                           optional; backend ("agy" or "claude", default "agy"); crossEngine (bool,
-#                           default false: opts into cross-engine review usage); agy, the
+#                           default false: opts into cross-engine review usage); allowPaths[] (list of
+#                           repo-relative path globs exempted from the sensitive-file denylist); agy, the
 #                           Antigravity CLI, as a second reviewer (scripts/review.sh): command (default agy),
 #                           model and effort (default empty: agy's own), timeout (seconds, positive integer,
 #                           default 600), repoContext (true hands agy a copy of the committed tree at HEAD,
 #                           sent to Google; agy is not confined to it either way; default false), mapRepos (a
 #                           JSON list of further local repositories the map point exports, sent to Google; default []);
 #                           claude, the read-only headless `claude -p` reviewer (command default claude, same keys)
-#   gate{mode,macHost,macMode,prReview,queueLabel}  optional; the local merge queue (scripts/gate.sh): mode is github
+#   gate{mode,macHost,macMode,prReview,queueLabel,gatekeeper,appId,requireApproval,allowHostRunner}  optional; the local merge queue (scripts/gate.sh): mode is github
 #                           (default) or local (the gatekeeper validates and merges queued pull requests on this
-#                           machine; doctor skips the ruleset rows), macHost an ssh host (a stateless Mac; the
+#                           machine; doctor keeps verifying rulesets when available on the repository plan), macHost an ssh host (a stateless Mac; the
 #                           environment variable CODEO_GATE_MAC_HOST overrides it), macMode off, advisory or required
 #                           (default required with a host, else off), prReview off (default), advisory or required
 #                           (either sends the trial tree to Google), queueLabel the label that queues a pull request
-#                           (default ready-to-merge)
+#                           (default ready-to-merge), gatekeeper an optional GitHub login whose `<!-- codeo-gate -->`
+#                           comments are trusted (when unset, any repository writer/maintainer/admin is accepted),
+#                           appId an optional positive integer GitHub App integration_id pinned on codeo/gate in
+#                           codeo-gate.json and verified by doctor, requireApproval an optional bool requiring
+#                           reviewDecision == "APPROVED" before gate.sh executes or merges a PR (defaults to true
+#                           when .github/rulesets/default-branch.json requires >= 1 approval with no bypass_actors,
+#                           else false), allowHostRunner an optional bool (default false) explicitly opting in to
+#                           runner: "host" suites when requireApproval is active in a multi-developer repository.
 #                           A person's own ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json (keys mode, macHost, macMode,
 #                           prReview, under their lowercase owner/name) overrides these per user; lib/gate-user.sh reads it
 #   wiki{publish}           optional; publish is a bool, default false: true lets /codeo:docs wiki publish the generated user wiki. Not the wiki entry of modules[]

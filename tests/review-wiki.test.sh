@@ -21,10 +21,13 @@ export CODEO_CROSS_ENGINE=1
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"
-stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+mkdir -p "$scratch/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$plugin_root/tests/fixtures/agy/stub-agy.sh" > "$scratch/stubbin/stub-agy"
+chmod +x "$scratch/stubbin/stub-agy"
+stub="stub-agy"
 # shellcheck source=fixtures/path-without.sh
 source "$plugin_root/tests/fixtures/path-without.sh"
-PATH="$(path_without "$scratch/realpath" agy)"
+PATH="$scratch/stubbin:$(path_without "$scratch/realpath" agy)"
 export PATH
 
 failures=0
@@ -139,10 +142,10 @@ agy_environment_holds_no_codeo_variable_and_no_repo_path() {
 
 # fake_answer <json>: a command that prints the JSON, as agy would; sets stub_cmd.
 fake_answer() {
-    stub_cmd="$scratch/fake-$RANDOM"
+    stub_cmd="fake-$RANDOM"
     # shellcheck disable=SC2016  # the script text is written literally
-    printf '#!/usr/bin/env bash\n[[ "${1:-}" == usage ]] && exit 0\ncat <<'"'"'EOF'"'"'\n%s\nEOF\n' "$1" > "$stub_cmd"
-    chmod +x "$stub_cmd"
+    printf '#!/usr/bin/env bash\n[[ "${1:-}" == usage ]] && exit 0\ncat <<'"'"'EOF'"'"'\n%s\nEOF\n' "$1" > "$scratch/stubbin/$stub_cmd"
+    chmod +x "$scratch/stubbin/$stub_cmd"
 }
 
 wrong_shaped_pages_exit_14() {

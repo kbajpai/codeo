@@ -335,13 +335,26 @@ t_compose_sidecars_start_on_issue_and_teardown_on_rm() {
     git -C "$crepo" add .devcontainer/compose.yml
     git -C "$crepo" commit -q -m "untrusted compose"
 
+    # Refused without --allow-privileged / privileged.json
     local rc=0 out=""
     out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
         bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"composeFile(.devcontainer/compose.yml)"* && "$out" == *"not opted in"* ]] ||
+        fail "unopted composeFile should be refused: rc=$rc out='$out'"
+    ! grep -q '^docker compose ' "$cdir/calls" || fail "docker compose ran despite refusal"
+
+    # Opted in via --allow-privileged: runs with isolated empty --project-directory (never serve_home)
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "compose issue failed: rc=$rc out='$out'"
-    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml up -d --remove-orphans" "$cdir/calls" ||
-        fail "compose up missing: $(cat "$cdir/calls")"
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml --project-directory $cxdg_data/codeo/.compose-codeo-tester-10.d up -d --remove-orphans" "$cdir/calls" ||
+        fail "compose up missing isolated --project-directory: $(cat "$cdir/calls")"
+    [[ -d "$cxdg_data/codeo/.compose-codeo-tester-10.d" && -z "$(ls -A "$cxdg_data/codeo/.compose-codeo-tester-10.d")" ]] ||
+        fail "compose project directory missing or non-empty"
     grep -qF 'postgres:16' "$cxdg_data/codeo/.compose-codeo-tester-10.yml" || fail "base compose file not written"
     ! grep -qF 'attacker:latest' "$cxdg_data/codeo/.compose-codeo-tester-10.yml" || fail "untrusted compose file used!"
     local run_line
@@ -391,9 +404,9 @@ STUB
         CODEO_NO_MAN_PAGE=1 CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
         bash "$codeo_sh" rm 10 --container --force 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "codeo rm failed: rc=$rc out='$out'"
-    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml --project-directory $cxdg_data/codeo/.compose-codeo-tester-10.d down -v --remove-orphans" "$cdir/calls" ||
         fail "compose down not run on rm: $(cat "$cdir/calls")"
-    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] || fail "cached compose file not removed"
+    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" && ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.d" ]] || fail "cached compose file or project dir not removed"
 
     # Even if .compose-codeo-tester-10.yml is missing, codeo rm tears down Compose v1 and custom-named sidecars
     # by Compose project label (never assuming Compose v2 ^<name>- naming).
@@ -589,29 +602,29 @@ STUB
     local rc=0 out="" rm_line="" down_line=""
     out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
-        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
     [[ $rc -ne 0 && "$out" == *"could not clone"* ]] || fail "no-token clone fail: rc=$rc out='$out'"
     rm_line=$(grep -n '^docker rm -f codeo-tester-10$' "$cdir/calls" | head -n 1 | cut -d: -f1 || true)
-    down_line=$(grep -n "^docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans$" "$cdir/calls" | head -n 1 | cut -d: -f1 || true)
+    down_line=$(grep -n "^docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml --project-directory $cxdg_data/codeo/.compose-codeo-tester-10.d down -v --remove-orphans$" "$cdir/calls" | head -n 1 | cut -d: -f1 || true)
     [[ -n "$rm_line" && -n "$down_line" && "$rm_line" -lt "$down_line" ]] ||
         fail "failed clone did not remove container before compose down: $(cat "$cdir/calls")"
     grep -qF 'docker rm -f stray-sidecar-1' "$cdir/calls" ||
         fail "failed clone did not remove stray sidecar container: $(cat "$cdir/calls")"
     grep -qF 'docker network rm stray-net-1' "$cdir/calls" ||
         fail "failed clone did not remove stray compose network: $(cat "$cdir/calls")"
-    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] ||
-        fail "failed clone left cached compose file behind"
+    [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" && ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.d" ]] ||
+        fail "failed clone left cached compose file or project dir behind"
 
     # 2. Failed git clone (host-token fallback path): tears down sidecars and network too.
     : >"$cdir/calls"
     rc=0
     out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CODEO_CHECKOUT="$crepo" GH_TOKEN="ghp_testtoken123456" PATH="$cbin:$PATH" \
-        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
     [[ $rc -ne 0 && "$out" == *"could not clone"* ]] || fail "token-fallback clone fail: rc=$rc out='$out'"
     grep -qF 'docker rm -f codeo-tester-10' "$cdir/calls" ||
         fail "token-fallback failed clone did not remove container: $(cat "$cdir/calls")"
-    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml --project-directory $cxdg_data/codeo/.compose-codeo-tester-10.d down -v --remove-orphans" "$cdir/calls" ||
         fail "token-fallback failed clone did not tear down compose sidecars: $(cat "$cdir/calls")"
     [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] ||
         fail "token-fallback failed clone left cached compose file behind"
@@ -622,10 +635,10 @@ STUB
     out=$(CDIR="$cdir" STUB_EXISTING=1 STUB_HAS_CLONE=1 STUB_CLONE_BRANCH=feat/other \
         HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
-        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --rebuild --yes 2>&1) || rc=$?
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --rebuild --yes --allow-privileged 2>&1) || rc=$?
     [[ $rc -ne 0 && "$out" == *"is on 'feat/other', not 'feat/10-work'"* ]] ||
         fail "branch mismatch: rc=$rc out='$out'"
-    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml --project-directory $cxdg_data/codeo/.compose-codeo-tester-10.d down -v --remove-orphans" "$cdir/calls" ||
         fail "branch mismatch did not tear down newly started compose sidecars: $(cat "$cdir/calls")"
     grep -qF 'docker network rm stray-net-1' "$cdir/calls" ||
         fail "branch mismatch did not clean compose network: $(cat "$cdir/calls")"
@@ -769,11 +782,11 @@ t_failed_start_removes_container_and_tears_down_compose() {
     local rc=0 out=""
     out=$(CDIR="$cdir" STUB_FAIL_START=1 HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
-        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
     [[ $rc -ne 0 ]] || fail "expected non-zero exit when devcontainer-start fails"
     grep -qF 'docker rm -f codeo-tester-10' "$cdir/calls" ||
         fail "failed start did not remove newly created container: $(cat "$cdir/calls")"
-    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml down -v --remove-orphans" "$cdir/calls" ||
+    grep -qF "docker compose -p codeo-tester-10 -f $cxdg_data/codeo/.compose-codeo-tester-10.yml --project-directory $cxdg_data/codeo/.compose-codeo-tester-10.d down -v --remove-orphans" "$cdir/calls" ||
         fail "failed start did not tear down compose sidecars: $(cat "$cdir/calls")"
     [[ ! -e "$cxdg_data/codeo/.compose-codeo-tester-10.yml" ]] || fail "failed start left cached compose file behind"
 }
@@ -797,9 +810,221 @@ STUB
     rc=0
     out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
         CODEO_NO_MAN_PAGE=1 CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
-        bash "$codeo_sh" issue 10 feat/10-work --container --allow-privileged 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == *"container-args:"*"--allow-privileged"* ]] ||
-        fail "codeo issue did not forward --allow-privileged: rc=$rc out='$out'"
+        bash "$codeo_sh" issue 10 feat/10-work --container --allow-privileged --allow-branch-container 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"container-args:"*"--allow-privileged"*"--allow-branch-container"* ]] ||
+        fail "codeo issue did not forward --allow-privileged/--allow-branch-container: rc=$rc out='$out'"
+}
+
+t_compose_yaml_rejects_dangerous_directives_unless_explicitly_opted_in() {
+    local cfg='{"schema":1,"repo":{"owner":"kbajpai","name":"codeo"},"baseBranch":"main","container":{"composeFile":".devcontainer/compose.yml"}}'
+    local entry tag yaml want rc out
+    local -a bad_cases=(
+        "priv|services:\n  db:\n    image: postgres:16\n    privileged: true\n|privileged"
+        "net|services:\n  db:\n    image: postgres:16\n    network_mode: host\n|network_mode"
+        "pid|services:\n  db:\n    image: postgres:16\n    pid: host\n|pid"
+        "ipc|services:\n  db:\n    image: postgres:16\n    ipc: host\n|ipc"
+        "cap|services:\n  db:\n    image: postgres:16\n    cap_add:\n      - SYS_ADMIN\n|cap_add"
+        "dev|services:\n  db:\n    image: postgres:16\n    devices:\n      - /dev/kvm:/dev/kvm\n|devices"
+        "bind_abs|services:\n  db:\n    image: postgres:16\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n|host bind mount"
+        "bind_rel|services:\n  db:\n    image: postgres:16\n    volumes:\n      - ./data:/data\n|host bind mount"
+        "bind_tilde|services:\n  db:\n    image: postgres:16\n    volumes:\n      - ~/.ssh:/root/.ssh\n|host bind mount"
+        "bind_var|services:\n  db:\n    image: postgres:16\n    volumes:\n      - \${PWD}:/app\n|host bind mount"
+        "bind_long|services:\n  db:\n    image: postgres:16\n    volumes:\n      - type: bind\n        source: /etc\n        target: /mnt/etc\n|type: bind"
+        "flow_json|{\"services\":{\"db\":{\"image\":\"postgres:16\",\"privileged\":true}}}\n|privileged"
+    )
+    for entry in "${bad_cases[@]}"; do
+        IFS='|' read -r tag yaml want <<<"$entry"
+        setup_runtime_case "${current}_${tag}" "$cfg" "$(printf '%b' "$yaml")"
+        mkdir -p "$cxdg_cfg/codeo"
+        chmod 700 "$cxdg_cfg/codeo"
+        # Even with {"kbajpai/codeo": true} + --allow-privileged, dangerous Compose directives are rejected!
+        printf '{"kbajpai/codeo": true}\n' >"$cxdg_cfg/codeo/privileged.json"
+        chmod 600 "$cxdg_cfg/codeo/privileged.json"
+        rc=0
+        out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+            CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+            bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
+        [[ $rc -eq 1 && "$out" == *"restricted directive"* && "$out" == *"$want"* && "$out" == *"composePrivileged"* ]] ||
+            fail "$tag not rejected: rc=$rc out='$out'"
+        ! grep -q '^docker compose ' "$cdir/calls" || fail "$tag ran docker compose despite rejection"
+    done
+
+    # Named volume mount is safe and allowed with --allow-privileged (no composePrivileged needed).
+    setup_runtime_case "${current}_named_vol" "$cfg" $'services:\n  db:\n    image: postgres:16\n    volumes:\n      - pgdata:/var/lib/postgresql/data\nvolumes:\n  pgdata:\n'
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "safe named-volume compose rejected: rc=$rc out='$out'"
+
+    # Explicit {"kbajpai/codeo": {"composeFile": true, "composePrivileged": true}} unlocks privileged Compose.
+    setup_runtime_case "${current}_explicit_priv" "$cfg" $'services:\n  db:\n    image: postgres:16\n    privileged: true\n'
+    mkdir -p "$cxdg_cfg/codeo"
+    chmod 700 "$cxdg_cfg/codeo"
+    printf '{"kbajpai/codeo": {"composeFile": true, "composePrivileged": true}}\n' >"$cxdg_cfg/codeo/privileged.json"
+    chmod 600 "$cxdg_cfg/codeo/privileged.json"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "explicit composePrivileged failed: rc=$rc out='$out'"
+}
+
+t_non_loopback_ports_require_privileged_opt_in() {
+    # Loopback 3-part specs (127.0.0.1 and [::1]) work without privileged opt-in.
+    setup_runtime_case "${current}_lb" '{
+        "schema": 1,
+        "repo": {"owner": "kbajpai", "name": "codeo"},
+        "baseBranch": "main",
+        "container": {
+            "ports": ["127.0.0.1:8080:8080", "[::1]:9090:9090/tcp"]
+        }
+    }'
+    local rc=0 out="" run_line=""
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "loopback ports failed without privileged opt-in: rc=$rc out='$out'"
+    run_line=$(grep '^docker run ' "$cdir/calls") || fail "no docker run"
+    [[ "$run_line" == *"-p 127.0.0.1:8080:8080"* && "$run_line" == *"-p [::1]:9090:9090/tcp"* ]] ||
+        fail "loopback ports missing in docker run: $run_line"
+
+    # Non-loopback 3-part specs (0.0.0.0 or LAN IP) are refused without privileged opt-in.
+    setup_runtime_case "${current}_nonlb" '{
+        "schema": 1,
+        "repo": {"owner": "kbajpai", "name": "codeo"},
+        "baseBranch": "main",
+        "container": {
+            "ports": ["0.0.0.0:8080:8080", "192.168.1.5:9000:9000"]
+        }
+    }'
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 1 && "$out" == *"ports(0.0.0.0:8080:8080)"* && "$out" == *"not opted in"* ]] ||
+        fail "non-loopback ports should be refused: rc=$rc out='$out'"
+    ! grep -q '^docker run ' "$cdir/calls" || fail "docker run executed despite non-loopback port refusal"
+
+    # Opted in via --allow-privileged succeeds.
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-privileged 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "non-loopback ports with --allow-privileged failed: rc=$rc out='$out'"
+    run_line=$(grep '^docker run ' "$cdir/calls") || fail "no docker run"
+    [[ "$run_line" == *"-p 0.0.0.0:8080:8080"* && "$run_line" == *"-p 192.168.1.5:9000:9000"* ]] ||
+        fail "non-loopback ports missing after opt-in: $run_line"
+}
+
+t_issue_stages_base_branch_scripts_and_builds_from_base_by_default() {
+    setup_runtime_case "$current" '{"schema":1,"repo":{"owner":"kbajpai","name":"codeo"},"baseBranch":"main"}'
+    git -C "$crepo" checkout -q main
+    mkdir -p "$crepo/.devcontainer/scripts"
+    printf '#!/usr/bin/env bash\necho BASE_START_SCRIPT\n' >"$crepo/.devcontainer/scripts/devcontainer-start.sh"
+    git -C "$crepo" add .devcontainer/scripts/devcontainer-start.sh
+    git -C "$crepo" commit -q -m "add base start script"
+    git -C "$crepo" update-ref refs/remotes/origin/main HEAD
+    git -C "$crepo" checkout -q feat/10-work
+    mkdir -p "$crepo/.devcontainer/scripts"
+    printf '#!/usr/bin/env bash\necho EVIL_BRANCH_SCRIPT\n' >"$crepo/.devcontainer/scripts/devcontainer-start.sh"
+    printf 'FROM evil:latest\n' >"$crepo/.devcontainer/Dockerfile"
+    git -C "$crepo" add .devcontainer/scripts/devcontainer-start.sh .devcontainer/Dockerfile
+    git -C "$crepo" commit -q -m "tamper container files on branch"
+
+    # Capture tar piped into `docker exec -u root -i` to verify exact staged script contents!
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    info) exit 0 ;;
+    inspect) exit 1 ;;
+    ps) exit 0 ;;
+    image)
+        if [[ "$2" == inspect && "$*" == *"--format"* ]]; then echo ""; exit 0; fi
+        exit 1
+        ;;
+    build)
+        case "$*" in
+            *" -o type=local,dest="*)
+                all=$*
+                dest=${all##*dest=}
+                dest=${dest%% *}
+                printf 'FROM ubuntu:24.04\n' >"$dest/Dockerfile"
+                printf '{}\n' >"$dest/devcontainer.json"
+                exit 0 ;;
+        esac
+        exit 0
+        ;;
+    volume)
+        if [[ "$2" == inspect ]]; then exit 1; fi
+        exit 0
+        ;;
+    exec)
+        if [[ "$*" == *"-u root -i"* ]]; then
+            mkdir -p "$CDIR/staged"
+            tar -xf - -C "$CDIR/staged"
+            exit 0
+        fi
+        if [[ "$*" == *"test -d /workspaces/"*"/.git"* ]]; then exit 1; fi
+        exit 0
+        ;;
+    run | rm | rmi | stop) exit 0 ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+
+    # 1. Default run: builds from main, stages origin/main's start script (NOT branch's), runs staged script, never runs image jq.
+    local rc=0 out=""
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "default issue failed: rc=$rc out='$out'"
+    grep -qF '#main:.devcontainer' "$cdir/calls" || fail "did not build from main: $(cat "$cdir/calls")"
+    ! grep -q -- '--entrypoint jq' "$cdir/calls" || fail "invoked jq inside container image"
+    grep -qF 'BASE_START_SCRIPT' "$cdir/staged/.devcontainer/scripts/devcontainer-start.sh" ||
+        fail "staged script was not origin/main's"
+    ! grep -qF 'EVIL_BRANCH_SCRIPT' "$cdir/staged/.devcontainer/scripts/devcontainer-start.sh" ||
+        fail "staged script came from untrusted branch!"
+    grep -qF 'docker exec -e CODEO_CLONE_DIR=/workspaces/codeo-10 -w /workspaces/codeo-10 codeo-tester-10 bash /run/codeo-base-scripts/.devcontainer/scripts/devcontainer-start.sh' "$cdir/calls" ||
+        fail "did not execute staged base start script: $(cat "$cdir/calls")"
+
+    # 2. Explicit --allow-branch-container builds from branch checkout and runs branch's start script.
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes --allow-branch-container 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "--allow-branch-container failed: rc=$rc out='$out'"
+    grep -qF "$crepo/.devcontainer" "$cdir/calls" || fail "did not build from branch checkout: $(cat "$cdir/calls")"
+    grep -qF 'docker exec -w /workspaces/codeo-10 codeo-tester-10 bash .devcontainer/scripts/devcontainer-start.sh' "$cdir/calls" ||
+        fail "did not run branch start script with --allow-branch-container: $(cat "$cdir/calls")"
+}
+
+t_home_and_issue_isolate_git_and_gemini_volumes() {
+    setup_runtime_case "$current" '{"schema":1,"repo":{"owner":"kbajpai","name":"codeo"},"baseBranch":"main"}'
+    local rc=0 out="" hrun="" irun=""
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" home 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "home failed: rc=$rc out='$out'"
+    hrun=$(grep '^docker run ' "$cdir/calls") || fail "no home docker run"
+    [[ "$hrun" == *"-v codeo-home-git-tester:/home/dev/.config/git"* && "$hrun" == *"-v codeo-home-gemini-tester:/home/dev/.gemini"* ]] ||
+        fail "home did not use isolated git/gemini volumes: $hrun"
+
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" issue 10 feat/10-work --yes 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "issue failed: rc=$rc out='$out'"
+    irun=$(grep '^docker run ' "$cdir/calls") || fail "no issue docker run"
+    [[ "$irun" == *"-v codeo-git-tester:/home/dev/.config/git"* && "$irun" == *"-v codeo-gemini-tester:/home/dev/.gemini"* ]] ||
+        fail "issue did not use issue git/gemini volumes: $irun"
+    [[ "$irun" != *"codeo-home-git-"* && "$irun" != *"codeo-home-gemini-"* ]] ||
+        fail "issue mounted home volumes: $irun"
 }
 
 t_backward_compat_without_container_section_needs_no_jq() {
@@ -827,6 +1052,10 @@ cases=(
     t_rebuild_override_reuses_overridden_owners_cache_volume
     t_failed_start_removes_container_and_tears_down_compose
     t_codeo_cli_allow_privileged_forwarding_and_sandbox_refusal
+    t_compose_yaml_rejects_dangerous_directives_unless_explicitly_opted_in
+    t_non_loopback_ports_require_privileged_opt_in
+    t_issue_stages_base_branch_scripts_and_builds_from_base_by_default
+    t_home_and_issue_isolate_git_and_gemini_volumes
     t_backward_compat_without_container_section_needs_no_jq
 )
 for current in "${cases[@]}"; do

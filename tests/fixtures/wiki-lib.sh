@@ -16,10 +16,13 @@ export CODEO_CROSS_ENGINE=1
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 script="$plugin_root/scripts/wiki.sh"
-stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+mkdir -p "$scratch/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$plugin_root/tests/fixtures/agy/stub-agy.sh" > "$scratch/stubbin/stub-agy"
+chmod +x "$scratch/stubbin/stub-agy"
+stub="stub-agy"
 # shellcheck source=path-without.sh
 source "$plugin_root/tests/fixtures/path-without.sh"
-PATH="$(path_without "$scratch/realpath" agy)"
+PATH="$scratch/stubbin:$(path_without "$scratch/realpath" agy)"
 export PATH
 
 # A registry holding only the row this script reads; the real rows arrive with the docs skill.

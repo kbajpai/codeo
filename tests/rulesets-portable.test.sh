@@ -59,15 +59,21 @@ new_repo() {
 }
 
 seed_live_from_repo() {
-    local d=$1 i=0 f mode req_checks
+    local d=$1 i=0 f mode req_checks app_id
     rm -f "$GH_LIVE"/*.json "$GH_LOG"
     mode=$(jq -r '.gate.mode // "github"' "$d/.codeo/config.json")
     req_checks=$(jq -c '.ci.requiredChecks // []' "$d/.codeo/config.json")
+    app_id=$(jq -c '.gate.appId // null' "$d/.codeo/config.json")
     echo '[]' >"$GH_LIVE/list.json"
     for f in "$d"/.github/rulesets/*.json; do
         i=$((i + 1))
-        jq --argjson id "$i" --arg m "$mode" --arg b "${f##*/}" --argjson req "$req_checks" '. + {id:$id}
-            | if $b == "codeo-gate.json" then .enforcement = (if $m == "local" then "active" else "disabled" end)
+        jq --argjson id "$i" --arg m "$mode" --arg b "${f##*/}" --argjson req "$req_checks" --argjson app_id "$app_id" '. + {id:$id}
+            | if $b == "codeo-gate.json" then
+                .enforcement = (if $m == "local" then "active" else "disabled" end)
+                | if $app_id != null then
+                    (.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks) |=
+                      map(if .context == "codeo/gate" then . + {integration_id: $app_id} else . end)
+                  else . end
               elif $b == "main-checks.json" then
                 .enforcement = (if $m == "local" then "disabled" else "active" end)
                 | if ($req | length) > 0 then
@@ -75,9 +81,6 @@ seed_live_from_repo() {
                       . as $orig | ($req | map(. as $c | (([$orig[] | select(.context == $c)] | first) // {context:$c, integration_id:15368})))
                     )
                   else . end
-              elif $b == "default-branch.json" and $m == "local" then
-                (.rules[] | select(.type == "pull_request") | .parameters) |=
-                  (.required_approving_review_count = 0 | .require_code_owner_review = false)
               else . end' "$f" >"$GH_LIVE/$i.json"
         jq --slurpfile l "$GH_LIVE/list.json" --argjson id "$i" --slurpfile f "$f" -n \
             '$l[0] + [{id:$id, name:$f[0].name}]' >"$GH_LIVE/list.tmp" && mv "$GH_LIVE/list.tmp" "$GH_LIVE/list.json"
@@ -166,9 +169,16 @@ rulesets_respects_ci_required_checks_and_gate_mode() {
     grep -q '^rulesets: dry-run POST repos/acme-org/widgets/rulesets (main-checks)' <<<"$out" || fail "missing dry-run output: $out"
     ! grep -q -- '-X POST' "$GH_LOG" || fail "dry-run executed POST"
 
-    # Switching to local mode flips codeo-gate active, main-checks disabled, default-branch 0 approvals
-    jq '.gate.mode = "local"' "$d/.codeo/config.json" >"$d/.codeo/config.json.new" \
+    # Switching to local mode flips codeo-gate active, main-checks disabled, PRESERVES default-branch approvals/CODEOWNERS, and pins gate.appId
+    jq '.gate.mode = "local" | .gate.appId = 54321' "$d/.codeo/config.json" >"$d/.codeo/config.json.new" \
         && mv "$d/.codeo/config.json.new" "$d/.codeo/config.json"
+    rm -f "$GH_LIVE"/*.json "$GH_LOG"
+    echo '[]' >"$GH_LIVE/list.json"
+    out=$(cd "$d" && bash "$rulesets" --apply 2>&1) || fail "local mode apply failed: $out"
+    jq -e '[.rules[] | select(.type == "pull_request") | .parameters | select(.required_approving_review_count == 1 and .require_code_owner_review == true)] | length == 1' \
+        "$GH_LIVE/body-default-branch.json" >/dev/null || fail "local mode zeroed default-branch review rules: $(cat "$GH_LIVE/body-default-branch.json")"
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]] == [{context:"codeo/gate", integration_id:54321}]' \
+        "$GH_LIVE/body-codeo-gate.json" >/dev/null || fail "local mode did not pin gate.appId on codeo-gate: $(cat "$GH_LIVE/body-codeo-gate.json")"
     seed_live_from_repo "$d"
     out=$(cd "$d" && bash "$rulesets" check 2>&1) || fail "local mode check failed: $out"
 }

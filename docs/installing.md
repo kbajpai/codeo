@@ -17,7 +17,7 @@ What codeo needs on your machine, the one command that installs it, and its opti
 
 ## Installing
 
-One command installs the `codeo` host command, with its man page `codeo(1)`, its bash and zsh completions and its six helper scripts, and, when `claude` or `agy` is on `PATH`, codeo and the superpowers plugin it builds on, for you, in every project ([which of the two](#the-engine-claude-or-agy)):
+One command installs the `codeo` host command, with its man page `codeo(1)`, its bash and zsh completions and its seven helper scripts, and, when `claude` or `agy` is on `PATH`, codeo and the superpowers plugin it builds on, for you, in every project ([which of the two](#the-engine-claude-or-agy)):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash
@@ -58,6 +58,7 @@ install: wrote /home/you/codeo/codeo-host.sh
 install: wrote /home/you/codeo/codeo-track.sh
 install: wrote /home/you/codeo/codeo-serve.sh
 install: wrote /home/you/codeo/codeo-pool.sh
+install: wrote /home/you/codeo/codeo-worktree.sh
 install: wrote /home/you/.local/share/man/man1/codeo.1
 install: wrote /home/you/.local/share/bash-completion/completions/codeo
 install: wrote /home/you/.local/share/zsh/site-functions/_codeo
@@ -189,9 +190,9 @@ The host command half writes these files, each with the executable bit where it 
 | The man page `codeo.1` | `~/.local/share/man/man1/codeo.1` |
 | The bash completion `codeo` | `~/.local/share/bash-completion/completions/codeo` |
 | The zsh completion `_codeo` | `~/.local/share/zsh/site-functions/_codeo` |
-| `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh`, `codeo-pool.sh` (mode 755) | `${CODEO_HOME:-$HOME/codeo}` |
+| `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh`, `codeo-pool.sh`, `codeo-worktree.sh` (mode 755) | `${CODEO_HOME:-$HOME/codeo}` |
 
-`CODEO_HOME` names the directory the six helper scripts go in; a relative path is made absolute against the current directory. With `CODEO_HOME` unset and `~/codeo` a git checkout, the installer stops with `install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone` before it writes anything.
+`CODEO_HOME` names the directory the seven helper scripts go in; a relative path is made absolute against the current directory. With `CODEO_HOME` unset and `~/codeo` a git checkout, the installer stops with `install: ~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in, or run install.sh --plugin-only to install the plugins alone` before it writes anything.
 
 Every file is downloaded into a temporary directory and checked against the release's `SHA256SUMS` before the first one is written. A `SHA256SUMS` that answers HTTP 404 (an older release) is one note, `install: this release publishes no SHA256SUMS; the downloads were not verified`, and the install goes on. Any other failure to fetch it, a hash that differs and a file the sums leave out are refused with `nothing changed` and exit 1. A refusal changes nothing, not even the files that verified. A file that is already identical is left alone, a symbolic link at a destination is replaced by a regular file (if `readlink` fails on a destination link, the run stops before any move with `could not read symbolic link <path>; nothing changed`), and a missing optional file (`codeo-serve.sh`, `codeo-pool.sh` or the man page of an older release) is skipped with a note, unless the release's `SHA256SUMS` lists it: a listed file that cannot be fetched is refused like any other, with `nothing changed`. Before any move, each existing regular destination is backed up into the temporary stage so a failed move can be undone; an unreadable destination stops the run with `could not back up <path>; nothing changed` and exit 1. The files that differ are written by moving them into place, the helper files first and `codeo` last. When a move fails, the files already moved are put back, any empty directories this run created are removed, and the installer stops with this line on stderr and exit 1:
 

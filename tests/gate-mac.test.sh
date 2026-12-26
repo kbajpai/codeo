@@ -292,10 +292,10 @@ t_a_timeout_without_foreground_runs_unbounded() {
 }
 
 t_mac_runs_beside_the_linux_suite() {
-    local wait_body='for _ in $(seq 1 200); do [[ -e "$OV/OTHER" ]] && exit 0; read -r -t 0.1 _ <> <(:) || true; done; exit 1'
+    local wait_body="for _ in \$(seq 1 200); do [[ -e \"$OV/OTHER\" ]] && exit 0; read -r -t 0.1 _ <> <(:) || true; done; exit 1"
     mac_world required \
-        "tests/run.sh=: >\"\$OV/linux\"; ${wait_body//OTHER/mac}" \
-        "tests/mac-check.sh=: >\"\$OV/mac\"; ${wait_body//OTHER/linux}"
+        "tests/run.sh=: >\"$OV/linux\"; ${wait_body//OTHER/mac}" \
+        "tests/mac-check.sh=: >\"$OV/mac\"; ${wait_body//OTHER/linux}"
     gate_run run 7
     assert_eq "rc" 0 "$rc"
     assert_eq "both ran and met" "linux mac" "$(cd "$OV" && echo *)"
@@ -452,6 +452,92 @@ t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it() {
     assert_eq "a bad sha is exit 3" 3 "$mrc"
 }
 
+t_gate_mac_sanitizes_suite_env() {
+    mac_world required "tests/mac-check.sh=env | sort > \"$scratch/mac-env.seen\""
+    export SSH_AUTH_SOCK=/tmp/fake-agent.sock GH_TOKEN=ghp_secret1234567890 GITHUB_TOKEN=ghp_other1234567890 AWS_SECRET_ACCESS_KEY=aws-secret-value
+    gate_run run 7 --dry-run
+    unset SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN AWS_SECRET_ACCESS_KEY
+    assert_eq "rc" 0 "$rc"
+    local seen
+    seen=$(cat "$scratch/mac-env.seen")
+    assert_lacks "SSH_AUTH_SOCK stripped" "SSH_AUTH_SOCK=" "$seen"
+    assert_lacks "GH_TOKEN stripped" "GH_TOKEN=" "$seen"
+    assert_lacks "GITHUB_TOKEN stripped" "GITHUB_TOKEN=" "$seen"
+    assert_lacks "AWS_SECRET_ACCESS_KEY stripped" "AWS_SECRET_ACCESS_KEY=" "$seen"
+    assert_contains "CODEO_GATE_CACHE_DIR preserved" "CODEO_GATE_CACHE_DIR=" "$seen"
+    assert_contains "PATH preserved" "PATH=" "$seen"
+}
+
+t_gate_mac_serializes_concurrent_runs_with_flock() {
+    local pkg1=$scratch/pkg-lock1 pkg2=$scratch/pkg-lock2 sha events=$scratch/lock-events.log
+    local enter1=$scratch/lock1.entered release1=$scratch/lock1.release
+    mac_world required
+    rm -f "$events" "$enter1" "$release1"
+    mkdir -p "$pkg1" "$pkg2"
+    cp "$plugin_root/scripts/gate-mac.sh" "$pkg1/gate-mac.sh"
+    cp "$plugin_root/scripts/gate-mac.sh" "$pkg2/gate-mac.sh"
+    # Build a tiny repo bundle with a fast check script that logs ENTER/EXIT around a shared cache file.
+    local tmp_repo=$scratch/lock-repo
+    mkdir -p "$tmp_repo"
+    git -C "$tmp_repo" init -q -b main
+    cat >"$tmp_repo/run-slow.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -e "\$CODEO_GATE_CACHE_DIR/busy" ]]; then
+    echo "OVERLAP" >> "$events"
+    exit 1
+fi
+: > "\$CODEO_GATE_CACHE_DIR/busy"
+echo "ENTER" >> "$events"
+: > "$enter1"
+for _ in \$(seq 1 200); do
+    [[ -e "$release1" ]] && break
+    read -r -t 0.05 _ <> <(:) || true
+done
+rm -f "\$CODEO_GATE_CACHE_DIR/busy"
+echo "EXIT" >> "$events"
+SCRIPT
+    cat >"$tmp_repo/run-fast.sh" <<SCRIPT
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -e "\$CODEO_GATE_CACHE_DIR/busy" ]]; then
+    echo "OVERLAP" >> "$events"
+    exit 1
+fi
+echo "ENTER2" >> "$events"
+echo "EXIT2" >> "$events"
+SCRIPT
+    chmod +x "$tmp_repo/run-slow.sh" "$tmp_repo/run-fast.sh"
+    git -C "$tmp_repo" add -A
+    git -C "$tmp_repo" commit -q -m init
+    sha=$(git -C "$tmp_repo" rev-parse HEAD)
+    git -C "$tmp_repo" update-ref refs/codeo-gate/trial "$sha"
+    git -C "$tmp_repo" bundle create -q "$pkg1/repo.bundle" refs/codeo-gate/trial
+    cp "$pkg1/repo.bundle" "$pkg2/repo.bundle"
+    printf 'ios\x1ftrue\x1fbash run-slow.sh\x1fDerivedData\n' >"$pkg1/suites.tsv"
+    printf 'ios\x1ftrue\x1fbash run-fast.sh\x1fDerivedData\n' >"$pkg2/suites.tsv"
+
+    local cache_home=$scratch/mac-cache-home
+    mkdir -p "$cache_home"
+    (XDG_CACHE_HOME="$cache_home" PATH="$gate_path" sh "$pkg1/gate-mac.sh" "$pkg1" "$sha" "o-r") >/dev/null 2>&1 &
+    local p1=$!
+    wait_for "$enter1" || { echo "FAIL: $case_desc — first run never entered"; failures=$((failures + 1)); }
+    (XDG_CACHE_HOME="$cache_home" PATH="$gate_path" sh "$pkg2/gate-mac.sh" "$pkg2" "$sha" "o-r") >/dev/null 2>&1 &
+    local p2=$!
+    # Give run 2 a moment to block on the flock while run 1 still holds it.
+    for _ in $(seq 1 10); do read -r -t 0.05 _ <> <(:) || true; done
+    assert_eq "second run blocked while first holds flock" "ENTER" "$(cat "$events")"
+    : >"$release1"
+    local rc1=0 rc2=0
+    wait "$p1" || rc1=$?
+    wait "$p2" || rc2=$?
+    assert_eq "first run rc" 0 "$rc1"
+    assert_eq "second run rc" 0 "$rc2"
+    assert_eq "strictly serialized order" $'ENTER\nEXIT\nENTER2\nEXIT2' "$(cat "$events")"
+    assert_lacks "no overlap detected" "OVERLAP" "$(cat "$events")"
+    rm -rf "$pkg1" "$pkg2" "$tmp_repo" "$cache_home" "$events" "$enter1" "$release1"
+}
+
 cases=(
     t_mac_required_pass
     t_the_mac_pipeline_starts_with_setsid_wait
@@ -481,6 +567,8 @@ cases=(
     t_the_local_bundle_is_removed_on_every_path
     t_the_bundle_is_complete
     t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it
+    t_gate_mac_sanitizes_suite_env
+    t_gate_mac_serializes_concurrent_runs_with_flock
 )
 for c in "${cases[@]}"; do
     case_desc=$c

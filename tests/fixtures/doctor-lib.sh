@@ -167,8 +167,10 @@ chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
 # A host agy must not print the conditional agy row: hide it, and point every case that wants agy at the stub by path.
 source "$plugin_root/tests/fixtures/path-without.sh"
-export PATH="$(path_without "$work/mirror" agy)"
-stub_agy="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+mkdir -p "$work/stubbin"
+ln -sf "$plugin_root/tests/fixtures/agy/stub-agy.sh" "$work/stubbin/stub-agy"
+export PATH="$work/stubbin:$(path_without "$work/mirror" agy)"
+stub_agy="stub-agy"
 # Neutral by default: not in a container, so the image check prints no row unless a case opts in.
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 # No case reaches the network: a tag lookup goes to a repository that does not exist unless a case points it elsewhere.

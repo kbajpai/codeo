@@ -23,7 +23,12 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"
 fixtures="$plugin_root/tests/fixtures/agy"
-stub="$fixtures/stub-agy.sh"
+mkdir -p "$scratch/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$fixtures/stub-agy.sh" > "$scratch/stubbin/stub-agy"
+chmod +x "$scratch/stubbin/stub-agy"
+PATH="$scratch/stubbin:$PATH"
+export PATH
+stub="stub-agy"
 # $roots: where the scans look; a test may point it elsewhere to prove a case can fail.
 roots=${AGY_ROLES_ROOT:-$plugin_root}
 
@@ -64,7 +69,7 @@ only_init_and_implement_call_the_roles() {
     for file in "$roots"/skills/*/SKILL.md; do
         name=$(basename "$(dirname "$file")")
         for role in map tests; do
-            if grep -qE "run (--boundary [ab] )?$role" "$file"; then
+            if grep -qE "run (--boundary [ab] )?(--require-boundary )?$role" "$file"; then
                 case "$role:$name" in
                     map:init | tests:implement) ;;
                     *) assert_eq "$name runs $role" no yes ;;
@@ -91,7 +96,7 @@ each_role_names_its_cue_words() {
 no_config_key_turns_a_role_on() {
     local keys
     keys=$(grep '^review' "$roots/lib/config-keys.tsv" | cut -f1 | sort | tr '\n' ' ')
-    assert_eq keys 'review review.agy review.agy.command review.agy.effort review.agy.mapRepos review.agy.model review.agy.points review.agy.points.issue review.agy.points.issue.effort review.agy.points.issue.model review.agy.points.map review.agy.points.map.effort review.agy.points.map.model review.agy.points.plan review.agy.points.plan.effort review.agy.points.plan.model review.agy.points.pr review.agy.points.pr.effort review.agy.points.pr.model review.agy.points.qc review.agy.points.qc.effort review.agy.points.qc.model review.agy.points.tests review.agy.points.tests.effort review.agy.points.tests.model review.agy.points.triage review.agy.points.triage.effort review.agy.points.triage.model review.agy.points.wiki review.agy.points.wiki.effort review.agy.points.wiki.model review.agy.repoContext review.agy.timeout review.backend review.claude review.claude.command review.claude.effort review.claude.mapRepos review.claude.model review.claude.points review.claude.points.issue review.claude.points.issue.effort review.claude.points.issue.model review.claude.points.map review.claude.points.map.effort review.claude.points.map.model review.claude.points.plan review.claude.points.plan.effort review.claude.points.plan.model review.claude.points.pr review.claude.points.pr.effort review.claude.points.pr.model review.claude.points.qc review.claude.points.qc.effort review.claude.points.qc.model review.claude.points.tests review.claude.points.tests.effort review.claude.points.tests.model review.claude.points.triage review.claude.points.triage.effort review.claude.points.triage.model review.claude.points.wiki review.claude.points.wiki.effort review.claude.points.wiki.model review.claude.repoContext review.claude.timeout review.crossEngine ' "$keys"
+    assert_eq keys 'review review.agy review.agy.command review.agy.effort review.agy.mapRepos review.agy.model review.agy.points review.agy.points.issue review.agy.points.issue.effort review.agy.points.issue.model review.agy.points.map review.agy.points.map.effort review.agy.points.map.model review.agy.points.plan review.agy.points.plan.effort review.agy.points.plan.model review.agy.points.pr review.agy.points.pr.effort review.agy.points.pr.model review.agy.points.qc review.agy.points.qc.effort review.agy.points.qc.model review.agy.points.tests review.agy.points.tests.effort review.agy.points.tests.model review.agy.points.triage review.agy.points.triage.effort review.agy.points.triage.model review.agy.points.wiki review.agy.points.wiki.effort review.agy.points.wiki.model review.agy.repoContext review.agy.timeout review.allowPaths review.allowPaths.[] review.backend review.claude review.claude.command review.claude.effort review.claude.mapRepos review.claude.model review.claude.points review.claude.points.issue review.claude.points.issue.effort review.claude.points.issue.model review.claude.points.map review.claude.points.map.effort review.claude.points.map.model review.claude.points.plan review.claude.points.plan.effort review.claude.points.plan.model review.claude.points.pr review.claude.points.pr.effort review.claude.points.pr.model review.claude.points.qc review.claude.points.qc.effort review.claude.points.qc.model review.claude.points.tests review.claude.points.tests.effort review.claude.points.tests.model review.claude.points.triage review.claude.points.triage.effort review.claude.points.triage.model review.claude.points.wiki review.claude.points.wiki.effort review.claude.points.wiki.model review.claude.repoContext review.claude.timeout review.crossEngine ' "$keys"
 }
 
 manifests_never_call_agy() {

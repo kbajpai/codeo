@@ -183,11 +183,61 @@ case "$1 $2" in
             cat "$GH_STATE/pr-$target.json"
         fi
         ;;
+    "api --paginate")
+        endpoint=$3
+        if [[ $endpoint == repos/*/issues/*/events* ]]; then
+            n=${endpoint#*/issues/}
+            n=${n%%/events*}
+            if [[ -f $GH_STATE/events-fail-$n || -f $GH_STATE/events-fail ]]; then
+                echo "gh: Internal Server Error (HTTP 500)" >&2
+                exit 1
+            fi
+            if [[ -f $GH_STATE/events-$n.json ]]; then
+                cat "$GH_STATE/events-$n.json"
+            else
+                # Default: the queue label(s) on this PR (plus ready-to-merge) were applied by dev (or $GH_STATE/labeler-$n).
+                actor=$(cat "$GH_STATE/labeler-$n" 2>/dev/null || echo dev)
+                jq -cn --arg a "$actor" --arg l "${GH_QUEUE_LABEL:-ready-to-merge}" \
+                    '[{event:"labeled",label:{name:$l},actor:{login:$a}}]'
+                if [[ -f $GH_STATE/pr-$n.json ]]; then
+                    jq -c --arg a "$actor" '[(.labels // [])[] | {event:"labeled",label:{name:.name},actor:{login:$a}}]' "$GH_STATE/pr-$n.json"
+                fi
+            fi
+        else
+            echo '[]'
+        fi
+        ;;
     "api repos"*)
-        login=${2#*/collaborators/}
-        login=${login%/permission}
-        [[ $(cat "$GH_STATE/perm-$login" 2>/dev/null || echo write) != fail ]] || exit 1
-        cat "$GH_STATE/perm-$login" 2>/dev/null || echo write
+        if [[ $2 == */collaborators/*/permission ]]; then
+            login=${2#*/collaborators/}
+            login=${login%/permission}
+            login=${login//%5B/[}
+            login=${login//%5D/]}
+            p=$(cat "$GH_STATE/perm-$login" 2>/dev/null || echo write)
+            if [[ $p == fail ]]; then
+                exit 1
+            elif [[ $p == 404 ]]; then
+                echo "gh: Not Found (HTTP 404)" >&2
+                exit 1
+            fi
+            printf '%s\n' "$p"
+        elif [[ $2 == */issues/*/events* ]]; then
+            n=${2#*/issues/}
+            n=${n%%/events*}
+            if [[ -f $GH_STATE/events-fail-$n || -f $GH_STATE/events-fail ]]; then
+                echo "gh: Internal Server Error (HTTP 500)" >&2
+                exit 1
+            fi
+            if [[ -f $GH_STATE/events-$n.json ]]; then
+                cat "$GH_STATE/events-$n.json"
+            else
+                actor=$(cat "$GH_STATE/labeler-$n" 2>/dev/null || echo dev)
+                jq -cn --arg a "$actor" --arg l "${GH_QUEUE_LABEL:-ready-to-merge}" \
+                    '[{event:"labeled",label:{name:$l},actor:{login:$a}}]'
+            fi
+        else
+            echo '{}'
+        fi
         ;;
     "pr merge")
         n=$3
@@ -299,7 +349,7 @@ case "$1 $2" in
         done
         [[ ! -f $GH_STATE/comment-fail ]] || exit 1
         if [[ -n $bfile && -f $GH_STATE/pr-$n.json ]]; then
-            jq --rawfile b "$bfile" '.comments = ((.comments // []) + [{body: $b}])' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" &&
+            jq --rawfile b "$bfile" '.comments = ((.comments // []) + [{author: {login: "dev"}, body: $b}])' "$GH_STATE/pr-$n.json" >"$GH_STATE/pr-$n.tmp" &&
                 mv "$GH_STATE/pr-$n.tmp" "$GH_STATE/pr-$n.json"
         fi
         ;;
@@ -346,7 +396,7 @@ if [[ "${1:-}" == --check-host ]]; then
 fi
 SC
 fi)
-echo "${gname%%:*} \$0 \$PWD \$*" >>"\$GATE_LOG"
+echo "${gname%%:*} \$0 \$PWD \$*" >>"$GATE_LOG"
 $([[ ${gname%%:*} != MAC ]] || echo 'echo ran >mac-ran')
 if [[ -e FAIL_${gname%%:*} ]]; then
     echo "log line from ${gname%%:*}"
@@ -382,7 +432,9 @@ if [[ -n ${REVIEW_READY:-} ]]; then
     : >"$REVIEW_READY"
     read -r -t 60 _ <>"$REVIEW_FIFO"
 fi
-if [[ $cfg_cmd == /* && -x $cfg_cmd ]]; then
+if [[ -n $cfg_cmd && $cfg_cmd != */* && $cfg_cmd != agy ]] && command -v "$cfg_cmd" >/dev/null 2>&1; then
+    "$cfg_cmd"
+elif [[ $cfg_cmd == /* && -x $cfg_cmd ]]; then
     "$cfg_cmd"
 else
     cat "$REVIEW_JSON"
@@ -439,6 +491,14 @@ gh_pr_edit() {
 
 gh_perm() {
     printf '%s\n' "$2" >"$GH_STATE/perm-$1"
+}
+
+gh_labeler() {
+    printf '%s\n' "$2" >"$GH_STATE/labeler-$1"
+}
+
+gh_events() {
+    printf '%s\n' "$2" >"$GH_STATE/events-$1.json"
 }
 
 gh_comments() {

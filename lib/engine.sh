@@ -11,8 +11,10 @@
 #                         $HOME/.gemini/config/plugins; tests only).
 #
 # Config keys (.codeo/config.json):
-#   review.crossEngine    boolean, default false: project-level opt-in for cross-engine agy usage
-#                         when running in claude host mode.
+#   review.crossEngine    boolean, default false: validated if present, but NEVER authorizes cross-engine
+#                         calls on its own; cross-engine execution requires explicit user-local opt-in via
+#                         CODEO_CROSS_ENGINE=1 or ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/review.json
+#                         ({"crossEngine": true}).
 #   models.agy.subagent   optional agy subagent model tier (flash_lite, flash, pro, inherit).
 #   models.agy.reviewer   optional agy QC reviewer model tier (flash_lite, flash, pro, inherit).
 #
@@ -67,6 +69,17 @@ codeo_host_mode() {
     printf 'claude\n'
 }
 
+codeo_review_user_config_file() {
+    local base=${XDG_CONFIG_HOME:-}
+    [[ "$base" == /* ]] || base=""
+    if [[ -z "$base" ]]; then
+        [[ -n "${HOME:-}" ]] || return 1
+        base=$HOME/.config
+    fi
+    while [[ "$base" == */ && "$base" != / ]]; do base=${base%/}; done
+    printf '%s/codeo/review.json\n' "$base"
+}
+
 codeo_cross_engine_status() {
     local env_val=${CODEO_CROSS_ENGINE:-}
     if [[ -n "$env_val" ]]; then
@@ -79,20 +92,39 @@ codeo_cross_engine_status() {
                 ;;
         esac
     fi
+    # Validate working-tree review.crossEngine type if present, but never let repo config grant cross-engine execution.
     local cfg_file="${CODEO_STATE_DIR:-}/config.json" cfg_val=absent
     if [[ -n "${CODEO_PROJECT_ROOT:-}" && -f "$cfg_file" ]] && jq empty "$cfg_file" >/dev/null 2>&1; then
         cfg_val=$(jq -r 'if (.review | type) != "object" or (.review.crossEngine == null) then "absent"
             elif (.review.crossEngine | type) == "boolean" then (.review.crossEngine | tostring)
             else "bad" end' "$cfg_file" 2>/dev/null || echo "absent")
     fi
-    case "$cfg_val" in
-        true) printf 'on\n'; return 0 ;;
-        false | absent) printf 'off\n'; return 0 ;;
-        *)
-            echo "codeo: review.crossEngine must be true or false" >&2
+    if [[ "$cfg_val" == bad ]]; then
+        echo "codeo: review.crossEngine must be true or false" >&2
+        return 2
+    fi
+    # User-local opt-in file: ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/review.json -> {"crossEngine": true}.
+    local user_file="" user_val=absent
+    user_file=$(codeo_review_user_config_file 2>/dev/null) || user_file=""
+    if [[ -n "$user_file" && -f "$user_file" ]]; then
+        if ! jq -e 'type == "object"' "$user_file" >/dev/null 2>&1; then
+            echo "codeo: $user_file is not a valid JSON object" >&2
             return 2
-            ;;
-    esac
+        fi
+        user_val=$(jq -r 'if .crossEngine == null then "absent"
+            elif (.crossEngine | type) == "boolean" then (.crossEngine | tostring)
+            else "bad" end' "$user_file" 2>/dev/null || echo "bad")
+        case "$user_val" in
+            true) printf 'on\n'; return 0 ;;
+            false | absent) printf 'off\n'; return 0 ;;
+            *)
+                echo "codeo: $user_file: crossEngine must be true or false" >&2
+                return 2
+                ;;
+        esac
+    fi
+    printf 'off\n'
+    return 0
 }
 
 codeo_cross_engine_enabled() {
@@ -103,7 +135,7 @@ codeo_cross_engine_enabled() {
 }
 
 codeo_agy_single_engine_msg() {
-    printf '%s\n' 'codeo: single-engine claude mode is active; cross-engine agy calls are off by default (set CODEO_CROSS_ENGINE=1 or "review": {"crossEngine": true} in .codeo/config.json to opt in)'
+    printf '%s\n' 'codeo: single-engine claude mode is active; cross-engine agy calls are off by default (set CODEO_CROSS_ENGINE=1 or {"crossEngine": true} in ~/.config/codeo/review.json to opt in)'
 }
 
 codeo_agy_allowed() {
@@ -117,7 +149,7 @@ codeo_agy_allowed() {
 }
 
 codeo_claude_single_engine_msg() {
-    printf '%s\n' 'codeo: single-engine agy mode is active; cross-engine claude calls are off by default (set CODEO_CROSS_ENGINE=1 or "review": {"crossEngine": true} in .codeo/config.json to opt in)'
+    printf '%s\n' 'codeo: single-engine agy mode is active; cross-engine claude calls are off by default (set CODEO_CROSS_ENGINE=1 or {"crossEngine": true} in ~/.config/codeo/review.json to opt in)'
 }
 
 codeo_claude_allowed() {
