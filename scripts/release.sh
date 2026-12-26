@@ -301,9 +301,9 @@ warn_override() {
     echo "codeo release: warning: $name is set ($val); it replaces the default command" >&2
 }
 
-# require_bypass <root> <owner/repo> <base> <pr> <head_sha> <gate_mode>: GitHub applies an admin's bypass to the
-# REST merge by itself, so this is the only limit there (issue #677). Dies unless the merge needs no bypass or the
-# solo bypass holds; returns 1 with GATE_BYPASS_REASON set otherwise, and sets GATE_BYPASS and GATE_BYPASS_USER.
+# check_bypass <root> <owner/repo> <base> <pr> <head_sha> <gate_mode>: GitHub applies an admin's bypass to the
+# REST merge by itself, so this is the only limit there (issue #677). Returns 0 when the merge needs no bypass or
+# the solo bypass holds, setting GATE_BYPASS and GATE_BYPASS_USER; returns 1 with GATE_BYPASS_REASON set otherwise.
 # The config and ruleset are read from origin/<base>.
 check_bypass() {
     local root=$1 full_repo=$2 base=$3 pr=$4 head=$5 mode=$6
@@ -337,14 +337,35 @@ check_bypass() {
 
 # recheck_bypass <shown_user> <tag> <check_bypass args...>: check_bypass for a merge the engineer already approved.
 # It also returns 1 when a bypass is now needed that the release summary did not show (<shown_user> empty).
+# A return of 1 sets BYPASS_REFUSAL to the message to die with, beside GATE_BYPASS_REASON.
 recheck_bypass() {
     local shown=$1 tag=$2
     shift 2
-    check_bypass "$@" || return 1
-    ((!GATE_BYPASS)) || [[ -n $shown ]] || {
-        GATE_BYPASS_REASON="the release summary did not show the bypass; re-run 'codeo release $tag'"
+    check_bypass "$@" || {
+        BYPASS_REFUSAL="PR #$4 needs a review the release cannot bypass: $GATE_BYPASS_REASON"
         return 1
     }
+    ((!GATE_BYPASS)) || [[ -n $shown ]] || {
+        GATE_BYPASS_REASON="the release summary did not show the bypass; re-run 'codeo release $tag'"
+        BYPASS_REFUSAL="PR #$4 needs a review: $GATE_BYPASS_REASON"
+        return 1
+    }
+}
+
+# refuse_approved_merge <owner/repo> <head_sha> <gate_mode>: dies with BYPASS_REFUSAL after a failed
+# recheck_bypass. In local mode codeo/gate is pending or success by then, so it is replaced with error.
+refuse_approved_merge() {
+    local full_repo=$1 head=$2 mode=$3
+    local refused=$BYPASS_REFUSAL desc="not merged: $GATE_BYPASS_REASON"
+    # GitHub limits a status description to 140 characters.
+    if [[ $mode == local ]]; then
+        gh api -X POST "repos/$full_repo/statuses/$head" \
+            -f state=error \
+            -f context="codeo/gate" \
+            -f "description=${desc:0:140}" >/dev/null ||
+            refused+="; could not post the codeo/gate error status on ${head:0:12}"
+    fi
+    die "$refused"
 }
 
 # merge_release_pr <root> <owner> <repo> <base> <branch> <pr_num> <base_sha> <pr_head> <tag> <pr_url> <gate_mode>
@@ -353,7 +374,6 @@ recheck_bypass() {
 # exits 3 if head or base moves, exits 1 on other failures.
 merge_release_pr() {
     local root=$1 owner=$2 repo=$3 base=$4 branch=$5 pr_num=$6 base_sha=$7 pr_head=$8 tag=$9 pr_url=${10} gate_mode=${11} shown_user=${12}
-    local refused="" refused_desc=""
     local retries=0 delay=${CODEO_RELEASE_MERGE_RETRY_DELAY:-5}
     local mout="" mrc=0 mlow="" pr_state="" pr_merged="" pr_head_now="" cur_base="" cur_head=""
     merged_sha=""
@@ -393,17 +413,7 @@ merge_release_pr() {
             [[ $cur_base == "$base_sha" ]] || die_moved "origin/$base moved from ${base_sha:0:7} to ${cur_base:0:7} while retrying merge; nothing merged"
             [[ $cur_head == "$pr_head" ]] || die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} while retrying merge; nothing merged"
             if ! recheck_bypass "$shown_user" "$tag" "$root" "$owner/$repo" "$base" "$pr_num" "$pr_head" "$gate_mode"; then
-                refused="PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON"
-                # codeo/gate is already success; GitHub limits a description to 140 characters.
-                if [[ $gate_mode == local ]]; then
-                    refused_desc="not merged: $GATE_BYPASS_REASON"
-                    gh api -X POST "repos/$owner/$repo/statuses/$pr_head" \
-                        -f state=error \
-                        -f context="codeo/gate" \
-                        -f "description=${refused_desc:0:140}" >/dev/null ||
-                        refused+="; could not replace the codeo/gate success status on ${pr_head:0:12}"
-                fi
-                die "$refused"
+                refuse_approved_merge "$owner/$repo" "$pr_head" "$gate_mode"
             fi
             continue
         fi
@@ -902,7 +912,7 @@ main() {
         die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} since gate validation; re-run 'codeo release $tag'"
 
     recheck_bypass "$bypass_user" "$tag" "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" ||
-        die "PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON"
+        refuse_approved_merge "$owner/$repo_name" "$pr_head" "$eff_gate_mode"
     if [[ $eff_gate_mode == local ]]; then
         gh api -X POST "repos/$owner/$repo_name/statuses/$pr_head" \
             -f state=success \

@@ -163,11 +163,11 @@ An author cannot approve their own pull request, so on a repository where one pe
 | No team | A `team` in `.codeo/config.json` that is not `null`. |
 | `gate.requireApproval` is off | It is active (see [Configuration](configuration.md)). |
 | Solo | The collaborators list does not hold exactly one user (not a bot) with push access. |
-| The review rules can be bypassed | No ruleset on the base branch has a pull request rule (a review required by classic branch protection alone is refused), or the account cannot bypass every ruleset that has one. |
+| The review rules can be bypassed | No ruleset on the base branch has a pull request rule (a review required by classic branch protection alone is refused), or any ruleset that has one cannot be bypassed by the account. |
 | The bypass skips nothing unchecked | A ruleset the account can bypass holds a rule other than pull request, required status checks, non-fast-forward or deletion. |
 | `codeo/gate` stays required | No ruleset on the base branch requires it, or one that does has a bypass actor. |
 | No open review thread | Any unresolved thread. |
-| Required checks passed | A required check other than `codeo/gate` (from the rulesets, classic branch protection, or GitHub's own required mark on the pull request) has not reported on the head, or has any result other than success. |
+| Required checks passed | A required check other than `codeo/gate` (from the rulesets, classic branch protection, or GitHub's own required mark on the pull request) has not reported on the head, or has any result other than success. A check pinned to an app must be reported by a check run of that app. |
 
 The conditions are read from GitHub each time they are checked. Anything that cannot be read (an API error, a 403, a missing field) counts as a condition that does not hold. Reading a ruleset's bypass list takes an account with admin access. Required CI checks must have succeeded before the run starts, because the first check comes before any gate runs.
 
@@ -185,11 +185,15 @@ A run checks at three points: before the first status write; again with the base
 
 A refusal exits 2, keeps the queue label and posts no comment. Before the first status write it writes no status; after it, `codeo/gate` becomes `error` with the reason. `next` and `watch` skip a pull request that would be refused, and also judge a pull request awaiting review by the freshly fetched base branch's config, so a checkout that is behind does not pick it again and again. `--dry-run`, `--no-merge` and `codeo gate queue` run none of these checks.
 
-`codeo release` applies the same guard, because GitHub applies an admin's bypass to its REST merge without being asked. It reads the config from the base branch, and under `gate.mode` `github` does not ask for `codeo/gate`. It checks before the full gate run, again after you approve, and before each retried merge. The release summary shows the bypass, and a release that comes to need a bypass the summary did not show is refused. A refused retry under `gate.mode` `local` replaces the `codeo/gate` `success` with `error`. `--dry-run` and `--prepare-only` skip the guard.
+`codeo release` applies the same guard, because GitHub applies an admin's bypass to its REST merge without being asked. It reads the config from the base branch, and when the effective mode is `github` it does not ask for `codeo/gate`. It checks before the full gate run, again after you approve, and before each retried merge. The release summary shows the bypass, and a release that comes to need a bypass the summary did not show is refused.
+
+A refused release leaves its pull request open. A refusal at the first check writes no status. A refusal after you approve, or before a retried merge, posts `codeo/gate` `error` with `not merged: <reason>` when the effective mode is `local`, and no status when it is `github`. `--dry-run` and `--prepare-only` skip the guard.
+
+Under a solo review rule with required CI checks, the first `codeo release` of a version refuses at the first check, because CI has only just started on the pull request it opens. Re-run the same command once CI has finished.
 
 Limits:
 
-- A release pull request that is already `APPROVED` is merged by REST without these checks.
+- A release pull request that is already `APPROVED`, or needs no review (an empty `reviewDecision`), is merged by REST without these checks.
 - Classic branch protection contributes only its required check contexts. Its other rules (required signatures, for example) are not inspected, and an admin merge skips them.
 - The gate that runs is the installed codeo, not the pull request's copy.
 
@@ -250,8 +254,8 @@ stateDiagram-v2
 | `pending` | `re-validation pending` | The head or `origin/main` moved (exit 3). |
 | `pending` | `validated with --no-merge; not merged` | A `--no-merge` run passed. |
 | `failure` | `gate <name> failed` | A gate failed, or the trial merge conflicted (exit 1). |
-| `success` | `all gates passed` | Only in a merging run, after the last re-check of the head and `origin/main`, just before `gh pr merge`. `codeo release` also posts it under `gate.mode` `local`, after the engineer approves the release. |
-| `error` | `run stopped before the merge; not merged`, or `not merged: <reason>` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. A required review that cannot be bypassed after the first status write (see [A solo repository that requires a review](#a-solo-repository-that-requires-a-review)) posts `not merged: <reason>`. A head or `origin/main` that moves at the merge (exit 3) posts `pending` instead. |
+| `success` | `all gates passed` | Only in a merging run, after the last re-check of the head and `origin/main`, just before `gh pr merge`. `codeo release` also posts it when the effective mode is `local`, after the engineer approves the release. |
+| `error` | `run stopped before the merge; not merged`, or `not merged: <reason>` | The run ends with exit 4, or stops with a non-zero exit after `success` and before the merge. A required review that cannot be bypassed after the first status write (see [A solo repository that requires a review](#a-solo-repository-that-requires-a-review)) posts `not merged: <reason>`. A head or `origin/main` that moves at the merge (exit 3) posts `pending` instead. `codeo release` posts `not merged: <reason>` when it refuses a merge the engineer approved and the effective mode is `local`. |
 
 ### Live progress and `codeo gate status`
 

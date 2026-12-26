@@ -323,7 +323,7 @@ EOF
 set -euo pipefail
 echo "gate $*" >>"${STUB_LOGDIR:?}/gate.log"
 if [[ "${1:-}" == "settings" ]]; then
-    echo "mode=local"
+    echo "mode=${STUB_GATE_MODE:-local}"
     exit 0
 fi
 echo "codeo gate: all 167 linux tests and 29 macOS tests passed"
@@ -754,6 +754,15 @@ STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_GATE_OPEN_THREAD=1 CODEO_RELEASE_CONFI
 assert_eq "rc" 1 "$rc"
 assert_contains "first check passed" "will be bypassed" "$out"
 assert_contains "msg" "PR #777 needs a review the release cannot bypass: PR #777 has an unresolved review thread" "$err"
+assert_contains "last status" "state=error" "$(grep '/statuses/' "$logdir/gh.log" | tail -n 1 || true)"
+assert_contains "status reason" "description=not merged: PR #777 has an unresolved review thread" "$(cat "$logdir/gh.log")"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+case_name="blocked_after_approval_github_mode"
+make_fixture c27 1.9.0 "- Fixed bug (#608)." false
+STUB_GATE_MODE=github STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_GATE_OPEN_THREAD=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "unresolved review thread" "$err"
 assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
 assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
 
@@ -793,7 +802,9 @@ make_fixture c24 1.9.0 "- Fixed bug (#608)." false
 STUB_GATE_REQUIRE_REVIEW=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
 assert_eq "rc" 1 "$rc"
 assert_contains "msg" "re-run 'codeo release v1.9.1'" "$err"
-assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
+assert_not_contains "not a bypass failure" "cannot bypass" "$err"
+assert_contains "last status" "state=error" "$(last_status)"
+assert_contains "status reason" "description=not merged: the release summary did not show the bypass" "$(last_status)"
 assert_eq "no merge attempt" 0 "$(puts)"
 
 case_name="review_required_before_retried_merge_refused"
@@ -801,6 +812,7 @@ make_fixture c25 1.9.0 "- Fixed bug (#608)." false
 STUB_MERGE_LAG_ONCE=1 STUB_LAG_REQUIRE_REVIEW=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
 assert_eq "rc" 1 "$rc"
 assert_contains "msg" "re-run 'codeo release v1.9.1'" "$err"
+assert_not_contains "not a bypass failure" "cannot bypass" "$err"
 assert_eq "one merge attempt" 1 "$(puts)"
 assert_contains "last status" "state=error" "$(last_status)"
 
