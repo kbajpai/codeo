@@ -32,6 +32,10 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
+      - name: Install mandoc for man page lint checks
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends mandoc
       - name: Run test shard ${{ matrix.shard }} of 6
         run: bash tests/run.sh --shard ${{ matrix.shard }}/6
 

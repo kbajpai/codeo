@@ -117,6 +117,23 @@ canned 14 '* ? [a-z]* x'
 assert_eq "only glob characters and a stop word" "chore/14-z-x" "$(run_name 14)"
 assert_eq "nothing was created or expanded" "alpha.sh beta.sh x" "$(cd "$project" && ls | tr '\n' ' ' | sed 's/ $//')"
 
+case_desc="invalid issue number is rejected before github.sh"
+for bad_id in "../12" "12/comments" "abc" "#12"; do
+    status=0; out=$(run_name "$bad_id" 2>&1) || status=$?
+    assert_eq "bad issue id $bad_id exit" 1 "$status"
+    assert_contains "bad issue id $bad_id msg" "invalid issue number" "$out"
+done
+
+case_desc="invalid labelTypes values are rejected"
+canned 15 'Valid title' bug
+for bad_val in 'a*' '../evil' 'Bad' '123' '' 'a/b' 'a_b'; do
+    write_config "$(jq -nc --arg v "$bad_val" '"\"labelTypes\":{\"bug\":" + ($v | tojson) + "}"' | jq -r .)"
+    status=0; out=$(run_name 15 2>&1) || status=$?
+    assert_eq "bad labelType '$bad_val' exit" 1 "$status"
+    assert_contains "bad labelType '$bad_val' msg" "invalid labelTypes value" "$out"
+done
+write_config
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

@@ -32,7 +32,8 @@ without_board='{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch"
 printf '%s\n' "$with_board" > "$config"
 cd "$project_dir/repo"
 
-# The real gh applies --jq itself, so the stub answers with what the filter would have produced.
+# `gh api graphql` emits real GraphQL JSON pages (one per line of GH_STUB_ROWS, or raw
+# GH_STUB_GRAPHQL_JSON) so board.sh's piped `jq --arg owner "$owner"` filter runs for real.
 # Every call is appended to $GH_STUB_LOG for the cases to assert on.
 cat > "$stub_bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -42,7 +43,32 @@ if [[ -n ${GH_STUB_NO_SCOPE:-} ]]; then
     exit 1
 fi
 case "$1 ${2:-}" in
-    "api graphql") printf '%b\n' "${GH_STUB_ROWS:?}" ;;
+    "api graphql")
+        if [[ "$*" == *"--jq"* ]]; then
+            echo "gh-stub: board.sh must not pass --jq to gh api graphql" >&2
+            exit 2
+        fi
+        if [[ -n ${GH_STUB_GRAPHQL_JSON:-} ]]; then
+            printf '%s\n' "$GH_STUB_GRAPHQL_JSON"
+            exit 0
+        fi
+        printf '%b\n' "${GH_STUB_ROWS:?}" | while IFS= read -r line; do
+            row=${line//$'\t'/$'\x1f'}
+            IFS=$'\x1f' read -r r_url r_item r_status r_pnum r_ptitle <<<"$row"
+            if [[ -z $r_url ]]; then
+                jq -nc '{data:{repository:{issue:null}}}'
+            elif [[ -z $r_item ]]; then
+                jq -nc --arg u "$r_url" '{data:{repository:{issue:{url:$u,projectItems:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[]}}}}}'
+            else
+                jq -nc --arg u "$r_url" --arg id "$r_item" --arg st "$r_status" --argjson pn "$r_pnum" \
+                    --arg pt "$r_ptitle" --arg ow "${GH_STUB_ROW_OWNER:-acme}" \
+                    '{data:{repository:{issue:{url:$u,projectItems:{pageInfo:{hasNextPage:false,endCursor:null},nodes:[{
+                        id:$id,
+                        project:{number:$pn,title:$pt,owner:{login:$ow}},
+                        fieldValueByName:(if $st == "" then null else {name:$st} end)
+                    }]}}}}}'
+            fi
+        done ;;
     # Answers per project: #2 has the five real options, #1 the same, #9 lacks "In review".
     "project field-list")
         if [[ -n ${GH_STUB_FIELDS_FAIL:-} && $3 == "$GH_STUB_FIELDS_FAIL" ]]; then
@@ -432,5 +458,31 @@ done
 CLAUDE_CODE_REMOTE=true run set 7 ready --from backlog
 [[ $rc -eq 1 && $err == *"unavailable in a web session"* ]] || fail "from_web: rc=$rc err=$err"
 [[ ! -s $GH_STUB_LOG ]] || fail "from_web called gh"
+
+# jq --arg owner filters strictly to board.owner and ignores cards owned by other logins;
+# board.sh never passes --jq to gh api graphql.
+GH_STUB_GRAPHQL_JSON='{"data":{"repository":{"issue":{"url":"https://github.com/acme/widgets/issues/7","projectItems":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"ITEM_OTHER","project":{"number":2,"title":"Other","owner":{"login":"other-org"}},"fieldValueByName":{"name":"Backlog"}},{"id":"ITEM_ACME","project":{"number":2,"title":"Acme - Kanban","owner":{"login":"acme"}},"fieldValueByName":{"name":"Ready"}}]}}}}}
+' run status 7
+[[ $rc -eq 0 && $out == Ready ]] || fail "owner_filter: rc=$rc out=$out err=$err"
+! grep -q "api graphql.*--jq" "$GH_STUB_LOG" || fail "owner_filter: board.sh still passed --jq to gh api graphql"
+
+# Invalid repo.owner, repo.name, and board.owner (jq injection, traversal, slash) fail before calling gh.
+for bad in '.' '..' 'acme") | env | "' 'acme/evil' 'bad owner'; do
+    jq --arg v "$bad" '.board.owner = $v' <<<"$with_board" >"$config"
+    run status 7
+    [[ $rc -eq 1 && $err == *"invalid board.owner"* ]] || fail "bad board.owner ($bad): rc=$rc err=$err"
+    [[ ! -s $GH_STUB_LOG ]] || fail "bad board.owner ($bad) still called gh"
+
+    jq --arg v "$bad" '.repo.owner = $v' <<<"$with_board" >"$config"
+    run status 7
+    [[ $rc -eq 1 && $err == *"invalid repo.owner"* ]] || fail "bad repo.owner ($bad): rc=$rc err=$err"
+    [[ ! -s $GH_STUB_LOG ]] || fail "bad repo.owner ($bad) still called gh"
+
+    jq --arg v "$bad" '.repo.name = $v' <<<"$with_board" >"$config"
+    run status 7
+    [[ $rc -eq 1 && $err == *"invalid repo.name"* ]] || fail "bad repo.name ($bad): rc=$rc err=$err"
+    [[ ! -s $GH_STUB_LOG ]] || fail "bad repo.name ($bad) still called gh"
+done
+printf '%s\n' "$with_board" > "$config"
 
 echo "board.test.sh: all cases passed"

@@ -24,6 +24,13 @@ case "${1:-}" in
             value=$(codeo_cfg_required "$key")
             [[ "$value" != TODO-set-me ]] || codeo_die "config.json: ${key#.} is still TODO-set-me"
         done
+        for key in .repo.owner .repo.name; do
+            value=$(codeo_cfg_required "$key")
+            codeo_valid_slug "$value" || codeo_die "config.json: invalid ${key#.}: $value"
+        done
+        if board_owner=$(codeo_cfg .board.owner); then
+            codeo_valid_slug "$board_owner" || codeo_die "config.json: invalid board.owner: $board_owner"
+        fi
         ;;
     *)
         codeo_die "usage: config.sh get <jq-filter> | validate"

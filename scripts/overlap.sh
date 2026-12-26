@@ -172,7 +172,8 @@ mine_out=$(changes "${given_head:-HEAD}") || exit 1
 mapfile -t mine < <(printf '%s' "$mine_out")
 
 if [[ -n $outside ]]; then
-    for p in "${mine[@]}"; do
+    for p in ${mine[@]+"${mine[@]}"}; do
+        [[ -n $p ]] || continue
         [[ $p == "$plans_dir"/* ]] && continue
         # `wiki:` lists page names, each the file wiki/<Page>.md — and only that file: the images
         # and diagram sources a page brings are listed under `files:`.
@@ -181,7 +182,7 @@ if [[ -n $outside ]]; then
             page=${page%.md}
             [[ " ${my_wiki[*]:-} " == *" $page "* ]] && continue
         fi
-        matches "$p" "${my_globs[@]}" || echo "$p"
+        matches "$p" ${my_globs[@]+"${my_globs[@]}"} || echo "$p"
     done
     exit 0
 fi

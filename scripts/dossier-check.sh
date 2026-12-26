@@ -83,8 +83,6 @@
 # of its input (none stops early), so no writer upstream of it dies of SIGPIPE under pipefail.
 set -euo pipefail
 
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/markdown.sh"
-
 steps=(issue init plan implement qc close)
 
 # ---------------------------------------------------------------------------------------------
@@ -480,23 +478,19 @@ route_of() {
     esac
 }
 
-# decision_of <file> <heading-line>: the round's last decision span, or nothing.
+# decision_of <file> <heading-line>: the round's last decision span outside fenced blocks, or nothing.
 decision_of() {
-    round_body_of "$1" "$2" | cut -f2- | spans_of | tail -n1
+    round_marked_of "$1" "$2" | awk -F'\t' '$2 == 0 { sub(/^[0-9]+\t0\t/, ""); print }' | spans_of | tail -n1
 }
 
-# last_round_clear <file>: status 0 when qc.md's last round is clear — qc-verdict.sh's reading
-# transcribed step for step (## Outcome to the next "## " line, round headings and spans found
-# with no regard to fences), so the two cannot disagree; the test holds them to it.
+# last_round_clear <file>: status 0 when qc.md's last round outside fenced blocks is clear —
+# matching qc-verdict.sh's fence-aware reading step for step, so the two cannot disagree; the test
+# holds them to it.
 last_round_clear() {
-    local outcome headings last_line round decision
-    outcome=$(codeo_md_section Outcome < "$1")
-    headings=$(grep -nE '^### Round [0-9]+' <<<"$outcome" || true)
-    [[ -n $headings ]] || return 1
-    last_line=$(tail -n1 <<<"$headings")
-    last_line=${last_line%%:*}
-    round=$(tail -n +"$last_line" <<<"$outcome")
-    decision=$(spans_of <<<"$round" | tail -n1)
+    local last_line decision
+    last_line=$(rounds_of "$1" | tail -n1 | cut -f1)
+    [[ -n $last_line ]] || return 1
+    decision=$(decision_of "$1" "$last_line")
     [[ -n $decision ]] || return 1
     is_clear_text "$(span_text "$decision")"
 }

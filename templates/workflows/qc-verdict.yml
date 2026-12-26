@@ -56,13 +56,16 @@ jobs:
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
-        run: >
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          fetch --no-tags origin "$HEAD_SHA"
+        run: |
+          GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" \
+          git fetch --no-tags origin "$HEAD_SHA"
 
       - name: Read the qc verdict
         env:
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CODEO_PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
         run: bash "$PLUGIN_DIR/scripts/qc-verdict.sh" "origin/$BASE_REF" "$HEAD_SHA"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 266
+# codeo-template: 268
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1289,7 +1289,8 @@ EXIT STATUS
   2   usage error, an invalid setting, a missing prerequisite, a refused PR, or the effective gate.mode is not local
   3   the PR head or the base branch moved during the run (nothing merged)
   4   infrastructure failure, such as: no codeo plugin found (also with a CODEO_HOST_MODE that is neither claude
-      nor agy and no CODEO_ROOT), gh or the network, shellcheck, an unreachable Mac or one without bash 4.3,
+      nor agy and no CODEO_ROOT), gh or the network, a suite's failed preflight (such as shellcheck), missing
+      or unreachable Docker for a container suite, an unreachable Mac or one without bash 4.3,
       a required review that did not run, a failed merge call, or (next and watch) a failed gate whose label gh could not remove
   75  another run holds the lock
   gate watch exits 0 on SIGINT or SIGTERM.
@@ -1403,7 +1404,7 @@ DESCRIPTION
 OPTIONS
   --rebuild   rebuild the container image instead of reusing it
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
-  --verbose   stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
+  --verbose   stream the raw build and start output live
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -1421,7 +1422,7 @@ ENVIRONMENT
   CODEO_REPO_URL  the repository codeo clones and records removals against
   CODEO_TRACK     the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT   the build context of the dev container image; it overrides the local checkout and the remote
-                  the image is built from the local checkout when codeo runs in a clone of this repository
+                  otherwise the image is built from the local checkout when codeo runs in a clone of this repository
                   that has .devcontainer/Dockerfile and is on the base branch,
                   and CODEO_REPO_URL is not set, else from the remote
   CODEO_NO_GH_AUTH
@@ -1560,7 +1561,7 @@ OPTIONS
                 .codeo/config.json); not for a sandbox
   --yes         answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
-  --verbose     stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
+  --verbose     stream the raw build and start output live
   --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) for this run
   --override <words>  act on another owner's worktree, or with --rebuild on another owner's container, anyway; the
                 words are recorded on the issue first
@@ -1580,7 +1581,7 @@ ENVIRONMENT
   CODEO_REPO_URL   the repository codeo clones and records removals against
   CODEO_TRACK      the tracker script that records workspaces, removals and overrides
   CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
-                   the image is built from the local checkout when codeo runs in a clone of this repository
+                   otherwise the image is built from the local checkout when codeo runs in a clone of this repository
                    that has .devcontainer/Dockerfile and is on the issue's branch,
                    and CODEO_REPO_URL is not set, else from the remote
   CODEO_WORKTREE_ROOT
@@ -1919,8 +1920,8 @@ OPTIONS
                 .codeo/config.json); not for a sandbox
   --yes        answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
-  --verbose    stream the raw build and start output live (not for a container a host service starts; it keeps its own default)
-  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) on local fallback
+  --verbose    stream the raw build and start output live (including through a host service)
+  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) on local fallback; refused when starting through a host service
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -2025,7 +2026,7 @@ DESCRIPTION
   first of: --engine (on go, issue and home), CODEO_HOST_MODE, the saved engine; else agy when
   ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, or agy is on PATH and claude is not; else claude.
   Under agy the dev container's scripts run for agy; codeo shell does not pass the engine into the shell.
-  A host service or pool host uses its own engine.
+  The engine in effect travels to a host service or pool host on start (an older host refuses until updated).
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
 OPTIONS
@@ -2194,7 +2195,7 @@ DESCRIPTION
   Print a completion script for the shell named, built from codeo's own help texts: Tab completes
   the commands, each command's options (including --color=auto|always|never) and, for codeo default,
   codeo engine, --engine, codeo project, codeo help, codeo completion, codeo serve, codeo shell,
-  codeo open and codeo gate (not run or config), their values. It offers
+  codeo open and codeo gate, their values. It offers
   nothing after a --, and it never runs codeo, docker, sbx or git. The install line
   and codeo update write the script to these files:
     bash  ~/.local/share/bash-completion/completions/codeo
@@ -2277,7 +2278,7 @@ comp_options() {
 # nor <. Continuation lines are joined. For serve, internal SSH-only verbs are omitted from user Tab completion.
 comp_values() {
     local page=$1 line cur_val="" cur_desc=""
-    local re='^  ([^-< ][^ ]*)  +(.*)$'
+    local re='^  ([^-< ][^ ]*)( [^ ]+)?  +(.*)$'
     local cont_re='^          +(.*)$'
     comp_emit_val() {
         [[ -n "$cur_val" ]] || return 0
@@ -2292,7 +2293,7 @@ comp_values() {
         if [[ "$line" =~ $re ]]; then
             comp_emit_val
             cur_val=${BASH_REMATCH[1]}
-            cur_desc=${BASH_REMATCH[2]}
+            cur_desc=${BASH_REMATCH[3]}
         elif [[ -n "$cur_val" && "$line" =~ $cont_re ]]; then
             cur_desc+=" ${BASH_REMATCH[1]}"
         else
@@ -2311,7 +2312,7 @@ comp_words() {
 # comp_single_value <cmd>: succeed when <cmd> takes at most one subcommand/value positional word.
 comp_single_value() {
     case "$1" in
-        help | default | engine | project | completion | serve | shell | open) return 0 ;;
+        help | default | engine | project | completion | serve | gate | shell | open) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -3634,7 +3635,11 @@ cmd_issue() {
                     [[ -z "$override_words" ]] || die "--override cannot reach $picked_host; run codeo issue $n $branch --override there"
                     local -a sargs=(start)
                     [[ "$proj_codename" == "$proj_builtin_codename" ]] || sargs+=(--project "$proj_codename")
-                    sargs+=(--runtime "$kind" "$picked_host" "$n" "$branch")
+                    sargs+=(--runtime "$kind" --engine "$engine")
+                    [[ -z "$rebuild" ]] || sargs+=(--rebuild)
+                    [[ -z "$allow_priv" ]] || sargs+=(--allow-privileged)
+                    ! verbose_on || sargs+=(--verbose)
+                    sargs+=("$picked_host" "$n" "$branch")
                     (cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${sargs[@]}")
                     exit $?
                 fi
@@ -6168,43 +6173,82 @@ go_start_container() {
     [[ "$proj_source" == builtin ]] || child_proj=(--project "$proj_codename")
     go_host=local go_name=""
     if [[ "$kind" == container || "$kind" == worktree ]]; then
-        errf=$(mktemp) || go_fail container "could not create a temporary file"
-        go_cap_file=$errf
-        local -a hl_args=(start "$n" "$branch")
-        [[ "$kind" != worktree ]] || hl_args+=(--runtime worktree)
-        [[ -z "$go_req_host" ]] || hl_args+=(--host "$go_req_host")
-        [[ -z "$go_req_caps" ]] || hl_args+=(--caps "$go_req_caps")
-        # home-launch.sh's output (stdout stays the three go lines) is captured; --verbose streams it as it comes.
-        go_run_captured "$errf" home_exec bash .devcontainer/scripts/home-launch.sh "${hl_args[@]}" || rc=$?
-        if [[ $rc -eq 0 ]]; then
-            line=$(grep -h -m1 '^home-launch: started on ' "$errf") || line=""
-            go_host=${line#home-launch: started on }
-            if [[ -z "$line" || -z "$go_host" ]]; then
+        if [[ -n "$go_allow_priv" && "$kind" == container ]]; then
+            local ping_hosts="" pline ph
+            errf=$(mktemp) || go_fail container "could not create a temporary file"
+            go_cap_file=$errf
+            rc=0
+            home_exec bash .devcontainer/scripts/home-launch.sh ping >"$errf" 2>&1 || rc=$?
+            if [[ $rc -eq 0 ]]; then
+                while IFS= read -r pline; do
+                    pline=${pline//$'\r'/}
+                    if [[ "$pline" == *": serve: ok" ]]; then
+                        ph=${pline%%: serve: ok}
+                        if [[ "$ph" == local ]] || serve_valid_name "$ph"; then
+                            ping_hosts="${ping_hosts:+$ping_hosts, }$ph"
+                        fi
+                    fi
+                done <"$errf"
+                rm -f "$errf"
+                go_cap_file=""
+                if [[ -n "$go_req_host" ]]; then
+                    go_fail container "--allow-privileged cannot be sent through the host service to $go_req_host; the branch is pushed: opt in via privileged.json on $go_req_host, or run codeo issue $n $branch --host $go_req_host --allow-privileged$go_engine_hint"
+                elif [[ -n "$ping_hosts" ]]; then
+                    go_fail container "--allow-privileged cannot be sent through the host service ($ping_hosts); the branch is pushed: opt in via privileged.json on the host, or run codeo issue $n $branch --allow-privileged${go_req_caps:+ --caps $go_req_caps}$go_engine_hint"
+                else
+                    go_fail container "--allow-privileged cannot be sent through the host service; the branch is pushed: opt in via privileged.json on the host, or run codeo issue $n $branch --allow-privileged${go_req_caps:+ --caps $go_req_caps}$go_engine_hint"
+                fi
+            elif [[ $rc -eq 127 ]]; then
+                go_note "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine"
+            elif [[ $rc -ne 3 ]]; then
+                reason=$(grep -h -E '^(home-launch|serve):' "$errf" | tail -n 1) || reason=""
                 if go_capture_tail "$errf"; then rm -f "$errf"; fi
                 go_cap_file=""
+                go_fail container "${reason:-home-launch.sh ping exited $rc}; the branch is pushed: retry with codeo issue $n $branch --allow-privileged$go_engine_hint"
             fi
-            [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the $kind; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
-            if [[ "$kind" == worktree ]]; then
-                go_name="$proj_codename-$n"
-            else
-                go_name=$(container_name "$n") || {
+            rm -f "$errf"
+            go_cap_file=""
+        else
+            errf=$(mktemp) || go_fail container "could not create a temporary file"
+            go_cap_file=$errf
+            local -a hl_args=(start "$n" "$branch")
+            [[ "$kind" != worktree ]] || hl_args+=(--runtime worktree)
+            [[ -z "$go_req_host" ]] || hl_args+=(--host "$go_req_host")
+            [[ -z "$go_req_caps" ]] || hl_args+=(--caps "$go_req_caps")
+            hl_args+=(--engine "$engine")
+            ! verbose_on || hl_args+=(--verbose)
+            # home-launch.sh's output (stdout stays the three go lines) is captured; --verbose streams it as it comes.
+            go_run_captured "$errf" home_exec bash .devcontainer/scripts/home-launch.sh "${hl_args[@]}" || rc=$?
+            if [[ $rc -eq 0 ]]; then
+                line=$(grep -h -m1 '^home-launch: started on ' "$errf") || line=""
+                go_host=${line#home-launch: started on }
+                if [[ -z "$line" || -z "$go_host" ]]; then
                     if go_capture_tail "$errf"; then rm -f "$errf"; fi
                     go_cap_file=""
-                    exit 1
-                }
+                fi
+                [[ -n "$line" && -n "$go_host" ]] || go_fail container "home-launch.sh did not say where it started the $kind; the branch is pushed: it may be running: enter it with codeo shell $n, or see codeo list"
+                if [[ "$kind" == worktree ]]; then
+                    go_name="$proj_codename-$n"
+                else
+                    go_name=$(container_name "$n") || {
+                        if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                        go_cap_file=""
+                        exit 1
+                    }
+                fi
+                return 0
             fi
-            return 0
-        fi
-        if [[ $rc -eq 127 ]]; then
-            go_note "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine"
-        elif [[ $rc -ne 3 ]]; then
-            reason=$(grep -h -E '^(home-launch|serve):' "$errf" | tail -n 1) || reason=""
-            if go_capture_tail "$errf"; then rm -f "$errf"; fi
+            if [[ $rc -eq 127 ]]; then
+                go_note "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine"
+            elif [[ $rc -ne 3 ]]; then
+                reason=$(grep -h -E '^(home-launch|serve):' "$errf" | tail -n 1) || reason=""
+                if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                go_cap_file=""
+                go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch$go_engine_hint"
+            fi
+            rm -f "$errf"
             go_cap_file=""
-            go_fail container "${reason:-home-launch.sh exited $rc}; the branch is pushed: retry with codeo issue $n $branch$go_engine_hint"
         fi
-        rm -f "$errf"
-        go_cap_file=""
     fi
     # A start that passed the gate and the ping and then runs here reads the Docker config on this machine, and the
     # login keychain can lock while init runs: re-check. The line is built here, not with keychain_line: a second
@@ -6683,11 +6727,15 @@ Without \fB\-\-caps\fR the tags are those of \fBworkspace.capabilities\fR in
 It exits 1 when no host matches.
 Neither applies to a sandbox: there the flags, and tags from the config,
 are a usage error.
-A start on a remote pool host sends the worker only the project, the kind,
-the issue and the branch (plus \-\-yes), so \-\-rebuild,
-\-\-allow\-privileged, \-\-engine and \-\-verbose do not reach it;
-likewise the last three do not reach a start that \fBcodeo go\fR makes
-through a host service or on a pool host.
+A start on a remote pool host forwards the engine in effect
+(\fB\-\-engine\fR), \fB\-\-rebuild\fR, \fB\-\-allow\-privileged\fR
+and \fB\-\-verbose\fR (including \fBCODEO_VERBOSE\fR) over ssh.
+A start that \fBcodeo go\fR makes through a host service forwards
+the engine in effect and \fB\-\-verbose\fR, and refuses
+\fB\-\-allow\-privileged\fR (naming the host; configure
+\fBprivileged.json\fR there or use \fBcodeo issue \-\-allow\-privileged\fR).
+An older host that rejects the forwarded flags fails with a message
+naming it and advising \fBcodeo update\fR.
 .IP
 With no \fB\-\-host\fR and no tags the workspace starts on this machine.
 For a container or worktree, \fBcodeo issue\fR refuses
@@ -7007,7 +7055,8 @@ when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set,
 or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not; else \fBclaude\fR.
 Under \fBagy\fR the dev container's scripts run for \fBagy\fR;
 \fBcodeo shell\fR does not pass the engine into the shell.
-A host service or pool host uses its own engine.
+The engine in effect travels to a host service or pool host on start
+(an older host refuses until updated).
 .TP
 \fBcodeo project\fR \fBadd\fR [\fIpath\fR] [\fB\-\-codename\fR \fIname\fR] \c
 [\fB\-\-repo\fR \fIowner/name\fR] [\fB\-\-base\fR \fIbranch\fR]
@@ -7104,7 +7153,10 @@ and warns when it cannot.
 parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR)
 and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR,
 \fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR),
-\fBlocal\fR first; \fBhosts \-\-plain\fR prints one "\fIname\fR
+\fBlocal\fR first; \fBSTATUS\fR is \fBup\fR, \fBtimeout\fR, \fBrefused\fR,
+\fBdown\fR or \fBunprobed\fR (when the controller cannot run the probe,
+with the reason on stderr).
+\fBhosts \-\-plain\fR prints one "\fIname\fR
 \fIuser\fR@\fIaddress\fR:\fIport\fR" line per host without probing,
 with "[\fIc1,c2\fR]" after it when the host has capability tags.
 .IP
@@ -7403,8 +7455,8 @@ and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR,
 \fBcodeo completion\fR,
 \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR
 (\fBhome\fR), \fBcodeo open\fR (\fBhome\fR)
-and \fBcodeo gate\fR (\fBnext\fR, \fBwatch\fR, \fBqueue\fR, \fBunqueue\fR,
-\fBstatus\fR and \fBsettings\fR, not \fBrun\fR or \fBconfig\fR),
+and \fBcodeo gate\fR (\fBrun\fR, \fBnext\fR, \fBwatch\fR, \fBqueue\fR,
+\fBunqueue\fR, \fBstatus\fR, \fBsettings\fR and \fBconfig\fR),
 and offers nothing after a \fB\-\-\fR.
 It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
 zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR
@@ -7442,8 +7494,9 @@ End of options; an argument after it that begins with \- is a usage error
 Allow committed base\-branch privileged \fBcontainer.*\fR options
 (\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run,
 without the opt\-in in \fBcodeo/privileged.json\fR
-(see \fBFILES\fR) (\fBissue\fR,
-\fBgo\fR local fallback); a container only.
+(see \fBFILES\fR) (\fBissue\fR, including over ssh to a pool host, and
+\fBgo\fR local fallback; refused when \fBgo\fR starts through a host service);
+a container only.
 .TP
 \fB\-\-base\fR \fIbranch\fR
 Supply or override the base branch (\fBproject add\fR, default \fBmain\fR).
@@ -7567,12 +7620,9 @@ Clear the saved default project (\fBproject use\fR).
 \fB\-\-verbose\fR, \fB\-\-full\fR
 With \fBhome\fR, \fBissue\fR and \fBgo\fR,
 \fB\-\-verbose\fR streams the raw build
-and start output live instead of capturing it.
-That applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to
-and to \fBcodeo issue\fR and \fBcodeo home\fR;
-a container started through a host service (a pool host,
-or a single\-host service on this machine) keeps the service's own default,
-and its failure output comes back through ssh into the capture.
+and start output live instead of capturing it,
+including on a remote pool host or through a host service
+(an older host refuses until updated).
 .IP
 With \fBlist\fR and \fBls\fR, either name shows extra columns (image, freshness,
 resources, lock), per\-container label and mount lines,
@@ -7623,11 +7673,12 @@ validation; nothing was merged.
 \fBgate\fR: an infrastructure failure, such as no codeo plugin found
 (as with a \fBCODEO_HOST_MODE\fR that is neither \fBclaude\fR nor \fBagy\fR
 and no \fBCODEO_ROOT\fR), \fBgh\fR
-or the network, \fBshellcheck\fR, an unreachable Mac
-or one without bash 4.3,
+or the network, a suite's failed preflight (such as \fBshellcheck\fR),
+missing or unreachable Docker for a container suite,
+an unreachable Mac or one without bash 4.3,
 a required review that did not run, the merge call itself,
 or, for \fBnext\fR and \fBwatch\fR, a failed gate whose label \fBgh\fR
-could not remove).
+could not remove.
 For \fBrelease\fR, no codeo plugin found.
 .TP
 .B 75
@@ -7696,7 +7747,8 @@ it overrides \fBgate.macHost\fR.
 The directory holding the scripts and sandbox clones
 (default \fB${XDG_DATA_HOME:\-~/.local/share}/codeo\fR,
 or \fB~/codeo\fR when that already exists as a
-directory and is not a git checkout).
+directory and is not a git checkout;
+for another registered project, its own codename replaces \fBcodeo\fR).
 .TP
 .B CODEO_HOME_CLONE
 The explicit fallback home checkout; without it \fBcodeo go\fR
@@ -7773,9 +7825,11 @@ and the per-owner \fBgh\fR, \fBgit\fR and \fBgemini\fR credential volumes
 \fBcodeo\-gemini\-\fIowner\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
-Seconds a pool host gets to answer a lookup
-or status call before it is abandoned and reads as \fBdocker did not answer\fR
-(a positive whole number; default 20, 0 and anything else is 20).
+Seconds a pool host gets to answer a lookup, \fBcodeo list\fR query
+or \fBcodeo serve hosts\fR probe before it is abandoned
+(reported as \fBdocker did not answer\fR for lookups and \fBlist\fR,
+or \fBtimeout\fR in \fBserve hosts\fR;
+a positive whole number; default 20, 0 and anything else is 20).
 .TP
 .B CODEO_PROGRESS
 When \fB0\fR, suppresses stderr progress output; when \fB1\fR,
@@ -7860,6 +7914,14 @@ The Docker configuration directory (default \fB$HOME/.docker\fR)
 that \fBcodeo go\fR reads on macOS, with a locked login keychain,
 to see whether \fBdocker\fR would need the keychain.
 .TP
+.B DOCKER_HOST
+Docker's daemon endpoint.
+When \fBcontainer.dockerSocket\fR is enabled in \fB.codeo/config.json\fR
+and \fBDOCKER_HOST\fR starts with \fBunix://\fR,
+\fBcodeo\-container.sh\fR mounts that socket path at
+\fB/var/run/docker.sock\fR in the issue container
+(otherwise \fB/var/run/docker.sock\fR).
+.TP
 .B GH_CONFIG_DIR
 \fBgh\fR's configuration directory, where \fBcodeo serve check\fR on macOS
 looks for \fBhosts.yml\fR
@@ -7932,9 +7994,11 @@ when it is an absolute path, else under \fB$HOME/.config\fR.
 .TP
 .B XDG_DATA_HOME
 Where \fBcodeo\fR keeps its default internal state directory
-(\fBcodeo\fR under it when it is an absolute path,
+(\fBcodeo\fR, or the targeted project's codename,
+under it when it is an absolute path,
 else under \fB$HOME/.local/share\fR) when \fBCODEO_HOME\fR is unset
-and legacy \fB~/codeo\fR is absent or a git checkout.
+and legacy \fB~/codeo\fR (or \fB~/\fIcodename\fR) is absent
+or a git checkout.
 .PP
 \fBcodeo\fR also sets these for the programs it runs; they are internal
 and not to be set by hand:
@@ -7955,7 +8019,8 @@ and the \fBcontainer.*\fR options of issue containers.
 .B $CODEO_HOME
 Default \fB${XDG_DATA_HOME:\-~/.local/share}/codeo\fR
 (or legacy \fB~/codeo\fR when it already exists as a
-directory and is not a git checkout).
+directory and is not a git checkout;
+another registered project uses its own codename).
 Holds \fBcodeo\-container.sh\fR, \fBcodeo\-host.sh\fR, \fBcodeo\-track.sh\fR,
 \fBcodeo\-serve.sh\fR, \fBcodeo\-pool.sh\fR and \fBcodeo\-sandbox.sh\fR,
 the sandbox clones, and \fB.lookup.git\fR,

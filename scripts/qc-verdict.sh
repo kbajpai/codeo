@@ -1,28 +1,37 @@
 #!/usr/bin/env bash
-# Reads a pull request's qc verdict from the archived dossiers its diff adds or changes, and fails
-# closed on a live dossier the head still carries. This is the qc-verdict required check; its
-# verdict-line pattern is transcribed here, not re-derived.
+# Reads a pull request's qc verdict from the archived dossiers its diff adds or changes, enforces
+# scripts/dossier-check.sh and scripts/overlap.sh --outside on delivered dossiers, fails closed on
+# a live dossier the head still carries, and optionally fails closed when qc.requireDossier is true
+# on the base branch and a non-exempt PR lacks an archived qc.md. This is the qc-verdict required
+# check; its verdict-line pattern is transcribed here, not re-derived.
 #
-#   qc-verdict.sh <base> <head>
+#   qc-verdict.sh <base> <head> [--author <login>]
 #       Run from the repo root; <base>/<head> are any commit-ish (the merge base of the two is
 #       used, so a required check can pass the PR's head and its target branch tip directly).
+#       --author <login> (or CODEO_PR_AUTHOR) supplies the PR author login for qc.exemptActors.
 #       Prints one "qc-verdict: ..." line per judged dossier on stdout, one per archived
 #       done/<N>/ the diff touches without adding or changing its qc.md ("not judged"), or
 #       "qc-verdict: no archived dossier in this PR" when the diff adds, modifies or renames
-#       nothing under a numeric done/<N>/ -- a PR that only deletes there reports the same -- and
-#       exits 0.
-#       An archive this PR adds or renames into place (its done/<N>/plan.md is added or renamed in
-#       the diff; one it only edits is history, not judged) whose plan.md has a "### Round <k>"
-#       (k >= 2) in its "## Outcome" also fails when its footprint omits a path the diff
-#       changes (overlap.sh --outside), reported as
-#       "<state>/done/<N>/plan.md: round <k> footprint omits: <paths>"; one-round plans and archives
-#       with no plan.md are not checked.
+#       nothing under a numeric done/<N>/ (and qc.requireDossier is false) -- a PR that only
+#       deletes there reports the same -- and exits 0.
+#       Every judged archive (its done/<N>/qc.md is added, modified or renamed in the diff) and
+#       every delivered archive (its done/<N>/plan.md is added or renamed into place) is checked
+#       with scripts/dossier-check.sh against the dossier files committed at <head> (failing on
+#       any FAIL finding; benign drift findings exit 0).
+#       Every delivered archive whose plan.md is added or renamed into place (round >= 1, including
+#       unheaded 1-round plans) also fails when its footprint omits a path the diff changes
+#       (overlap.sh --outside), reported as
+#       "<state>/done/<N>/plan.md: round <k> footprint omits: <paths>".
+#       When qc.requireDossier is true in <base>'s .codeo/config.json (never read from <head>), a
+#       PR with no judged done/<N>/qc.md fails closed unless the PR author matches qc.exemptActors
+#       (case-insensitively) or every changed path matches qc.exemptGlobs.
 #       Every failure reason goes to stderr, naming the file; every file is checked and every
 #       failure reported before the non-zero exit.
 set -euo pipefail
 
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
-source "$(dirname "${BASH_SOURCE[0]}")/../lib/markdown.sh"
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+source "$script_dir/../lib/env.sh"
+source "$script_dir/../lib/markdown.sh"
 # state_rel is a git pathspec relative to the repo root; from a subdirectory it would match nothing.
 [[ -n $CODEO_PROJECT_ROOT ]] || codeo_die "not inside a git repository"
 cd "$CODEO_PROJECT_ROOT"
@@ -32,19 +41,91 @@ cd "$CODEO_PROJECT_ROOT"
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 state_re=${state_rel//./\\.}
 
-if [[ $# -ne 2 ]]; then
-    echo "usage: qc-verdict.sh <base> <head>" >&2
+usage() {
+    echo "usage: qc-verdict.sh <base> <head> [--author <login>]" >&2
     exit 1
-fi
+}
 
-base_ref=$1
-head_ref=$2
+author_arg=""
+pos_args=()
+while (($# > 0)); do
+    case $1 in
+        --author)
+            (($# >= 2)) || usage
+            author_arg=$2
+            shift 2
+            ;;
+        --author=*)
+            author_arg=${1#--author=}
+            shift
+            ;;
+        -*)
+            usage
+            ;;
+        *)
+            pos_args+=("$1")
+            shift
+            ;;
+    esac
+done
+((${#pos_args[@]} == 2)) || usage
+
+base_ref=${pos_args[0]}
+head_ref=${pos_args[1]}
+pr_author=${author_arg:-${CODEO_PR_AUTHOR:-}}
 base=$(git merge-base "$base_ref" "$head_ref")
+
+work_dir=$(mktemp -d)
+trap 'rm -rf "$work_dir"' EXIT
 
 failures=0
 fail() {
     echo "qc-verdict: $*" >&2
     failures=$((failures + 1))
+}
+
+# unfence_outcome: reads a markdown document on stdin and prints the non-fenced body of its
+# '## Outcome' section via the shared fence-aware parser (lib/markdown.sh).
+unfence_outcome() {
+    codeo_md_section Outcome
+}
+
+# glob_to_regex <glob>: translates a repo-relative path glob (scope.sh semantics: * within segment,
+# ? one non-/ char, ** across segments, **/ optional directory prefix) to an anchored ERE.
+glob_to_regex() {
+    local glob=$1 re='' i=0 c n=${#1}
+    while ((i < n)); do
+        c=${glob:i:1}
+        case $c in
+            '*')
+                if [[ ${glob:i:2} == '**' ]]; then
+                    if [[ ${glob:i+2:1} == '/' ]]; then
+                        re+='(.*/)?'
+                        i=$((i + 3))
+                    else
+                        re+='.*'
+                        i=$((i + 2))
+                    fi
+                    continue
+                fi
+                re+='[^/]*'
+                ;;
+            '?') re+='[^/]' ;;
+            '.' | '[' | ']' | '(' | ')' | '{' | '}' | '+' | '^' | '$' | '|' | '\') re+="\\$c" ;;
+            *) re+=$c ;;
+        esac
+        i=$((i + 1))
+    done
+    printf '^%s$' "$re"
+}
+
+matches_any_regex() {
+    local path=$1 re
+    shift
+    for re in "$@"; do
+        [[ $path =~ $re ]] && return 0
+    done
+    return 1
 }
 
 # A live dossier means close has not archived it yet, or a review send-back moved it
@@ -75,9 +156,10 @@ while IFS= read -r path; do
     [[ -n $path ]] || continue
     content=$(git show "$head_ref:$path")
 
-    # The '## Outcome' section, up to (not including) the next top-level '# ' or '## ' heading,
-    # ignoring fenced code blocks so quoted examples cannot spoof headings or verdicts.
-    outcome=$(codeo_md_section Outcome <<<"$content")
+    # The '## Outcome' section, fence-aware (lib/markdown.sh), up to (not including) the next
+    # level-1 or level-2 heading outside fenced blocks. A line starting '### ' (three '#') does
+    # not match '^##? ', so the round headings inside stay in scope while fenced examples are stripped.
+    outcome=$(unfence_outcome <<<"$content")
 
     round_headings=$(grep -nE '^### Round [0-9]+' <<<"$outcome" || true)
     if [[ -z $round_headings ]]; then
@@ -96,9 +178,9 @@ while IFS= read -r path; do
     # "**Routing: …**", at a line's start or mid-line. The label must sit inside the bold: text
     # like "The verdict is **clear**" or "**Verdict:** clear" is not a decision span (the latter
     # reads as the empty span "**Verdict:**", which fails closed as not clear). Matched on the
-    # raw text, so an unbolded mention ("Round 1's verdict: clear") is not a decision. The last
-    # span in the round decides. Lines are joined first, so a span wrapped over two lines is
-    # still one span.
+    # raw text outside fenced blocks, so an unbolded mention ("Round 1's verdict: clear") or a
+    # fenced example is not a decision. The last span in the round decides. Lines are joined first,
+    # so a span wrapped over two lines is still one span.
     spans=$(tr '\n' ' ' <<<"$round" \
         | grep -o -i -E '\*\*(verdict|routing)( then)?:[^*]*\*\*' \
         || true)
@@ -123,9 +205,9 @@ done <<<"$judged"
 # Every numeric archive the diff adds, modifies or renames a file under — same filter as
 # `judged`, so a PR that only deletes under done/ reports nothing here either. An archive that is
 # touched but whose qc.md is not in the diff is named, not judged: reporting "no archived
-# dossier" for it read as if nothing were touched at all. Not failing
-# here is by design. Of these, only the archives the PR delivers (`delivered`, below) are
-# footprint-checked.
+# dossier" for it read as if nothing were touched at all. Not failing here is by design when
+# qc.requireDossier is false. Of these, every delivered archive (`delivered`, below) is
+# footprint-checked, and every judged or delivered archive is verified with dossier-check.sh.
 if ! changed=$(git diff --name-only --diff-filter=AMR "$base" "$head_ref" -- "$state_rel/done/" 2>&1); then
     fail "cannot read the diff of $base..$head_ref: ${changed##*$'\n'}"
     changed=
@@ -137,27 +219,63 @@ if ! changed=$(git diff --name-only --diff-filter=AR "$base" "$head_ref" -- ":(g
     changed=
 fi
 delivered=$(sed -nE "s#^$state_re/done/([0-9]+)/plan\\.md\$#\\1#p" <<<"$changed" | sort -un)
+
 for n in $touched; do
-    # A re-planned archive (its plan.md's '## Outcome' has a '### Round <k>' heading, k >= 2) must
-    # have a footprint that still covers every path the branch changes: a later round's block is
-    # the union, so a path outside every `files` glob was never planned for.
-    if grep -qxF "$n" <<<"$delivered" && plan=$(git show "$head_ref:$state_rel/done/$n/plan.md" 2>/dev/null); then
-        plan_round=$(codeo_md_section Outcome <<<"$plan" | awk '
-            /^### Round [0-9]+/ { k = $3 + 0; if (k > max) max = k }
-            END { print max + 0 }
-        ')
-        if ((plan_round >= 2)); then
-            # A failing overlap.sh is a failure of its own, named and collected, not an abort.
-            if ! omitted=$(bash "$(dirname "${BASH_SOURCE[0]}")/overlap.sh" --outside "$n" --base "$base" --head "$head_ref"); then
-                fail "$state_rel/done/$n/plan.md: footprint check failed (overlap.sh exited non-zero)"
-            else
-                omitted=$(tr '\n' ' ' <<<"$omitted")
-                omitted=${omitted% }
-                [[ -z $omitted ]] || fail "$state_rel/done/$n/plan.md: round $plan_round footprint omits: $omitted"
+    is_judged=0
+    is_delivered=0
+    grep -qxF "$state_rel/done/$n/qc.md" <<<"$judged" && is_judged=1
+    grep -qxF "$n" <<<"$delivered" && is_delivered=1
+
+    # Run scripts/dossier-check.sh on every judged or delivered archive, extracting its dossier
+    # files strictly from <head_ref> into a scratch directory (never touching the working tree).
+    # Only FAIL findings (exit 1) or usage errors (exit >= 2) fail qc-verdict; benign drift
+    # (such as intake issue.md header/section drift) exits 0 and passes.
+    if ((is_judged || is_delivered)); then
+        dossier_tmp="$work_dir/done-$n"
+        mkdir -p "$dossier_tmp"
+        extracted=0
+        for step in issue init plan implement qc close; do
+            if git cat-file -e "$head_ref:$state_rel/done/$n/$step.md" 2>/dev/null; then
+                git show "$head_ref:$state_rel/done/$n/$step.md" >"$dossier_tmp/$step.md"
+                extracted=1
+            fi
+        done
+        if ((extracted)); then
+            dc_rc=0
+            dc_out=$(bash "$script_dir/dossier-check.sh" "$dossier_tmp" 2>&1) || dc_rc=$?
+            if ((dc_rc == 1)); then
+                dc_reported=0
+                while IFS= read -r dc_line; do
+                    [[ $dc_line == "FAIL "* ]] || continue
+                    fail "$state_rel/done/$n/${dc_line#FAIL }"
+                    dc_reported=1
+                done <<<"$dc_out"
+                ((dc_reported)) || fail "$state_rel/done/$n: dossier-check failed"
+            elif ((dc_rc != 0)); then
+                fail "$state_rel/done/$n: dossier-check failed (exit $dc_rc): ${dc_out%%$'\n'*}"
             fi
         fi
     fi
-    grep -qxF "$state_rel/done/$n/qc.md" <<<"$judged" && continue
+
+    # Every delivered archive (its plan.md is added or renamed into place, round >= 1, including an
+    # unheaded 1-round plan) must have a footprint covering every path the branch changes.
+    if ((is_delivered)) && plan=$(git show "$head_ref:$state_rel/done/$n/plan.md" 2>/dev/null); then
+        plan_outcome=$(unfence_outcome <<<"$plan")
+        plan_round=$(awk '
+            /^### Round [0-9]+/ { k = $3 + 0; if (k > max) max = k }
+            END { print (max >= 1 ? max : 1) }
+        ' <<<"$plan_outcome")
+        # A failing overlap.sh is a failure of its own, named and collected, not an abort.
+        if ! omitted=$(bash "$script_dir/overlap.sh" --outside "$n" --base "$base" --head "$head_ref"); then
+            fail "$state_rel/done/$n/plan.md: footprint check failed (overlap.sh exited non-zero)"
+        else
+            omitted=$(tr '\n' ' ' <<<"$omitted")
+            omitted=${omitted% }
+            [[ -z $omitted ]] || fail "$state_rel/done/$n/plan.md: round $plan_round footprint omits: $omitted"
+        fi
+    fi
+
+    ((is_judged)) && continue
     if git cat-file -e "$head_ref:$state_rel/done/$n/qc.md" 2>/dev/null; then
         echo "qc-verdict: $state_rel/done/$n touched, qc.md unchanged by this PR: not judged"
     else
@@ -165,7 +283,80 @@ for n in $touched; do
     fi
 done
 
-if [[ -z $touched ]] && ((!failures)); then
+# Optional fail-closed missing-dossier policy read strictly from the committed base branch config
+# (never from the PR head).
+require_dossier=false
+exempt_actors=()
+exempt_glob_res=()
+if git cat-file -e "$base_ref:$state_rel/config.json" 2>/dev/null; then
+    base_cfg=$(git show "$base_ref:$state_rel/config.json" 2>/dev/null || true)
+    if [[ -n $base_cfg ]] && jq -e 'type == "object" and has("qc") and .qc != null' <<<"$base_cfg" >/dev/null 2>&1; then
+        qc_check_err=""
+        if ! qc_check_err=$(jq -er '
+            if (.qc | type) != "object" then error(".qc must be an object")
+            elif (.qc | has("requireDossier")) and .qc.requireDossier != null and (.qc.requireDossier | type) != "boolean" then error("qc.requireDossier must be a boolean")
+            elif (.qc | has("exemptActors")) and .qc.exemptActors != null and ((.qc.exemptActors | type) != "array" or ([.qc.exemptActors[] | type == "string" and length > 0 and (test("[\\s]") | not)] | all | not)) then error("qc.exemptActors must be an array of non-empty logins")
+            elif (.qc | has("exemptGlobs")) and .qc.exemptGlobs != null and ((.qc.exemptGlobs | type) != "array" or ([.qc.exemptGlobs[] | type == "string" and length > 0 and (contains("\n") | not)] | all | not)) then error("qc.exemptGlobs must be an array of non-empty globs")
+            else (.qc.requireDossier // false | tostring) end
+        ' <<<"$base_cfg" 2>&1); then
+            fail "invalid qc config in $base_ref:$state_rel/config.json: ${qc_check_err%%$'\n'*}"
+        else
+            require_dossier=$qc_check_err
+            if [[ $require_dossier == true ]]; then
+                while IFS= read -r actor; do
+                    [[ -n $actor ]] && exempt_actors+=("$actor")
+                done < <(jq -r '.qc.exemptActors[]? // empty' <<<"$base_cfg")
+                while IFS= read -r g; do
+                    [[ -n $g ]] && exempt_glob_res+=("$(glob_to_regex "$g")")
+                done < <(jq -r '.qc.exemptGlobs[]? // empty' <<<"$base_cfg")
+            fi
+        fi
+    fi
+fi
+
+if [[ $require_dossier == true && -z $judged ]]; then
+    actor_exempt=0
+    if [[ -n $pr_author && ${#exempt_actors[@]} -gt 0 ]]; then
+        pr_author_lc=$(printf '%s' "$pr_author" | tr '[:upper:]' '[:lower:]')
+        for ea in "${exempt_actors[@]}"; do
+            ea_lc=$(printf '%s' "$ea" | tr '[:upper:]' '[:lower:]')
+            if [[ $pr_author_lc == "$ea_lc" ]]; then
+                actor_exempt=1
+                break
+            fi
+        done
+    fi
+    if ((actor_exempt)); then
+        if ((!failures)); then
+            echo "qc-verdict: exempt actor ($pr_author); no archived dossier required"
+        fi
+    else
+        diff_z="$work_dir/changed.z"
+        if ! git diff --name-only -z --no-renames "$base" "$head_ref" >"$diff_z" 2>/dev/null; then
+            fail "cannot read changed paths of $base..$head_ref"
+        else
+            non_exempt=()
+            while IFS= read -r -d '' p; do
+                [[ -n $p ]] || continue
+                if ((${#exempt_glob_res[@]} == 0)) || ! matches_any_regex "$p" "${exempt_glob_res[@]}"; then
+                    non_exempt+=("$p")
+                fi
+            done <"$diff_z"
+            if ((${#non_exempt[@]} == 0)); then
+                if ((!failures)); then
+                    echo "qc-verdict: all changed paths exempt; no archived dossier required"
+                fi
+            else
+                shown=$(printf '%s, ' "${non_exempt[@]:0:5}")
+                shown=${shown%, }
+                if ((${#non_exempt[@]} > 5)); then
+                    shown="$shown (+$((${#non_exempt[@]} - 5)) more)"
+                fi
+                fail "no archived $state_rel/done/<N>/qc.md in this PR (qc.requireDossier is true; non-exempt paths: $shown)"
+            fi
+        fi
+    fi
+elif [[ -z $touched ]] && ((!failures)); then
     echo "qc-verdict: no archived dossier in this PR"
 fi
 
