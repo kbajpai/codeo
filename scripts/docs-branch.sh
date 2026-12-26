@@ -7,7 +7,10 @@
 #
 #   docs-branch.sh open <dir>       <dir> must be absent or an empty directory. Fetches origin/<base>, adds a
 #                                   worktree at <dir> on a new branch docs/refresh-<YYYYmmdd-HHMMSS> from it,
-#                                   writes the marker and prints branch=<b> and dir=<d>.
+#                                   writes the marker and prints branch=<b> and dir=<d>. Exit 1 when that
+#                                   branch exists already (nothing is touched), or when the worktree cannot be
+#                                   added, as when a post-checkout hook fails: what the attempt left, directory
+#                                   and branch, is removed first and the one line says whether that worked.
 #   docs-branch.sh manpages <dir>   print the tracked *.1 .. *.8 files of <dir> that are roff (a line starting
 #                                   ".TH " or ".Dd ", on any line), one path per line; none prints nothing
 #                                   and exits 0. Reads only.
@@ -17,7 +20,11 @@
 #                                   "docs: binary file: <path> ..." line per file git takes for binary; the last
 #                                   line is "tree: <id>", the tree publish takes. Exit 3 and "docs: no change"
 #                                   when there is none. Before either, one "docs: ignored, not in the diff:
-#                                   <path>" line per path an ignore rule keeps out of the commit.
+#                                   <path>" line per path an ignore rule keeps out of the commit. With no change,
+#                                   and <branch> pushed earlier, a "docs: left on origin: <branch>, ..." line
+#                                   before "docs: no change" names it and the command that deletes it; nothing
+#                                   on origin is changed. Origin is asked; when it cannot be, the tracking ref
+#                                   decides.
 #   docs-branch.sh publish <dir> --confirmed --tree <id> --title <t> --body-file <f>
 #                                   stage, commit as <t>, push HEAD to the same-named branch of origin, create
 #                                   the pull request (github.sh pr create) and print its output. The tree <id> is
@@ -29,7 +36,8 @@
 #                                   another tree (the worktree changed since the diff), a commit hook changed
 #                                   the tree or added commits (the commit is undone), origin/<branch> has commits
 #                                   the worktree does not, a merge in progress, no marker or wrong branch.
-#                                   Exit 3: no change. Exit 21: push failed. Exit 22:
+#                                   Exit 3: no change, with the "left on origin" line as for diff. Exit 21: push
+#                                   failed. Exit 22:
 #                                   pushed, but the pull request failed (prints the compare URL). On 21 and 22 the
 #                                   worktree and its commit are kept, and the same publish may be run again.
 #                                   Exit 1 when origin has <branch> but it cannot be fetched.
@@ -96,11 +104,53 @@ no_change() {
     [[ $tree == "$start" ]]
 }
 
+# left_on_origin: at the no-change exit, name $branch when an earlier publish left it on origin; uses the
+# caller's dir and branch. The tracking ref decides when origin cannot be asked. Always returns 0.
+left_on_origin() {
+    local asked=0
+    to_origin ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || asked=$?
+    case $asked in
+        0) ;;
+        2) return 0 ;;
+        *) git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch" > /dev/null 2>&1 || return 0 ;;
+    esac
+    echo "docs: left on origin: $branch, pushed earlier and now with nothing to carry; when no pull request uses it, delete it with: git push origin --delete $branch"
+}
+
+# branch_exists <branch>: in the project.
+branch_exists() { git -C "$CODEO_PROJECT_ROOT" rev-parse -q --verify "refs/heads/$1" > /dev/null 2>&1; }
+
+# add_left <dir> <had-dir> <branch>: succeeds when a worktree add left something behind: the branch, anything
+# in <dir>, or <dir> itself when it was not there before.
+add_left() {
+    branch_exists "$3" || [[ -n $(ls -A "$1" 2>/dev/null) ]] || [[ $2 -eq 0 && -e $1 ]]
+}
+
+# add_failed <dir> <had-dir> <branch> <status> <output>: remove what a failed worktree add left (a failing
+# post-checkout hook leaves both the worktree and the branch) and exit 1. <branch> did not exist before.
+add_failed() {
+    local want=$1 had=$2 branch=$3 cause
+    cause=$(why "$5")
+    [[ -n $cause ]] || cause="git worktree add exited $4 with no message (a post-checkout hook may have refused)"
+    add_left "$want" "$had" "$branch" || fail 1 "cannot add the docs worktree: $cause"
+    if [[ -e $want ]]; then
+        git -C "$CODEO_PROJECT_ROOT" worktree remove --force "$want" > /dev/null 2>&1 || true
+    fi
+    git -C "$CODEO_PROJECT_ROOT" worktree prune > /dev/null 2>&1 || true
+    if branch_exists "$branch"; then
+        git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" > /dev/null 2>&1 || true
+    fi
+    ! add_left "$want" "$had" "$branch" \
+        || fail 1 "cannot add the docs worktree: $cause; could not remove $want or $branch"
+    fail 1 "cannot add the docs worktree: $cause; removed it and $branch"
+}
+
 open_worktree() {
     [[ $# -eq 1 ]] || usage
-    local want=$1 base branch out gitdir
+    local want=$1 base branch out gitdir had=0
     if [[ -e $want || -L $want ]]; then
         [[ -d $want && -r $want && -z $(ls -A "$want" 2>/dev/null) ]] || fail 2 "not an empty directory: $want"
+        had=1
     fi
     base=$(codeo_base_branch) || exit 1
     # Made absolute here: git -C would read a relative path from the project root.
@@ -108,8 +158,10 @@ open_worktree() {
     out=$(git -C "$CODEO_PROJECT_ROOT" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" 2>&1) \
         || fail 1 "cannot fetch origin/$base: $(why "$out")"
     branch=docs/refresh-$(date +%Y%m%d-%H%M%S)
+    # So that the branch is this run's own, and may be deleted when the add fails.
+    ! branch_exists "$branch" || fail 1 "$branch exists already; run open again"
     out=$(git -C "$CODEO_PROJECT_ROOT" worktree add --quiet --no-track -b "$branch" "$want" "refs/remotes/origin/$base" 2>&1) \
-        || fail 1 "cannot add the docs worktree: $(why "$out")"
+        || add_failed "$want" "$had" "$branch" "$?" "$out"
     if ! { gitdir=$(git -C "$want" rev-parse --absolute-git-dir 2>/dev/null) && : 2>/dev/null > "$gitdir/$marker"; }; then
         git -C "$CODEO_PROJECT_ROOT" worktree remove --force "$want" > /dev/null 2>&1 \
             && git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" > /dev/null 2>&1 \
@@ -155,6 +207,7 @@ show_diff() {
     stage
     ignored
     if no_change; then
+        left_on_origin
         echo "docs: no change"
         exit 3
     fi
@@ -264,6 +317,7 @@ publish() {
     stage
     [[ $tree == "$seen" ]] || fail 2 "the docs worktree changed since the diff was shown; run diff again"
     if no_change; then
+        left_on_origin
         echo "docs: no change"
         exit 3
     fi

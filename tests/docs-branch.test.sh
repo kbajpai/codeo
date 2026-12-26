@@ -525,6 +525,90 @@ git -C "$scratch/other$n" push -q origin main
 run remove "$wt"
 assert_eq "base moved on" "" "$(git -C "$repo" branch --list "$branch")"
 
+# post_checkout <script line>...: a post-checkout hook in $repo.
+post_checkout() {
+    printf '%s\n' '#!/bin/sh' "$@" > "$repo/.git/hooks/post-checkout"
+    chmod +x "$repo/.git/hooks/post-checkout"
+}
+
+case_desc=open_cleans_up_when_post_checkout_fails
+new_repo
+post_checkout 'exit 1'
+run open "$wt"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has cause "cannot add the docs worktree: git worktree add exited" "$err"
+assert_has removed "; removed it and docs/refresh-" "$err"
+assert_eq "no worktree" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+assert_eq "no branch" "" "$(git -C "$repo" branch --list 'docs/*')"
+assert_eq "one worktree" 1 "$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
+
+case_desc=open_names_the_hooks_own_message
+new_repo
+post_checkout 'echo "fatal: house rule" >&2' 'exit 1'
+run open "$wt"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has cause "cannot add the docs worktree: fatal: house rule; removed it and docs/refresh-" "$err"
+
+case_desc=open_never_deletes_a_branch_it_did_not_make
+new_repo
+printf '#!/bin/sh\necho 20260101-000000\n' > "$scratch/bin/date"
+chmod +x "$scratch/bin/date"
+git -C "$repo" branch docs/refresh-20260101-000000 main
+run open "$wt"
+rm "$scratch/bin/date"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has "says why" "docs/refresh-20260101-000000 exists already" "$err"
+assert_eq "branch kept" "$base_sha" "$(git -C "$repo" rev-parse -q --verify refs/heads/docs/refresh-20260101-000000 || true)"
+assert_eq "no worktree" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+
+# orphaned: a pushed branch whose pull request failed, with the edit then reverted; sets branch and refs.
+orphaned() {
+    changed
+    : > "$scratch/gh-fail"
+    publish
+    assert_eq "first publish rc" 22 "$rc"
+    refs=$(remote_refs)
+    git -C "$wt" show "$base_sha:docs/alpha.md" > "$wt/docs/alpha.md"
+}
+
+case_desc=diff_names_a_pushed_branch_with_nothing_to_carry
+orphaned
+left="docs: left on origin: $branch, pushed earlier and now with nothing to carry; when no pull request uses it, delete it with: git push origin --delete $branch"
+run diff "$wt" "$scratch/diff"
+assert_eq "diff rc" 3 "$rc"
+assert_eq "diff out" "$left"$'\n'"docs: no change" "$out"
+assert_eq "origin unchanged by diff" "$refs" "$(remote_refs)"
+run publish "$wt" --confirmed --tree "$(git -C "$wt" rev-parse "$base_sha^{tree}")" --title t --body-file "$scratch/body.md"
+assert_eq "publish rc" 3 "$rc"
+assert_eq "publish out" "$left"$'\n'"docs: no change" "$out"
+run remove "$wt"
+assert_eq "remove rc" 0 "$rc"
+assert_eq "worktree gone" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+assert_eq "origin unchanged" "$refs" "$(remote_refs)"
+
+case_desc=diff_names_a_pushed_branch_when_origin_cannot_be_asked
+orphaned
+git -C "$repo" remote set-url origin "$scratch/nowhere"
+run diff "$wt" "$scratch/diff"
+assert_eq rc 3 "$rc"
+assert_has line "docs: left on origin: $branch" "$out"
+
+case_desc=publish_reports_a_refusing_commit_hook
+changed
+printf '#!/bin/sh\nexit 1\n' > "$repo/.git/hooks/pre-commit"
+chmod +x "$repo/.git/hooks/pre-commit"
+refs=$(remote_refs)
+publish
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has "says why" "cannot commit in" "$err"
+assert_eq "worktree kept" 0 "$([[ -d $wt ]] && echo 0 || echo 1)"
+assert_eq "origin unchanged" "$refs" "$(remote_refs)"
+assert_eq "no pull request" "" "$(cat "$scratch/gh.log" 2>/dev/null || true)"
+
 case_desc=usage
 new_repo
 run frob
