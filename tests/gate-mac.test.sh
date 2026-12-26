@@ -55,7 +55,12 @@ wait_for() {
 }
 
 # is_alive <pid>: the process exists and is not a zombie
-is_alive() { [[ -d /proc/$1 ]] && ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null; }
+is_alive() {
+    local st
+    st=$(ps -o stat= -p "$1" 2>/dev/null) || return 1
+    st=${st//[[:space:]]/}
+    [[ -n $st && $st != Z* ]]
+}
 
 # wait_gone <pid>: waits (at most 10 s) for the process to end
 wait_gone() {
@@ -295,13 +300,22 @@ t_mac_runs_beside_the_linux_suite() {
 }
 
 t_a_mac_failure_stops_nothing_early_but_the_suite_failure_cancels_the_mac() {
-    local started=$scratch/mac-started
+    local pidfile=$scratch/mac-pid rpid job
     mac_world required "FAIL_TESTS=1" \
-        "tests/mac-check.sh=: >$started; for _ in \$(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done"
+        "tests/mac-check.sh=echo \$\$ >$pidfile.tmp && mv $pidfile.tmp $pidfile; for _ in \$(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done"
     gate_run run 7
     assert_eq "rc" 1 "$rc"
     assert_clean "after a suite failure with the mac running"
-    assert_eq "no mac-check left" "" "$(pgrep -f 'codeo-gate\.XXXXXX' || true)"
+    if [[ -s $stubs/ssh-remote.pids ]]; then
+        while IFS= read -r rpid; do
+            [[ -n $rpid ]] || continue
+            wait_gone "$rpid" || { echo "FAIL: $case_desc — remote shell $rpid still runs"; failures=$((failures + 1)); }
+        done <"$stubs/ssh-remote.pids"
+    fi
+    if [[ -s $pidfile ]]; then
+        job=$(cat "$pidfile")
+        wait_gone "$job" || { echo "FAIL: $case_desc — mac-check $job still runs"; failures=$((failures + 1)); }
+    fi
 }
 
 t_mac_temp_files_removed_after_term() {
@@ -468,7 +482,7 @@ cases=(
 )
 for c in "${cases[@]}"; do
     case_desc=$c
-    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/pkg" "$scratch/pkg2" "$scratch/bundle-only" "$scratch/mac-started" "$scratch/remote-started" "$scratch/mac-pid" "$scratch/mac-done" "$scratch/pkg.tar" "$scratch/stdin"
+    rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/pkg" "$scratch/pkg2" "$scratch/bundle-only" "$scratch/mac-started" "$scratch/remote-started" "$scratch/mac-pid" "$scratch/mac-pid.tmp" "$scratch/mac-done" "$scratch/pkg.tar" "$scratch/stdin"
     [[ -z ${GATE_TRACE:-} ]] || echo "case $c" >&2
     "$c"
 done

@@ -544,29 +544,39 @@ t_term_mid_gate_cleans_up() {
     }
 }
 
+pid_is_sleep() {
+    local info
+    info=$(ps -o stat=,args= -p "$1" 2>/dev/null) || return 1
+    info=${info#"${info%%[![:space:]]*}"}
+    [[ $info != Z* && $info == *"sleep 61.457"* ]]
+}
+
 t_term_kills_the_gates_grandchildren() {
     gate_setup '{"mode":"local"}'
-    local ready=$scratch/gc.ready pid
+    local pidfile=$scratch/gc.pid pid gpid=''
     # a real sleep is needed: the stub sleep on the gate PATH exits at once
-    gate_pr 7 "tests/run.sh=bash -c 'exec $(PATH="$scratch/mirror" command -v sleep) 61.457' & : >$ready; wait"
+    gate_pr 7 "tests/run.sh=bash -c 'echo \$\$ >\"$pidfile.tmp\" && mv \"$pidfile.tmp\" \"$pidfile\"; exec $(PATH="$scratch/mirror" command -v sleep) 61.457' & wait"
     (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 --dry-run >/dev/null 2>&1) &
     pid=$!
-    for _ in $(seq 1 200); do
-        [[ -e $ready ]] && break
+    for _ in $(seq 1 600); do
+        [[ -s $pidfile ]] && break
         read -r -t 0.05 _ <> <(:) || true
     done
-    assert_eq "suite is running" yes "$([[ -e $ready ]] && echo yes || echo no)"
-    for _ in $(seq 1 100); do
-        pgrep -f 'sleep 61.457' >/dev/null && break
-        read -r -t 0.05 _ <> <(:) || true
-    done
-    assert_eq "grandchild alive before TERM" yes "$(pgrep -f 'sleep 61.457' >/dev/null && echo yes || echo no)"
+    assert_eq "suite is running" yes "$([[ -s $pidfile ]] && echo yes || echo no)"
+    if [[ -s $pidfile ]]; then
+        gpid=$(<"$pidfile")
+        for _ in $(seq 1 600); do
+            pid_is_sleep "$gpid" && break
+            read -r -t 0.05 _ <> <(:) || true
+        done
+    fi
+    assert_eq "grandchild alive before TERM" yes "$([[ -n $gpid ]] && pid_is_sleep "$gpid" && echo yes || echo no)"
     kill -TERM "$pid"
     local wrc=0
     wait "$pid" || wrc=$?
     assert_eq "exit code" 143 "$wrc"
     assert_clean "after TERM with a grandchild"
-    assert_eq "grandchild gone" no "$(pgrep -f 'sleep 61.457' >/dev/null && echo yes || echo no)"
+    assert_eq "grandchild gone" no "$([[ -n $gpid ]] && pid_is_sleep "$gpid" && echo yes || echo no)"
     flock -n "$(state_dir)/gate.lock" true || {
         echo "FAIL: $case_desc — lock still held"
         failures=$((failures + 1))
