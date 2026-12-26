@@ -105,6 +105,7 @@ for a in "$@"; do
         --show-toplevel) cat "$d/toplevel" 2>/dev/null || exit 1; exit 0 ;;
         set-url) [[ ! -e "$d/seturl_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; exit 0 ;;
         fetch) [[ ! -e "$d/fetch_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; exit 0 ;;
+        ls-remote) [[ ! -e "$d/ls_remote_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; cat "$d/ls_remote_out" 2>/dev/null || true; exit 0 ;;
         get-url) cat "$d/origin" 2>/dev/null || exit 1; exit 0 ;;
         for-each-ref) [[ ! -e "$d/foreach_fail" ]] || exit 1; cat "$d/branches" 2>/dev/null || true; exit 0 ;;
         *:.codeo/*/init.md) b=${a%%:*}; b=${b#refs/heads/}; grep -qxF "$b" "$d/has" 2>/dev/null && exit 0 || exit 1 ;;
@@ -403,6 +404,20 @@ case "$1" in
         [[ "$*" != *refs/pull/* || ! -e "$d/prfetch_fail" ]] || exit 1
         if [[ "$sub" == config ]]; then
             cat "$d/g_config" 2>/dev/null || true
+            exit 0
+        fi
+        if [[ "$sub" == for-each-ref ]]; then
+            [[ "$sub" != "$(cat "$d/exec_fail" 2>/dev/null)" ]] || exit 1
+            cat "$d/g_for-each-ref" 2>/dev/null || printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa main\n'
+            exit 0
+        fi
+        if [[ "$sub" == rev-parse ]]; then
+            [[ "$sub" != "$(cat "$d/exec_fail" 2>/dev/null)" ]] || exit 1
+            cat "$d/g_rev-parse" 2>/dev/null || printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n'
+            exit 0
+        fi
+        if [[ "$sub" == cat-file ]]; then
+            cat "$d/g_cat-file" 2>/dev/null || true
             exit 0
         fi
         # once the pull-request head fetch ran: rev-list prints nothing when rev_pr_covered exists, and

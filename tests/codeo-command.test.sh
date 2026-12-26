@@ -1633,7 +1633,7 @@ t_usage_and_help_list_yes() {
     cm_run issue --help
     grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]"
+    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--allow-branch-container] [--override <words>]"
 }
 
 t_version_flags_print_the_constant() {
@@ -2834,25 +2834,48 @@ t_issue_branch_lookup_uses_scoped_helper() {
 }
 
 t_rm_proof_fetch_forwards_the_token_by_name() {
+    # Never inject host GH_TOKEN into a running issue container: when container fetch fails and host holds
+    # GH_TOKEN, verify local branch tips strictly on the host via `git ls-remote` with GH_TOKEN.
     cm_setup "$current"
     rm_stubs
-    # Simulate a private repo whose container lacks its own credentials, so the host-token fallback runs.
     touch "$cm_dir/fetch_unauth_fail"
-    GH_TOKEN=tok_secret123 cm_run rm 5 --container
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    local n
-    n=$(grep -c '^docker exec -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= .* git -c http\.proxy= -c http\.sslVerify=true -c core\.hooksPath=/dev/null -c core\.fsmonitor=false -C [^ ]* fetch ' "$cm_dir/calls") || true
-    [[ "$n" -eq 2 ]] || fail "want both proof fetches to forward the token with isolated config, got $n: $(cat "$cm_dir/calls")"
-    grep -q '^docker exec -e GH_TOKEN .*-e GIT_CONFIG_COUNT=2 ' "$cm_dir/calls" || fail "no GIT_CONFIG_COUNT pair: $(cat "$cm_dir/calls")"
-    [[ "$(grep -E '^docker exec ' "$cm_dir/calls" | grep -v ' fetch ' || true)" != *'GH_TOKEN'* ]] || fail "a non-fetch exec got GH_TOKEN"
+    printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\trefs/heads/main\n' >"$cm_dir/ls_remote_out"
+    printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa main\n' >"$cm_dir/g_for-each-ref"
+    STUB_GH_TOKEN=tok_secret123 cm_run rm 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "pushed branch: exit $cm_status, err: $cm_err"
+    ! grep -q -- '-e GH_TOKEN' "$cm_dir/calls" || fail "GH_TOKEN was injected into docker exec: $(cat "$cm_dir/calls")"
+    ! grep -q 'GH_TOKEN=tok_secret123' "$cm_dir/docker-env" || fail "GH_TOKEN entered docker exec environment: $(cat "$cm_dir/docker-env")"
+    grep -q '^git ls-remote ' "$cm_dir/calls" || fail "host git ls-remote did not run: $(cat "$cm_dir/calls")"
+    grep -q 'ls-remote .*GH_TOKEN=tok_secret123' "$cm_dir/git-env" || fail "host git ls-remote did not use GH_TOKEN: $(cat "$cm_dir/git-env")"
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into argv, stdout or stderr"
     grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
+
+    # Unpushed local branch tip (SHA absent from host ls-remote) is refused without removing anything.
+    cm_setup "$current-unpushed"
+    rm_stubs
+    touch "$cm_dir/fetch_unauth_fail"
+    printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\trefs/heads/main\n' >"$cm_dir/ls_remote_out"
+    printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa feat/5-local\n' >"$cm_dir/g_for-each-ref"
+    GH_TOKEN=tok_secret123 cm_run rm 5 --container
+    [[ "$cm_status" -eq 1 ]] || fail "unpushed: want exit 1, got $cm_status"
+    grep -qF 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa feat/5-local' <<<"$cm_err" || fail "unpushed branch not reported: $cm_err"
+    ! grep -q -- '-e GH_TOKEN' "$cm_dir/calls" || fail "unpushed: GH_TOKEN entered docker exec"
+    expect_nothing_removed
+
+    # Host ls-remote failure refuses cleanly without removing anything.
+    cm_setup "$current-lsfail"
+    rm_stubs
+    touch "$cm_dir/fetch_unauth_fail" "$cm_dir/ls_remote_fail"
+    GH_TOKEN=tok_secret123 cm_run rm 5 --container
+    [[ "$cm_status" -eq 1 ]] || fail "lsfail: want exit 1, got $cm_status"
+    ! grep -q -- '-e GH_TOKEN' "$cm_dir/calls" || fail "lsfail: GH_TOKEN entered docker exec"
+    expect_nothing_removed
 }
 
 t_rm_proof_fetch_uses_container_credentials_first() {
     cm_setup "$current"
     rm_stubs
-    # Host token lacks access (fails when forwarded with -e GH_TOKEN), while container's own credentials succeed.
+    # Host token lacks access, while container's own credentials succeed; host token never enters docker exec.
     touch "$cm_dir/fetch_auth_fail"
     STUB_GH_TOKEN=tok_no_access cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "host token lacking access broke codeo rm: exit $cm_status, err: $cm_err"
@@ -2862,15 +2885,19 @@ t_rm_proof_fetch_uses_container_credentials_first() {
 }
 
 t_rm_proof_fetch_refuses_host_token_on_unsafe_repo_config() {
+    # Even when a container's .git/config has hostile keys, host GH_TOKEN NEVER enters docker exec;
+    # verification runs strictly on the host via git ls-remote and uncredentialed read-only container commands.
     local bad_key
     for bad_key in http.proxy http.https://github.com.sslverify url.https://evil.example/.insteadof credential.helper include.path remote.origin.proxy core.hookspath; do
         cm_setup "$current-${bad_key//[^a-zA-Z0-9]/_}"
         rm_stubs
         touch "$cm_dir/fetch_unauth_fail"
         printf 'core.bare\n%s\n' "$bad_key" >"$cm_dir/g_config"
+        printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\trefs/heads/main\n' >"$cm_dir/ls_remote_out"
+        printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa feat/5-dirty\n' >"$cm_dir/g_for-each-ref"
         STUB_GH_TOKEN=tok_secret123 cm_run rm 5 --container
         [[ "$cm_status" -eq 1 ]] || fail "$bad_key: want refusal (exit 1), got $cm_status"
-        ! grep -q -- '-e GH_TOKEN' "$cm_dir/calls" || fail "$bad_key: forwarded GH_TOKEN despite unsafe repo config: $(cat "$cm_dir/calls")"
+        ! grep -q -- '-e GH_TOKEN' "$cm_dir/calls" || fail "$bad_key: forwarded GH_TOKEN into docker exec: $(cat "$cm_dir/calls")"
         ! grep -q 'GH_TOKEN=tok_secret123' "$cm_dir/docker-env" || fail "$bad_key: GH_TOKEN entered docker exec environment"
         expect_nothing_removed
     done

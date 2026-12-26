@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 15
+# codeo-template: 16
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -44,15 +44,26 @@ clone_on_named_volume() {
 # 1. Let git trust the clone. VS Code's clone-in-volume clones as root, and a root-owned clone must be
 # handed to this user; but only a clone on a Docker volume is: a bind-mounted host checkout looks
 # root-owned under rootless Docker and Podman, and changing it would change the engineer's files on the host.
-clone=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# When staged from committed origin/<base> into a separate directory by codeo-container.sh, CODEO_CLONE_DIR
+# names the clone root while script_dir holds the trusted base-branch helper scripts.
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
+if [[ -n "${CODEO_CLONE_DIR:-}" ]]; then
+    clone=$CODEO_CLONE_DIR
+    export CODEO_CLONE_DIR
+else
+    clone=$(cd "$script_dir/../.." && pwd -P)
+fi
 trusted=$(git config --global --get-all safe.directory 2>/dev/null || true)
 trust_ok=1
 grep -qxF -- "$clone" <<<"$trusted" ||
     git config --global --add safe.directory "$clone" || { trust_ok=; add_todo "git was not told to trust the clone: run git config --global --add safe.directory $clone"; }
 if [[ $(stat -c %u "$clone" 2>/dev/null || true) != "$(id -u)" ]]; then
     if clone_on_named_volume "$clone"; then
-        sudo chown -R "$(id -u):$(id -g)" "$clone" ||
-            add_todo "the clone is not owned by you and chown failed: run sudo chown -R $(id -u):$(id -g) $clone"
+        if command -v sudo >/dev/null 2>&1 && sudo -n chown -R "$(id -u):$(id -g)" "$clone" 2>/dev/null; then
+            :
+        else
+            add_todo "the clone at $clone is not owned by you (and passwordless sudo is disabled in this image): from the host run docker exec -u root <container> chown -R $(id -u):$(id -g) $clone"
+        fi
     else
         add_todo "the clone at $clone is not owned by you and is not on a Docker volume, so it was left alone: under rootless Docker or Podman the user namespace mapping makes host files look owned by another user, changing that ownership would change the host's files${trust_ok:+, and git is already told to trust the clone}"
     fi
@@ -185,8 +196,8 @@ if [[ $(git config --type=bool core.fileMode 2>/dev/null || true) == false ]]; t
 fi
 
 # 2c. The engine, claude or agy. Empty when host-mode.sh refuses CODEO_HOST_MODE: the steps that depend on it are skipped.
-if ! mode=$(bash .devcontainer/scripts/host-mode.sh 2>/dev/null); then
-    mode_why=$(bash .devcontainer/scripts/host-mode.sh 2>&1) || true
+if ! mode=$(bash "$script_dir/host-mode.sh" 2>/dev/null); then
+    mode_why=$(bash "$script_dir/host-mode.sh" 2>&1) || true
     mode_why=${mode_why#host-mode: }
     mode=
     add_todo "${mode_why//$'\n'/ / }: unset it or correct it, then re-run this script; until then no plugins are installed, no lock is taken and no engine is set up"
@@ -202,10 +213,10 @@ plugins_rc=0
 if [[ -z $mode ]]; then
     plugins_log=
 elif plugins_log=$(mktemp "${TMPDIR:-/tmp}/codeo-plugins.XXXXXX" 2>/dev/null); then
-    { bash .devcontainer/scripts/plugins.sh 2>&1 1>&3 | tee "$plugins_log" >&2; } 3>&1 || plugins_rc=${PIPESTATUS[0]}
+    { bash "$script_dir/plugins.sh" 2>&1 1>&3 | tee "$plugins_log" >&2; } 3>&1 || plugins_rc=${PIPESTATUS[0]}
 else
     plugins_log=
-    bash .devcontainer/scripts/plugins.sh || plugins_rc=$?
+    bash "$script_dir/plugins.sh" || plugins_rc=$?
 fi
 if ((plugins_rc != 0)); then
     plugins_last=
@@ -263,7 +274,7 @@ elif [[ -z $branch ]]; then
 elif [[ -z $mode ]]; then
     : # codeo-root.sh would refuse the same CODEO_HOST_MODE, which has its own TODO
 elif [[ $branch != "$base" ]]; then
-    if codeo_root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null); then
+    if codeo_root=$(bash "$script_dir/codeo-root.sh" 2>/dev/null); then
         lock_rc=0
         lock_args=(take container)
         if [[ -e $mark ]]; then
@@ -304,7 +315,7 @@ fi
 # Docker name, so this advice does not apply and the check is skipped.
 if [[ -e $mark ]]; then
     :
-elif folder_out=$(bash .devcontainer/scripts/folder-check.sh "$(basename "$clone")" 2>&1); then
+elif folder_out=$(bash "$script_dir/folder-check.sh" "$(basename "$clone")" 2>&1); then
     while IFS= read -r line; do
         case $line in
             todo:*) add_todo "${line#todo: }" ;;
@@ -317,9 +328,9 @@ fi
 image_failed=
 # 3a''. Whether the image was built from this clone's Dockerfile: image-check.sh prints one "<state>: <text>" line. Captured like the folder check, so a check that
 # fails (or is missing, or prints something unknown) is one TODO and never a stray error. mismatch and unverifiable become TODOs; the other states say nothing.
-if [[ ! -f .devcontainer/scripts/image-check.sh ]]; then
+if [[ ! -f "$script_dir/image-check.sh" ]]; then
     add_todo "the image check could not run: .devcontainer/scripts/image-check.sh is missing — run containers.sh --force from the codeo plugin"
-elif image_out=$(bash .devcontainer/scripts/image-check.sh 2>&1); then
+elif image_out=$(bash "$script_dir/image-check.sh" 2>&1); then
     case $image_out in
         mismatch:\ *) add_todo "${image_out#*: }" ;;
         unverifiable:\ *) add_todo "the image cannot be checked against this clone's Dockerfile: ${image_out#*: }" ;;
@@ -344,7 +355,7 @@ fi
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.
 # window-title.sh's output is on screen wherever its TODO can print (cmd mode, whose output a launcher captures, skips it), so "fix what it
 # printed" holds; anything that runs it under a capture must carry the reason in the TODO, as step 3 does.
-[[ -n ${CODEO_CMD_MODE:-} ]] || bash .devcontainer/scripts/window-title.sh || add_todo "window-title.sh did not finish: fix what it printed, then run ${as_mode}bash .devcontainer/scripts/window-title.sh"
+[[ -n ${CODEO_CMD_MODE:-} ]] || bash "$script_dir/window-title.sh" || add_todo "window-title.sh did not finish: fix what it printed, then run ${as_mode}bash .devcontainer/scripts/window-title.sh"
 
 # 3b'. Host record placeholder. None is written when a record already exists (a launcher wrote it before this script ran, and it is never
 # touched), when CODEO_CMD_MODE is set (both launchers set it and VS Code never does, so a missing record is the launcher's to write, late,
@@ -420,7 +431,7 @@ fi
 # failing one adds nothing and prints nothing. Under claude, agy is the optional second reviewer and a TODO is listed here; under agy it is
 # the engine, and step 6 reports it.
 agy_status=
-agy_root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || agy_root=
+agy_root=$(bash "$script_dir/codeo-root.sh" 2>/dev/null) || agy_root=
 if [[ -n $agy_root && -f $agy_root/scripts/review.sh ]]; then
     agy_status=$(bash "$agy_root/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=
 fi
@@ -605,9 +616,9 @@ fi
 
 # 6b. GCP dev-project guardrail: fail closed when GCP credentials or cloud.gcp.allowedProjects are active and
 # the active GCP project is outside the allowlist (or if gcp-guard.sh was removed while GCP creds/config are active).
-if [[ -f .devcontainer/scripts/gcp-guard.sh ]]; then
+if [[ -f "$script_dir/gcp-guard.sh" ]]; then
     gcp_rc=0
-    gcp_out=$(bash .devcontainer/scripts/gcp-guard.sh "$PWD" 2>&1) || gcp_rc=$?
+    gcp_out=$(bash "$script_dir/gcp-guard.sh" "$PWD" 2>&1) || gcp_rc=$?
     if ((gcp_rc != 0)); then
         gcp_line=${gcp_out%%$'\n'*}
         echo "devcontainer-start: REFUSED (fail closed) — ${gcp_line#fail: }" >&2

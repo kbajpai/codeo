@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 270
+# codeo-template: 272
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1612,7 +1612,7 @@ NAME
   codeo issue - start work on issue N
 
 SYNOPSIS
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--verbose] [--allow-privileged] [--allow-branch-container] [--override <words>]
 
 DESCRIPTION
   Start a dev container (@CODENAME@-<owner>-<N>), an sbx sandbox or a git worktree for issue N on its branch.
@@ -1640,7 +1640,8 @@ OPTIONS
   --yes         answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose     stream the raw build and start output live
-  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) for this run
+  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts, composeFile, non-loopback ports) for this run
+  --allow-branch-container  build .devcontainer/Dockerfile, run .devcontainer/scripts/*, or read .sbx/claude-image from the unmerged issue branch instead of committed origin/<base>
   --override <words>  act on another owner's worktree, or with --rebuild on another owner's container, anyway; the
                 words are recorded on the issue first
   -h, --help    print this help and exit
@@ -1666,6 +1667,8 @@ ENVIRONMENT
                    host directory for bare mirrors and worktrees (default $CODEO_HOME/worktrees)
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_ALLOW_BRANCH_CONTAINER
+                   set (not empty or 0) to allow building container scaffolding or reading .sbx/claude-image from the unmerged issue branch instead of committed origin/<base>
   CODEO_VERBOSE    1 (or any value but 0) does the same as --verbose
   CODEO_NO_GH_AUTH
                   set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token` for downloads
@@ -1999,7 +2002,7 @@ OPTIONS
   --yes        answer yes to the script's question, so nothing waits for input
   --engine <claude|agy>  the engine for this run, instead of the one codeo engine or CODEO_HOST_MODE names
   --verbose    stream the raw build and start output live (including through a host service)
-  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts) on local fallback; refused when starting through a host service
+  --allow-privileged  allow committed base-branch privileged container.* options (dockerSocket, devices, mounts, composeFile, non-loopback ports) on local fallback; refused when starting through a host service
   -h, --help   print this help and exit
   --           end of options; an argument after it that begins with - is a usage error
 
@@ -3628,7 +3631,7 @@ need_login() {
 # --yes and --override are passed on to the script as its last arguments.
 cmd_issue() {
     [[ $# -ge 1 ]] || short_usage
-    local n=$1 branch="" rebuild="" yes="" allow_priv="" flag="" req_host="" req_caps="" a kind
+    local n=$1 branch="" rebuild="" yes="" allow_priv="" allow_branch="" flag="" req_host="" req_caps="" a kind
     shift
     valid_number "$n" || short_usage
     while [[ $# -gt 0 ]]; do
@@ -3637,6 +3640,7 @@ cmd_issue() {
             --rebuild) rebuild=--rebuild ;;
             --yes) yes=--yes ;;
             --allow-privileged) allow_priv=--allow-privileged ;;
+            --allow-branch-container) allow_branch=--allow-branch-container ;;
             --verbose) export CODEO_VERBOSE=1 ;;
             --container | --sandbox | --worktree) parse_kind_flag "$a" ;;
             --runtime)
@@ -3689,6 +3693,7 @@ cmd_issue() {
     fi
     [[ "$kind" == container || -z "$rebuild" ]] || short_usage "--rebuild applies only to a container, and the kind here is a $kind"
     [[ "$kind" == container || -z "$allow_priv" ]] || short_usage "--allow-privileged applies only to a container, and the kind here is a $kind"
+    [[ "$kind" != worktree || -z "$allow_branch" ]] || short_usage "--allow-branch-container applies only to a container or sandbox, and the kind here is a $kind"
     [[ "$kind" != sandbox || -z "$override_words" ]] || short_usage "--override applies only to a container or worktree, and the kind here is a sandbox"
     [[ "$kind" != sandbox || ( -z "$req_host" && -z "$req_caps" ) ]] || short_usage "--host and --caps do not apply to a sandbox"
     engine_resolve "$flag"
@@ -3733,6 +3738,7 @@ cmd_issue() {
                     sargs+=(--runtime "$kind" --engine "$engine")
                     [[ -z "$rebuild" ]] || sargs+=(--rebuild)
                     [[ -z "$allow_priv" ]] || sargs+=(--allow-privileged)
+                    [[ -z "$allow_branch" ]] || sargs+=(--allow-branch-container)
                     ! verbose_on || sargs+=(--verbose)
                     sargs+=("$picked_host" "$n" "$branch")
                     (cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${sargs[@]}")
@@ -3765,6 +3771,7 @@ cmd_issue() {
     fi
     local -a extra=()
     if [[ -n "$allow_priv" ]]; then extra+=("$allow_priv"); fi
+    if [[ -n "$allow_branch" ]]; then extra+=("$allow_branch"); fi
     if [[ -n "$override_words" ]]; then extra+=(--override "$override_words"); fi
     run_script "codeo-$kind.sh" issue "$n" "$branch" ${rebuild:+"$rebuild"} ${yes:+"$yes"} ${extra[@]+"${extra[@]}"}
 }
@@ -4461,45 +4468,95 @@ container_read() {
     return "$dirty"
 }
 
-# proof_fetch <name> <folder> <git fetch args...>: git fetch inside the container, which contacts origin.
-# Tries the container's own credentials first, so a host token that lacks access cannot make codeo rm refuse
-# and no host token enters the container when the container can fetch on its own. Only on failure with a host
-# token held does it fall back to GH_TOKEN by name (never an argv value) for that one exec, and only after
-# checking that the repository's local git config has no key that could redirect or capture it (http.*, url.*,
-# credential.*, include.*, includeIf.*, remote.*.proxy, or core hooks/proxy/ssh/askpass); system and global
-# git config are disabled for that exec and safe -c overrides are passed, so nothing persists in the container.
+# proof_fetch <name> <folder> <git fetch args...>: uncredentialed git fetch inside the container using only
+# the container's own credentials. NEVER passes host GH_TOKEN into a running issue container.
 proof_fetch() {
-    local name=$1 folder=$2 line cfg_keys
-    local -a pairs=()
+    local name=$1 folder=$2
     shift 2
-    if docker exec "$name" git -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null; then
-        return 0
+    docker exec "$name" git -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null
+}
+
+# container_read_host_refs <name> <folder> <remote-shas>: read the container's repository using only uncredentialed
+# read-only git commands and verify every local branch tip and detached HEAD against the authoritative remote tip
+# SHAs fetched on the host via `git ls-remote`. Never injects host credentials into the container.
+container_read_host_refs() {
+    local name=$1 folder=$2 remote_shas=$3 dirty=0 out="" head_sha="" refs="" sha="" bname="" rset=""
+    local local_rshas="" checked_local=0 unpushed="" kind
+    local -A found=()
+    local -a kinds=(status stash branch revs) rargs=()
+    found[status]=$(docker exec "$name" git -C "$folder" status --porcelain --untracked-files=normal 2>/dev/null </dev/null) || return 2
+    found[stash]=$(docker exec "$name" git -C "$folder" stash list 2>/dev/null </dev/null) || return 2
+    out=$(docker exec "$name" git -C "$folder" branch --show-current 2>/dev/null </dev/null) || return 2
+    refs=$(docker exec "$name" git -C "$folder" for-each-ref --format='%(objectname) %(refname:short)' refs/heads/ 2>/dev/null </dev/null) || return 2
+    rset=$'\n'"$remote_shas"$'\n'
+    found[branch]=""
+    found[revs]=""
+
+    # Helper inline: populate rargs with remote SHAs that exist as commits inside the container (at most once).
+    _load_local_rshas() {
+        ((checked_local == 0)) || return 0
+        checked_local=1
+        local c_out="" rsha=""
+        c_out=$(docker exec -i "$name" git -C "$folder" cat-file --batch-check='%(objectname) %(objecttype)' 2>/dev/null <<<"$remote_shas") || c_out=""
+        local_rshas=$(awk '$2 == "commit" {print $1}' <<<"$c_out")
+        rargs=()
+        while IFS= read -r rsha; do
+            [[ -n "$rsha" ]] || continue
+            rargs+=("$rsha")
+        done <<<"$local_rshas"
+    }
+
+    if [[ -z "$out" ]]; then
+        head_sha=$(docker exec "$name" git -C "$folder" rev-parse HEAD 2>/dev/null </dev/null) || return 2
+        if [[ "$rset" != *$'\n'"$head_sha"$'\n'* ]]; then
+            _load_local_rshas
+            if ((${#rargs[@]} == 0)); then
+                found[branch]="HEAD is detached"
+            else
+                unpushed=$(docker exec "$name" git -C "$folder" rev-list --max-count=1 "$head_sha" --not "${rargs[@]}" 2>/dev/null </dev/null) || return 2
+                [[ -z "$unpushed" ]] || found[branch]="HEAD is detached"
+            fi
+        fi
     fi
-    gh_token_load || true
-    [[ -n "$gh_tok" ]] || return 1
-    cfg_keys=$(docker exec -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null "$name" \
-        git -C "$folder" config --local --name-only --list 2>/dev/null </dev/null) || return 1
-    if grep -qiE '^(http|url|credential|include|includeif)\.|^remote\.[^.]+\.proxy$|^core\.(hookspath|fsmonitor|sshcommand|gitproxy|askpass)$' <<<"$cfg_keys"; then
-        return 1
-    fi
-    pairs=(-e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null)
-    while IFS= read -r line; do pairs+=(-e "$line"); done < <(gh_git_env gh 0)
-    GH_TOKEN="$gh_tok" docker exec -e GH_TOKEN "${pairs[@]}" "$name" \
-        git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false \
-        -C "$folder" fetch "$@" >/dev/null 2>&1 </dev/null
+
+    while read -r sha bname; do
+        [[ -n "$sha" ]] || continue
+        if [[ "$rset" == *$'\n'"$sha"$'\n'* ]]; then continue; fi
+        _load_local_rshas
+        if ((${#rargs[@]} > 0)); then
+            unpushed=$(docker exec "$name" git -C "$folder" rev-list --max-count=1 "$sha" --not "${rargs[@]}" 2>/dev/null </dev/null) || return 2
+            [[ -n "$unpushed" ]] || continue
+        fi
+        found[revs]+="${found[revs]:+$'\n'}${sha} ${bname}"
+    done <<<"$refs"
+
+    for kind in "${kinds[@]}"; do
+        [[ -n "${found[$kind]}" ]] || continue
+        dirty=1
+        case "$kind" in
+            status) echo "uncommitted or untracked files:" ;;
+            stash) echo "stashes:" ;;
+            branch) echo "detached HEAD:" ;;
+            revs) echo "commits not pushed to origin:" ;;
+        esac
+        head -n 10 <<<"${found[$kind]}" | sed 's/^/  /'
+    done
+    return "$dirty"
 }
 
 # container_check <name> [--no-restart] [--quiet-stop]: check the issue container's repository for work that exists only
-# there. Starts a stopped container first, fetches, reads it (container_read), and when the container was
-# already running restarts it and reads again, so a write that landed between the first read and the removal is
-# caught. Prints one heading per kind found (up to 10 lines each) and returns 0 when clean, 1 when something
-# would be lost, 2 when the check could not run (cannot start, fetch, restart or exec failed), 3 when there is no
-# such container. When it returns non-zero it stops again a container it knows it started, and reports a stop that
-# fails unless `--quiet-stop` is given; after a failed restart it stops nothing, because the state is then unknown.
-# With --no-restart the container is read once and never restarted. With --no-restart the caller is about to
-# refuse whatever the read finds, so a container it started is stopped again on a clean read too.
+# there. Starts a stopped container first, fetches (uncredentialed inside the container, falling back to host-side
+# git ls-remote verification when a host token is held — never passing host GH_TOKEN into the container), reads it,
+# and when the container was already running restarts it and reads again, so a write that landed between the first
+# read and the removal is caught. Prints one heading per kind found (up to 10 lines each) and returns 0 when clean,
+# 1 when something would be lost, 2 when the check could not run (cannot start, fetch, restart or exec failed),
+# 3 when there is no such container. When it returns non-zero it stops again a container it knows it started, and
+# reports a stop that fails unless `--quiet-stop` is given; after a failed restart it stops nothing, because the
+# state is then unknown. With --no-restart the container is read once and never restarted. With --no-restart the
+# caller is about to refuse whatever the read finds, so a container it started is stopped again on a clean read too.
 container_check() {
     local name=$1 listing state="" row rest started=0 listed=0 rc=0 quiet="" folder="/workspaces/${proj_codename:-@CODENAME@}-${1##*-}"
+    local use_host_refs=0 ls_out="" remote_shas="" repo_url="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}"
     [[ "${3:-}" == --quiet-stop ]] && quiet=1
     if listing=$(docker ps -a --format '{{.Names}} {{.State}}' 2>/dev/null); then
         listed=1
@@ -4516,16 +4573,41 @@ container_check() {
         # Only a container listed as not running was started by us; with no listing it may have been running.
         [[ "$listed" -eq 0 ]] || started=1
     fi
-    proof_fetch "$name" "$folder" --prune origin || { stop_started "$name" $started "$quiet"; return 2; }
-    # Commits under a pull-request head count as delivered: /codeo:close deletes the branch on origin after a
-    # squash merge, so the pull-request heads are what still hold them. Failing to fetch them proves nothing.
-    proof_fetch "$name" "$folder" origin '+refs/pull/*/head:refs/remotes/origin/pr/*' || { stop_started "$name" $started "$quiet"; return 2; }
-    container_read "$name" || rc=$?
+    if proof_fetch "$name" "$folder" --prune origin &&
+       proof_fetch "$name" "$folder" origin '+refs/pull/*/head:refs/remotes/origin/pr/*'; then
+        :
+    else
+        # Never inject host GH_TOKEN into a running container: verify local branch tips on the host via ls-remote.
+        gh_token_load || true
+        if [[ -z "$gh_tok" ]]; then
+            stop_started "$name" $started "$quiet"
+            return 2
+        fi
+        if ! ls_out=$(GIT_TERMINAL_PROMPT=0 gh_git_run git ls-remote "$repo_url" 'refs/heads/*' 'refs/pull/*/head' 2>/dev/null </dev/null); then
+            stop_started "$name" $started "$quiet"
+            return 2
+        fi
+        remote_shas=$(awk '{print $1}' <<<"$ls_out")
+        if [[ -z "$remote_shas" ]]; then
+            stop_started "$name" $started "$quiet"
+            return 2
+        fi
+        use_host_refs=1
+    fi
+    if ((use_host_refs)); then
+        container_read_host_refs "$name" "$folder" "$remote_shas" || rc=$?
+    else
+        container_read "$name" || rc=$?
+    fi
     if [[ "$rc" -eq 0 && "$started" -eq 0 && "${2:-}" != --no-restart ]]; then
         # A running container may have had a writer between the read and the removal; restarting it ends any such
         # process, and the second read sees what it left.
         docker restart "$name" >/dev/null 2>&1 </dev/null || return 2
-        container_read "$name" || rc=$?
+        if ((use_host_refs)); then
+            container_read_host_refs "$name" "$folder" "$remote_shas" || rc=$?
+        else
+            container_read "$name" || rc=$?
+        fi
     fi
     if ((rc != 0)) || [[ "${2:-}" == --no-restart ]]; then stop_started "$name" $started "$quiet"; fi
     return "$rc"
@@ -4578,18 +4660,27 @@ rm_volume_gate() {
 # container labelled com.docker.compose.project=<name> exists. Never assumes Compose container naming.
 # Non-fatal on failure.
 rm_compose_sidecars() {
-    local name=$1 has_other=${2:-0} hdir="" shome="" cfile="" cids="" cid nid
+    local name=$1 has_other=${2:-0} hdir="" shome="" cfile="" pdir="" cids="" cid nid
     hdir=$(home_dir 2>/dev/null) || hdir=""
     shome=$(serve_home 2>/dev/null) || shome=""
     if [[ -n "$hdir" && -f "$hdir/.compose-$name.yml" ]]; then
         cfile="$hdir/.compose-$name.yml"
+        pdir="$hdir/.compose-$name.d"
     elif [[ -n "$shome" && -f "$shome/.compose-$name.yml" ]]; then
         cfile="$shome/.compose-$name.yml"
+        pdir="$shome/.compose-$name.d"
     fi
     if [[ -n "$cfile" ]]; then
-        docker compose -p "$name" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
-            docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+        if [[ -n "$pdir" ]]; then
+            [[ -d "$pdir" ]] || (umask 077; mkdir -p "$pdir") 2>/dev/null || true
+            docker compose -p "$name" -f "$cfile" --project-directory "$pdir" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
+                docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+        else
+            docker compose -p "$name" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
+                docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+        fi
         rm -f "$cfile"
+        if [[ -n "$pdir" && -d "$pdir" ]]; then rm -rf "$pdir"; fi
     elif [[ "$has_other" == 1 ]]; then
         cids=$(docker ps -aq --filter "label=com.docker.compose.project=$name" 2>/dev/null </dev/null || true)
         [[ -n "$cids" ]] || return 0
@@ -6793,7 +6884,7 @@ In a pool it runs only on the controller; a worker refuses it.
 [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
 [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] \c
 [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] \c
-[\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
+[\fB\-\-allow\-privileged\fR] [\fB\-\-allow\-branch\-container\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR),
 an sbx sandbox, or an OS\-neutral native git worktree
 (\fB@CODENAME@\-\fIN\fR) for issue \fIN\fR on its branch.
@@ -6830,7 +6921,8 @@ It exits 1 when no host matches.
 Neither applies to a sandbox: there the flags, and tags from the config,
 are a usage error.
 A start on a remote pool host forwards the engine in effect
-(\fB\-\-engine\fR), \fB\-\-rebuild\fR, \fB\-\-allow\-privileged\fR
+(\fB\-\-engine\fR), \fB\-\-rebuild\fR, \fB\-\-allow\-privileged\fR,
+\fB\-\-allow\-branch\-container\fR
 and \fB\-\-verbose\fR (including \fBCODEO_VERBOSE\fR) over ssh.
 A start that \fBcodeo go\fR makes through a host service forwards
 the engine in effect and \fB\-\-verbose\fR, and refuses
@@ -7588,9 +7680,16 @@ or \fB1.0.13\fR).
 End of options; an argument after it that begins with \- is a usage error
 (every command except \fBhelp\fR).
 .TP
+\fB\-\-allow\-branch\-container\fR
+Build \fB.devcontainer/Dockerfile\fR, run \fB.devcontainer/scripts/*\fR,
+or read \fB.sbx/claude\-image\fR from the unmerged issue branch instead
+of committed \fBorigin/\fR\fIbase\fR (\fBissue\fR, including over ssh
+to a pool host for containers); a container or sandbox only.
+.TP
 \fB\-\-allow\-privileged\fR
 Allow committed base\-branch privileged \fBcontainer.*\fR options
-(\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run,
+(\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR, \fBcomposeFile\fR,
+non\-loopback \fBports\fR) for this run,
 without the opt\-in in \fBcodeo/privileged.json\fR
 (see \fBFILES\fR) (\fBissue\fR, including over ssh to a pool host, and
 \fBgo\fR local fallback; refused when \fBgo\fR starts through a host service);
@@ -7964,6 +8063,12 @@ The sbx program to run.
 .B CODEO_SBX_IMAGE
 A file holding the one-line image pin a sandbox starts from.
 .TP
+.B CODEO_ALLOW_BRANCH_CONTAINER
+When set (not empty or \fB0\fR), allows building container scaffolding
+(\fB.devcontainer/Dockerfile\fR and \fB.devcontainer/scripts/*\fR) or
+reading \fB.sbx/claude\-image\fR from an unmerged issue branch instead
+of committed \fBorigin/\fR\fIbase\fR.
+.TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR,
 else \fB~/@CODENAME@\fR when that already exists as a
@@ -8051,12 +8156,14 @@ In a project that downloads from its base branch,
 a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no
 token.
 With none the public path is unchanged.
-The container's clone and the proof checks of \fBcodeo rm\fR try the container's
-own credentials first and only on failure forward the host token by name through
+The container's clone tries the container's own credentials first and only on
+failure forwards the host token by name through
 \fBdocker exec \-e GH_TOKEN\fR (with system and global git config disabled
-and safe \fB\-c\fR overrides; \fBcodeo rm\fR also refuses to forward the host
-token if the repository's local git config sets any key that could redirect
-or capture it).
+and safe \fB\-c\fR overrides).
+\fBcodeo rm\fR never injects \fBGH_TOKEN\fR into a running issue container:
+it tries an uncredentialed fetch inside the container first, and on failure
+verifies local branch tips on the host with \fBgit ls\-remote\fR under the
+host's credentials.
 \fBcodeo done\fR fetches in the home container (or the host clone,
 when that is the home) under that environment's own credentials;
 only the sandbox route clones with the host's git and its credentials.

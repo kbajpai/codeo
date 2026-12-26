@@ -151,7 +151,7 @@ names_carry_the_owner() {
     local line
     line=$(ow_run_line)
     [[ "$line" == *"--name codeo-alice-home --hostname codeo-alice-home "* ]] || fail "name or hostname: $line"
-    [[ "$line" == *"-v codeo-alice-home:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-git-alice:/home/dev/.config/git -v codeo-gemini-alice:/home/dev/.gemini "* ]] || fail "volumes: $line"
+    [[ "$line" == *"-v codeo-alice-home:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-home-git-alice:/home/dev/.config/git -v codeo-home-gemini-alice:/home/dev/.gemini "* ]] || fail "volumes: $line"
     [[ "$line" == *" codeo-dev:codeo-alice-home sleep infinity" ]] || fail "image: $line"
     grep -qx 'exec codeo-alice-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' "$ow_dir/calls" || fail "home clone: $(<"$ow_dir/calls")"
     grep -qx 'exec -w /workspaces/codeo-home codeo-alice-home bash .devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "home start: $(<"$ow_dir/calls")"
@@ -159,9 +159,9 @@ names_carry_the_owner() {
     ow_run alice issue 12 feat/x
     ((ow_rc == 0)) || fail "issue exited $ow_rc: $ow_err"
     line=$(ow_run_line)
-    [[ "$line" == *"--name codeo-alice-12 --hostname codeo-alice-12 "* && "$line" == *"-v codeo-alice-12:/workspaces "* ]] || fail "issue run: $line"
+    [[ "$line" == *"--name codeo-alice-12 --hostname codeo-alice-12 "* && "$line" == *"-v codeo-alice-12:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-git-alice:/home/dev/.config/git -v codeo-gemini-alice:/home/dev/.gemini "* ]] || fail "issue run: $line"
     grep -qx 'exec codeo-alice-12 git clone --branch feat/x https://github.com/kbajpai/codeo.git /workspaces/codeo-12' "$ow_dir/calls" || fail "issue clone: $(<"$ow_dir/calls")"
-    grep -qx 'exec -w /workspaces/codeo-12 codeo-alice-12 bash .devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "issue start: $(<"$ow_dir/calls")"
+    grep -qx 'exec -e CODEO_CLONE_DIR=/workspaces/codeo-12 -w /workspaces/codeo-12 codeo-alice-12 bash /run/codeo-base-scripts/.devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "issue start: $(<"$ow_dir/calls")"
 }
 
 two_users_two_names() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # Names the VS Code window after the clone's state: "<codename> [home]" when no workflow holds the
 # clone, "<codename> [#<N>]" while .codeo/active holds issue N. The name comes from container-name.sh
 # (the codename is .codeo/config.json's, else the clone directory's name).
@@ -17,7 +17,7 @@ set -euo pipefail
 
 die() { echo "window-title: $*" >&2; exit 1; }
 
-root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null) \
+root=${CODEO_CLONE_DIR:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null)} \
     || die "not inside a git repository"
 
 errf=$(mktemp) || die "could not create a temporary file"

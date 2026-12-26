@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # Prints the root of the installed codeo plugin, the directory that holds scripts/lock.sh.
 #
 #   .devcontainer/scripts/codeo-root.sh
@@ -38,7 +38,7 @@ root=
 if [[ -f $registry ]]; then
     # The clone's physical root; empty outside a git clone, so that only entries with no projectPath qualify
     # (the failure must not abort under set -e).
-    clone=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null || true)
+    clone=${CODEO_CLONE_DIR:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel 2>/dev/null || true)}
     [[ -z $clone ]] || clone=$(cd "$clone" && pwd -P)
     # One "projectPath<TAB>installPath" line per entry; an absent, null or false field is empty (jq joins the fields,
     # so a backslash arrives as written, which @tsv would double). A recorded projectPath

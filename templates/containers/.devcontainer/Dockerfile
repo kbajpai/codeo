@@ -14,7 +14,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates curl git gnupg jq less locales openssh-client sudo \
+        ca-certificates curl git gnupg jq less locales openssh-client \
     && locale-gen en_US.UTF-8 \
     && rm -rf /var/lib/apt/lists/*
 
@@ -34,13 +34,10 @@ RUN install -d -m 0755 /etc/apt/keyrings \
 
 # Ubuntu 26.04 ships a user named ubuntu that holds UID 1000; remove it so dev can have that UID.
 # The gh, git and gemini directories are created here, owned by dev, so an empty named volume mounted over any of them takes dev's
-# ownership. dev gets passwordless sudo because the start script uses it to take ownership of a
-# repository clone that a named volume holds as root.
+# ownership. Passwordless sudo is intentionally absent: codeo-container.sh adjusts volume ownership from the host via docker exec -u root.
 RUN userdel -r ubuntu \
     && useradd --uid "${USER_UID}" --create-home --shell /bin/bash "${USERNAME}" \
-    && install -d -o "${USERNAME}" -g "${USERNAME}" /home/${USERNAME}/.config /home/${USERNAME}/.config/gh /home/${USERNAME}/.config/git /home/${USERNAME}/.claude /home/${USERNAME}/.gemini \
-    && echo "${USERNAME} ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME} \
-    && chmod 0440 /etc/sudoers.d/${USERNAME}
+    && install -d -o "${USERNAME}" -g "${USERNAME}" /home/${USERNAME}/.config /home/${USERNAME}/.config/gh /home/${USERNAME}/.config/git /home/${USERNAME}/.claude /home/${USERNAME}/.gemini
 
 # ---- Project toolchain (yours) -------------------------------------------------------------------
 # Runs as root, before the dev user takes over. Install what your build and tests need, for example:

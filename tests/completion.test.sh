@@ -209,7 +209,7 @@ case_each_command_offers_exactly_its_flags() {
         [[ "$got" == "$want" ]] || fail "codeo $c -<TAB> offers: $(tr '\n' ' ' <<<"$got"), want: $(tr '\n' ' ' <<<"$want")"
     done <<'TABLE'
 home:--engine --rebuild --verbose
-issue:--allow-privileged --caps --container --engine --host --override --rebuild --runtime --sandbox --verbose --worktree --yes
+issue:--allow-branch-container --allow-privileged --caps --container --engine --host --override --rebuild --runtime --sandbox --verbose --worktree --yes
 shell:--container --override --runtime --sandbox --worktree
 open:--container --override --runtime --sandbox --worktree
 list:--full --verbose

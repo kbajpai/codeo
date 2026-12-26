@@ -1,4 +1,4 @@
-.\" codeo-template: 127
+.\" codeo-template: 128
 .TH CODEO 1 "2026-12-26" "codeo 1.10.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -70,7 +70,7 @@ In a pool it runs only on the controller; a worker refuses it.
 [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
 [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] \c
 [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] \c
-[\fB\-\-allow\-privileged\fR] [\fB\-\-override\fR \fIwords\fR]
+[\fB\-\-allow\-privileged\fR] [\fB\-\-allow\-branch\-container\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR),
 an sbx sandbox, or an OS\-neutral native git worktree
 (\fBcodeo\-\fIN\fR) for issue \fIN\fR on its branch.
@@ -107,7 +107,8 @@ It exits 1 when no host matches.
 Neither applies to a sandbox: there the flags, and tags from the config,
 are a usage error.
 A start on a remote pool host forwards the engine in effect
-(\fB\-\-engine\fR), \fB\-\-rebuild\fR, \fB\-\-allow\-privileged\fR
+(\fB\-\-engine\fR), \fB\-\-rebuild\fR, \fB\-\-allow\-privileged\fR,
+\fB\-\-allow\-branch\-container\fR
 and \fB\-\-verbose\fR (including \fBCODEO_VERBOSE\fR) over ssh.
 A start that \fBcodeo go\fR makes through a host service forwards
 the engine in effect and \fB\-\-verbose\fR, and refuses
@@ -865,9 +866,16 @@ or \fB1.0.13\fR).
 End of options; an argument after it that begins with \- is a usage error
 (every command except \fBhelp\fR).
 .TP
+\fB\-\-allow\-branch\-container\fR
+Build \fB.devcontainer/Dockerfile\fR, run \fB.devcontainer/scripts/*\fR,
+or read \fB.sbx/claude\-image\fR from the unmerged issue branch instead
+of committed \fBorigin/\fR\fIbase\fR (\fBissue\fR, including over ssh
+to a pool host for containers); a container or sandbox only.
+.TP
 \fB\-\-allow\-privileged\fR
 Allow committed base\-branch privileged \fBcontainer.*\fR options
-(\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run,
+(\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR, \fBcomposeFile\fR,
+non\-loopback \fBports\fR) for this run,
 without the opt\-in in \fBcodeo/privileged.json\fR
 (see \fBFILES\fR) (\fBissue\fR, including over ssh to a pool host, and
 \fBgo\fR local fallback; refused when \fBgo\fR starts through a host service);
@@ -1241,6 +1249,12 @@ The sbx program to run.
 .B CODEO_SBX_IMAGE
 A file holding the one-line image pin a sandbox starts from.
 .TP
+.B CODEO_ALLOW_BRANCH_CONTAINER
+When set (not empty or \fB0\fR), allows building container scaffolding
+(\fB.devcontainer/Dockerfile\fR and \fB.devcontainer/scripts/*\fR) or
+reading \fB.sbx/claude\-image\fR from an unmerged issue branch instead
+of committed \fBorigin/\fR\fIbase\fR.
+.TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR,
 else \fB~/codeo\fR when that already exists as a
@@ -1328,12 +1342,14 @@ In a project that downloads from its base branch,
 a rejected token whose public retry finds no \fBSHA256SUMS\fR goes on as with no
 token.
 With none the public path is unchanged.
-The container's clone and the proof checks of \fBcodeo rm\fR try the container's
-own credentials first and only on failure forward the host token by name through
+The container's clone tries the container's own credentials first and only on
+failure forwards the host token by name through
 \fBdocker exec \-e GH_TOKEN\fR (with system and global git config disabled
-and safe \fB\-c\fR overrides; \fBcodeo rm\fR also refuses to forward the host
-token if the repository's local git config sets any key that could redirect
-or capture it).
+and safe \fB\-c\fR overrides).
+\fBcodeo rm\fR never injects \fBGH_TOKEN\fR into a running issue container:
+it tries an uncredentialed fetch inside the container first, and on failure
+verifies local branch tips on the host with \fBgit ls\-remote\fR under the
+host's credentials.
 \fBcodeo done\fR fetches in the home container (or the host clone,
 when that is the home) under that environment's own credentials;
 only the sandbox route clones with the host's git and its credentials.

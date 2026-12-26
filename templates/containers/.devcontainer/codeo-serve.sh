@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 78
+# codeo-template: 79
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -57,7 +57,7 @@ DESCRIPTION
     start <N> <branch> [<project>] [--engine claude|agy] [--verbose]
                                              start the dev container of issue N on <branch>
     start-worktree <N> <branch> [<project>] [--engine claude|agy] [--verbose]
-                                             start a native git worktree of issue N on <branch>
+                                             start a native git worktree of issue N on <branch> (disabled unless allow_start_worktree=1 is set in serve.conf)
     status <N> [<project>]                   report the dev container or worktree of issue N
     info                                     report read-only host status (docker, containers, platform, codeo)
     ping                                     answer "serve: ok"
@@ -464,7 +464,7 @@ do_start() {
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional words are validated tokens
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE -u CODEO_ALLOW_BRANCH_CONTAINER \
         ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
         CODEO_PROJECT_CODENAME="$req_codename" CODEO_BASE_BRANCH="$proj_base_branch" \
         CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
@@ -558,8 +558,9 @@ worktree_script_path() {
 }
 
 # do_start_worktree <N> <branch> [<codename>]: start a native git worktree of issue N on branch.
+# Refused unless allow_start_worktree=1 (or true) is explicitly set in serve.conf on this host.
 do_start_worktree() {
-    local n=$1 branch=$2 proj=${3:-} wt_script track_host log rc=0 st_line
+    local n=$1 branch=$2 proj=${3:-} wt_script track_host log rc=0 st_line allow_wt=""
     if [[ -n "$proj" ]]; then
         project_lookup "$proj"
         apply_host_env
@@ -569,6 +570,10 @@ do_start_worktree() {
         read_conf
         apply_host_env
     fi
+    allow_wt=$(conf_value allow_start_worktree)
+    allow_wt=${allow_wt//$'\r'/}
+    [[ "$allow_wt" == 1 || "$allow_wt" == true ]] ||
+        refuse "start-worktree is disabled on this host (add allow_start_worktree=1 to $(serve_home)/serve.conf to enable it)"
     request_login >/dev/null || exit 1
     wt_script=$(worktree_script_path) || die "failed: codeo-worktree.sh is not installed on this host"
     track_host=$(conf_value name)
@@ -585,7 +590,7 @@ do_start_worktree() {
     trap '' HUP PIPE
     set +e
     # shellcheck disable=SC2086 # optional validated env words
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE -u CODEO_ALLOW_BRANCH_CONTAINER \
         ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
         CODEO_PROJECT_CODENAME="$req_codename" \
         CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
@@ -1118,9 +1123,11 @@ write_docker_config() {
 
 # write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps=""
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps="" existing_allow_wt=""
     existing_caps=$(conf_value capabilities)
     existing_caps=${existing_caps//$'\r'/}
+    existing_allow_wt=$(conf_value allow_start_worktree)
+    existing_allow_wt=${existing_allow_wt//$'\r'/}
     [[ "$role" == controller || "$role" == worker ]] || die "no role to record"
     [[ "$role" != controller ]] || kind=installed
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
@@ -1146,6 +1153,7 @@ write_conf() {
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
         [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
         [[ -z "$existing_caps" ]] || printf 'capabilities=%s\n' "$existing_caps"
+        [[ -z "$existing_allow_wt" ]] || printf 'allow_start_worktree=%s\n' "$existing_allow_wt"
     } >"$home_d/serve.conf"
 }
 

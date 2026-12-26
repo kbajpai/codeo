@@ -64,8 +64,19 @@ t_container_config_valid_and_absent() {
     }')
     rc=0
     out=$(codeo_validate_container_config "$d/.codeo/config.json" "$d") || rc=$?
-    [[ $rc -eq 0 && "$out" == *"valid"* && "$out" == *"dockerSocket, devices, mounts"* ]] ||
+    [[ $rc -eq 0 && "$out" == *"valid"* && "$out" == *"dockerSocket, devices, mounts, composeFile"* ]] ||
         fail "valid full config: rc=$rc out='$out'"
+
+    # Non-loopback port spec is flagged as privileged; loopback [::1] and 127.0.0.1 are not.
+    d=$(make_proj lb_ports '{"schema":1,"container":{"ports":["127.0.0.1:8080:8080","[::1]:9090:9090/tcp"]}}')
+    rc=0
+    out=$(codeo_validate_container_config "$d/.codeo/config.json" "$d") || rc=$?
+    [[ $rc -eq 0 && "$out" == "valid" ]] || fail "loopback ports flagged privileged: rc=$rc out='$out'"
+
+    d=$(make_proj nonlb_ports '{"schema":1,"container":{"ports":["0.0.0.0:8080:8080"]}}')
+    rc=0
+    out=$(codeo_validate_container_config "$d/.codeo/config.json" "$d") || rc=$?
+    [[ $rc -eq 0 && "$out" == *"privileged options (ports)"* ]] || fail "non-loopback ports not flagged privileged: rc=$rc out='$out'"
 }
 
 t_container_config_rejects_invalid_shapes_and_values() {

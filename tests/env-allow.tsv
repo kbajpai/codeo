@@ -2,6 +2,7 @@
 # Rules: a row needs a non-empty reason; rows are sorted (LC_ALL=C) with one row per name; a row whose variable is
 # no longer read, or is now documented, fails tests/env-docs.test.sh, so delete it then.
 CODEO_ASSUME_YES	exported by `codeo-init.sh --yes` for `lib/prompt.sh`; a user's environment can also set it (`CODEO_ASSUME_YES=1`), deliberately undocumented: the flag is the interface
+CODEO_CLONE_DIR	internal path passed by `codeo-container.sh` to staged base-branch `.devcontainer/scripts/*` so they operate on `/workspaces/<folder>` instead of their staged directory
 CODEO_DOCTOR_SERIAL_READS	test seam: forces the foreground, one-after-the-other read path `doctor.sh` takes on bash older than 4 (any non-empty value)
 CODEO_DOCTOR_STATUS_TIMEOUT	test seam: seconds `doctor.sh` allows `review.sh status` before timing out (default 40); tests shorten it
 CODEO_EXTENSION_POINTS	test seam: replaces the registry `overlay.sh` and `doctor.sh` read (`overlay.sh` says it exists for the tests only)
