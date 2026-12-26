@@ -1,0 +1,402 @@
+#!/usr/bin/env bash
+# Exercises the solo admin-bypass decision (lib/gate-bypass.sh, issue #677): every condition that must hold
+# before a merge may skip a required review, and the refusal when one does not or cannot be read. A gh stub
+# serves JSON fixtures by endpoint and logs its calls; makes no network call.
+#
+#   gate-bypass.test.sh
+#       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
+set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=../lib/gate-bypass.sh
+source "$plugin_root/lib/gate-bypass.sh"
+
+scratch=$(mktemp -d)
+cleanup() { rm -rf "$scratch"; }
+trap cleanup EXIT
+failures=0
+case_desc=""
+sha=1111111111111111111111111111111111111111
+
+# The stub: a fixture holds one JSON document per line, one line per page; without --paginate only the first
+# page is served. A missing fixture is an HTTP 403.
+mkdir -p "$scratch/bin"
+cat >"$scratch/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" | tr '\n' ' ' >>"$GH_LOG"
+printf '\n' >>"$GH_LOG"
+paginate=0 endpoint="" query=""
+for a in "$@"; do
+    case $a in
+        --paginate) paginate=1 ;;
+        repos/* | graphql) endpoint=${a%%\?*} ;;
+        query=*) query=$a ;;
+    esac
+done
+if [[ $1 == pr && $2 == view ]]; then
+    f=pr
+else
+    case $endpoint in
+        graphql)
+            case $query in
+                *reviewThreads*) f=threads ;;
+                *statusCheckRollup*) f=rollup ;;
+                *) exit 1 ;;
+            esac ;;
+        */collaborators) f=collaborators ;;
+        */rules/branches/*) f=rules ;;
+        */rulesets/*) f=ruleset-${endpoint##*/} ;;
+        */check-runs) f=check-runs ;;
+        */commits/*/status) f=status ;;
+        */branches/*) f=branch ;;
+        *) exit 1 ;;
+    esac
+fi
+[[ -f $GH_FIX/$f ]] || { echo "gh: HTTP 403" >&2; exit 1; }
+if ((paginate)); then cat "$GH_FIX/$f"; else head -n 1 "$GH_FIX/$f"; fi
+STUB
+chmod +x "$scratch/bin/gh"
+export PATH="$scratch/bin:$PATH" GH_FIX="$scratch/fix" GH_LOG="$scratch/gh.log"
+
+# fix <name> <page>...: writes a fixture, one compact JSON document per page
+fix() {
+    local name=$1 page
+    shift
+    : >"$GH_FIX/$name"
+    for page in "$@"; do jq -c . <<<"$page" >>"$GH_FIX/$name"; done
+}
+
+# edit <name> <jq filter>: changes a one-page fixture
+edit() {
+    jq -c "$2" "$GH_FIX/$1" >"$GH_FIX/$1.tmp"
+    mv "$GH_FIX/$1.tmp" "$GH_FIX/$1"
+}
+
+user() { printf '{"login":"%s","type":"%s","permissions":{"push":%s}}' "$1" "$2" "$3"; }
+threads_page() { # <hasNextPage> <nodes-json>
+    printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":%s,"endCursor":"c"},"nodes":%s}}}}}' "$1" "$2"
+}
+rollup_page() { # <hasNextPage> <nodes-json>
+    printf '{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":%s,"endCursor":"c"},"nodes":%s}}}}]}}}}}' "$sha" "$1" "$2"
+}
+run_entry() { printf '{"__typename":"CheckRun","name":"%s","conclusion":%s,"isRequired":%s}' "$1" "$2" "$3"; }
+ctx_entry() { printf '{"__typename":"StatusContext","context":"%s","state":"%s","isRequired":%s}' "$1" "$2" "$3"; }
+
+# setup: the default fixtures describe a solo repository where the bypass holds
+setup() {
+    case_desc=$1
+    rm -rf "$GH_FIX"
+    mkdir -p "$GH_FIX"
+    : >"$GH_LOG"
+    require_approval=false require_gate=true
+    cfg=$scratch/config.json
+    echo '{"gate":{}}' >"$cfg"
+    fix pr "{\"reviewDecision\":\"REVIEW_REQUIRED\",\"headRefOid\":\"$sha\"}"
+    fix collaborators "[$(user alice User true)]"
+    fix rules '[{"type":"pull_request","ruleset_id":1,"parameters":{}},
+        {"type":"deletion","ruleset_id":1},
+        {"type":"required_status_checks","ruleset_id":2,"parameters":{"required_status_checks":[{"context":"codeo/gate"}]}},
+        {"type":"required_status_checks","ruleset_id":3,"parameters":{"required_status_checks":[{"context":"tests","integration_id":15368},{"context":"lint"}]}}]'
+    fix ruleset-1 '{"id":1,"rules":[{"type":"pull_request"},{"type":"deletion"},{"type":"non_fast_forward"}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}'
+    fix ruleset-2 '{"id":2,"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}'
+    fix ruleset-3 '{"id":3,"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"tests","integration_id":15368},{"context":"lint"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}'
+    fix branch '{"name":"main","protection":{"enabled":false,"required_status_checks":{"contexts":[]}}}'
+    fix check-runs '{"total_count":1,"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}}]}'
+    fix status '{"statuses":[{"context":"lint","state":"success"}]}'
+    fix threads "$(threads_page false '[{"isResolved":true}]')"
+    fix rollup "$(rollup_page false "[$(run_entry tests '"SUCCESS"' true),$(ctx_entry lint SUCCESS true)]")"
+}
+
+evaluate() {
+    rc=0
+    GATE_BYPASS=9 GATE_BYPASS_REASON="" GATE_BYPASS_USER=""
+    gate_bypass_eval acme/shop main 7 "$sha" "$cfg" "$require_approval" "$require_gate" || rc=$?
+}
+
+fail() {
+    echo "FAIL: $case_desc — $1"
+    failures=$((failures + 1))
+}
+assert_eq() { [[ $2 == "$3" ]] || fail "$1: expected '$2', got '$3'"; }
+
+# passes <bypass>: rc 0 with GATE_BYPASS=<bypass>
+passes() {
+    evaluate
+    assert_eq "rc ($GATE_BYPASS_REASON)" 0 "$rc"
+    assert_eq GATE_BYPASS "$1" "$GATE_BYPASS"
+}
+# refuses <text>: rc 1, no bypass, a one-line reason containing <text>
+refuses() {
+    evaluate
+    assert_eq rc 1 "$rc"
+    assert_eq GATE_BYPASS 0 "$GATE_BYPASS"
+    [[ $GATE_BYPASS_REASON == *"$1"* ]] || fail "reason lacks '$1': $GATE_BYPASS_REASON"
+    [[ $GATE_BYPASS_REASON != *$'\n'* ]] || fail "reason is not one line"
+}
+calls() { grep -c . "$GH_LOG" || true; }
+
+t_approved_needs_no_bypass_and_no_further_call() {
+    setup approved
+    fix pr "{\"reviewDecision\":\"APPROVED\",\"headRefOid\":\"$sha\"}"
+    passes 0
+    assert_eq calls 1 "$(calls)"
+}
+
+t_no_review_rule_needs_no_bypass() {
+    setup "no review rule"
+    fix pr "{\"reviewDecision\":\"\",\"headRefOid\":\"$sha\"}"
+    passes 0
+    assert_eq calls 1 "$(calls)"
+}
+
+t_solo_passes_with_user() {
+    setup solo
+    passes 1
+    assert_eq user alice "$GATE_BYPASS_USER"
+    ! grep -qE -- '(-X|--method)' "$GH_LOG" || fail "a write method was used"
+    ! grep -qE -- ' (-f|-F) ' <(grep -vE '^(pr view|api graphql) ' "$GH_LOG") || fail "a REST call sent fields"
+}
+
+t_changes_requested() {
+    setup "changes requested"
+    fix pr "{\"reviewDecision\":\"CHANGES_REQUESTED\",\"headRefOid\":\"$sha\"}"
+    refuses CHANGES_REQUESTED
+    fix pr "{\"reviewDecision\":\"SOMETHING_NEW\",\"headRefOid\":\"$sha\"}"
+    refuses SOMETHING_NEW
+}
+
+t_review_decision_unreadable() {
+    setup "review decision unreadable"
+    rm "$GH_FIX/pr"
+    refuses "could not read"
+    fix pr "{\"headRefOid\":\"$sha\"}"
+    refuses "could not read"
+    echo 'not json' >"$GH_FIX/pr"
+    refuses "could not read"
+}
+
+t_head_moved() {
+    setup "head moved"
+    fix pr '{"reviewDecision":"REVIEW_REQUIRED","headRefOid":"2222222222222222222222222222222222222222"}'
+    refuses "head moved"
+}
+
+t_team_configured() {
+    setup "team configured"
+    echo '{"team":{}}' >"$cfg"
+    refuses team
+    echo 'nonsense' >"$cfg"
+    refuses team
+    rm "$cfg"
+    refuses team
+    echo '{"team":null}' >"$cfg"
+    passes 1
+}
+
+t_require_approval() {
+    setup "require approval"
+    require_approval=true
+    refuses requireApproval
+}
+
+t_second_pusher_on_page_two() {
+    setup "second pusher on page two"
+    fix collaborators "[$(user alice User true)]" "[$(user bob User true)]"
+    refuses "not solo"
+}
+
+t_collaborators_403() {
+    setup "collaborators 403"
+    rm "$GH_FIX/collaborators"
+    refuses "could not read"
+    fix collaborators '[{"login":"alice","type":"User"}]'
+    refuses "could not read"
+    fix collaborators '{"message":"Forbidden"}'
+    refuses "could not read"
+}
+
+t_bot_pusher_is_not_counted() {
+    setup "bot pusher"
+    fix collaborators "[$(user ci Bot true),$(user alice User true),$(user carol User false)]"
+    passes 1
+    assert_eq user alice "$GATE_BYPASS_USER"
+    fix collaborators "[$(user ci Bot true)]"
+    refuses "not solo"
+}
+
+t_no_review_ruleset() {
+    setup "no review ruleset"
+    fix rules '[]'
+    refuses "no admin bypass"
+}
+
+t_cannot_bypass_review_ruleset() {
+    setup "cannot bypass"
+    edit ruleset-1 '.current_user_can_bypass="never"'
+    refuses "no admin bypass"
+}
+
+t_ruleset_without_bypass_actors() {
+    setup "no bypass_actors"
+    edit ruleset-2 'del(.bypass_actors)'
+    refuses "could not read"
+    setup "null current_user_can_bypass"
+    edit ruleset-1 '.current_user_can_bypass=null'
+    refuses "could not read"
+    setup "no rules"
+    edit ruleset-3 'del(.rules)'
+    refuses "could not read"
+    setup "ruleset unreadable"
+    rm "$GH_FIX/ruleset-3"
+    refuses "could not read"
+    setup "second page of rules unreadable"
+    fix rules "$(head -n 1 "$GH_FIX/rules")" '[{"type":"deletion","ruleset_id":9}]'
+    refuses "could not read"
+}
+
+t_unknown_rule_type_in_bypassed_ruleset() {
+    setup "unknown rule type"
+    edit ruleset-1 '.rules += [{"type":"required_signatures"}]'
+    refuses required_signatures
+    setup "exempt is a bypass"
+    edit ruleset-3 '.current_user_can_bypass="exempt" | .rules += [{"type":"required_signatures"}]'
+    refuses required_signatures
+}
+
+t_gate_ruleset_has_bypass_actor() {
+    setup "gate bypass actor"
+    edit ruleset-2 '.bypass_actors=[{"actor_id":5}]'
+    refuses codeo/gate
+    setup "gate bypassable"
+    edit ruleset-2 '.current_user_can_bypass="always"'
+    refuses codeo/gate
+}
+
+t_no_gate_ruleset() {
+    setup "no gate ruleset"
+    edit rules '[.[] | select(.ruleset_id != 2)]'
+    refuses codeo/gate
+    require_gate=false
+    passes 1
+}
+
+t_unresolved_thread_on_page_two() {
+    setup "unresolved thread"
+    fix threads "$(threads_page true '[{"isResolved":true}]')" "$(threads_page false '[{"isResolved":false}]')"
+    refuses "unresolved review thread"
+    fix threads "$(threads_page true '[{"isResolved":true}]')"
+    refuses "could not read"
+    fix threads '{"data":{"repository":{"pullRequest":null}}}'
+    refuses "could not read"
+    rm "$GH_FIX/threads"
+    refuses "could not read"
+}
+
+t_required_check_never_reported() {
+    setup "never reported"
+    fix status '{"statuses":[]}'
+    fix rollup "$(rollup_page false "[$(run_entry tests '"SUCCESS"' true)]")"
+    refuses lint
+}
+
+t_required_check_pending() {
+    setup "pending"
+    fix check-runs '{"check_runs":[{"name":"tests","conclusion":null,"app":{"id":15368}}]}'
+    refuses tests
+    setup "pending status"
+    fix status '{"statuses":[{"context":"lint","state":"pending"}]}'
+    refuses lint
+}
+
+t_required_check_failing() {
+    setup "failing on page two"
+    fix check-runs '{"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}}]}' \
+        '{"check_runs":[{"name":"tests","conclusion":"failure","app":{"id":15368}}]}'
+    refuses tests
+    setup "status failing on page two"
+    fix status '{"statuses":[]}' '{"statuses":[{"context":"lint","state":"failure"}]}'
+    refuses lint
+    setup "check runs unreadable"
+    rm "$GH_FIX/check-runs"
+    refuses "could not read"
+    setup "statuses unreadable"
+    rm "$GH_FIX/status"
+    refuses "could not read"
+}
+
+t_required_check_from_wrong_app() {
+    setup "wrong app"
+    edit check-runs '.check_runs[0].app.id=1'
+    refuses tests
+    fix status '{"statuses":[{"context":"lint","state":"success"},{"context":"tests","state":"success"}]}'
+    refuses tests
+}
+
+t_classic_protection_check_missing() {
+    setup "classic protection"
+    edit branch '.protection.required_status_checks.contexts=["legacy/ci"]'
+    refuses legacy/ci
+    edit branch 'del(.protection)'
+    refuses "could not read"
+    rm "$GH_FIX/branch"
+    refuses "could not read"
+}
+
+t_is_required_entry_not_success() {
+    setup "isRequired check run"
+    fix rollup "$(rollup_page true "[]")" "$(rollup_page false "[$(run_entry extra null true)]")"
+    refuses extra
+    fix rollup "$(rollup_page false "[$(ctx_entry other ERROR true)]")"
+    refuses other
+    fix rollup "$(rollup_page false "[$(run_entry optional '"FAILURE"' false)]")"
+    passes 1
+    fix rollup "$(rollup_page false '[{"__typename":"CheckRun","name":"x","conclusion":"SUCCESS"}]')"
+    refuses "could not read"
+    rm "$GH_FIX/rollup"
+    refuses "could not read"
+}
+
+t_codeo_gate_itself_ignored() {
+    setup "codeo/gate ignored"
+    edit branch '.protection.required_status_checks.contexts=["codeo/gate"]'
+    fix rollup "$(rollup_page false "[$(ctx_entry codeo/gate PENDING true)]")"
+    passes 1
+}
+
+t_no_checks_on_the_head() {
+    setup "no checks at all"
+    edit rules '[.[] | select(.ruleset_id != 3)]'
+    edit rollup '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup=null'
+    passes 1
+    edit rollup 'del(.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup)'
+    refuses "could not read"
+}
+
+t_base_branch_is_url_encoded() {
+    setup "encoded base"
+    rc=0
+    gate_bypass_eval acme/shop release/2.x 7 "$sha" "$cfg" false true || rc=$?
+    assert_eq rc 0 "$rc"
+    grep -q 'rules/branches/release%2F2\.x' "$GH_LOG" || fail "rules call not encoded"
+    grep -q 'repos/acme/shop/branches/release%2F2\.x' "$GH_LOG" || fail "branch call not encoded"
+}
+
+cases=(
+    t_approved_needs_no_bypass_and_no_further_call t_no_review_rule_needs_no_bypass t_solo_passes_with_user
+    t_changes_requested t_review_decision_unreadable t_head_moved t_team_configured t_require_approval
+    t_second_pusher_on_page_two t_collaborators_403 t_bot_pusher_is_not_counted t_no_review_ruleset
+    t_cannot_bypass_review_ruleset t_ruleset_without_bypass_actors t_unknown_rule_type_in_bypassed_ruleset
+    t_gate_ruleset_has_bypass_actor t_no_gate_ruleset t_unresolved_thread_on_page_two
+    t_required_check_never_reported t_required_check_pending t_required_check_failing
+    t_required_check_from_wrong_app t_classic_protection_check_missing t_is_required_entry_not_success
+    t_codeo_gate_itself_ignored t_no_checks_on_the_head t_base_branch_is_url_encoded
+)
+for c in "${cases[@]}"; do "$c"; done
+
+if ((failures > 0)); then
+    echo "$failures case(s) failed"
+    exit 1
+fi
+echo "all cases passed"
