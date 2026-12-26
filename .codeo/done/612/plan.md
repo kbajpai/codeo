@@ -40,7 +40,7 @@ Documentation pages changed under `docs/`: `docs/home-checkout.md` (plus `.devco
 ### Footprint
 
 ```
-files:      hooks/home-guard.sh, hooks/hooks.json, hooks.json, .devcontainer/scripts/role.sh, templates/containers.manifest, scripts/doctor.sh, scripts/codeo-init.sh, lib/codename.sh, docs/home-checkout.md, .devcontainer/README.md, tests/home-guard.test.sh, tests/role.test.sh, tests/agy-host-mode.test.sh, tests/init.test.sh, tests/doctor-2.test.sh, changelog.d/612.md, docs/plans/2026-12-25-harden-guards-hooks-role-612.md
+files:      hooks/home-guard.sh, hooks/hooks.json, hooks.json, .devcontainer/scripts/role.sh, templates/containers.manifest, scripts/doctor.sh, scripts/codeo-init.sh, lib/codename.sh, docs/home-checkout.md, .devcontainer/README.md, tests/home-guard.test.sh, tests/role.test.sh, tests/agy-host-mode.test.sh, tests/init.test.sh, tests/doctor-2.test.sh, tests/meta.test.sh, changelog.d/612.md, docs/plans/2026-12-25-harden-guards-hooks-role-612.md
 wiki:       none
 exclusive:  none
 sequenced:  none
