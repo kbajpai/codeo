@@ -76,6 +76,18 @@ shard_job_is_a_six_way_matrix_of_run_sh() {
     [[ $runn == 6 ]] || fail "the shard count is $runn, expected 6"
 }
 
+shard_job_installs_mandoc() {
+    local n_install n_run
+    need_job shard || return 0
+    grep -Fq 'apt-get install' <<<"$b" && grep -Eq '(^|[[:space:]])mandoc([[:space:]]|$)' <<<"$b" || {
+        fail "shard does not install mandoc"
+        return 0
+    }
+    n_install=$(grep -nE '(^|[[:space:]])mandoc([[:space:]]|$)' <<<"$b" | head -1 | cut -d: -f1)
+    n_run=$(grep -n 'bash tests/run\.sh --shard' <<<"$b" | head -1 | cut -d: -f1)
+    [[ -n $n_install && -n $n_run && $n_install -lt $n_run ]] || fail "mandoc is not installed before tests/run.sh --shard"
+}
+
 every_shard_number_is_listed_once() {
     local list n k count
     need_job shard || return 0
@@ -203,6 +215,7 @@ STUB
 
 cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_result_to_be_success
     containers_job_checks_the_rendered_files shard_job_is_a_six_way_matrix_of_run_sh
+    shard_job_installs_mandoc
     every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests
     shellcheck_job_runs_the_pinned_release_with_a_checksum ruleset_requires_no_new_check
     macos_job_is_outside_the_aggregator mac_check_patterns_each_select_a_test_file

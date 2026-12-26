@@ -862,7 +862,55 @@ t_pool_list_queries_workers_and_handles_unreachable_and_hung() {
     [[ "$rc" == 1 && "$err" == *"this host is a worker (box1)"* ]] || fail "F27 hosts on worker: rc=$rc err=$err"
 }
 
+t_start_forwards_engine_rebuild_allow_privileged_and_verbose() {
+    pool3
+    : >"$POOL_CALLS"
+    run_pool start --engine agy --rebuild --allow-privileged --verbose b 42 feat/42-flags
+    [[ "$rc" == 0 ]] || fail "all flags: rc=$rc err=$err"
+    [[ "$(ssh_last)" == *"[bash -lc 'codeo issue 42 feat/42-flags --container --yes --engine agy --rebuild --allow-privileged --verbose']" ]] ||
+        fail "all flags cmd: $(ssh_last)"
+
+    : >"$POOL_CALLS"
+    run_pool start --project backend --runtime worktree --engine claude --verbose b 7 feat/7-wt
+    [[ "$rc" == 0 ]] || fail "worktree flags: rc=$rc err=$err"
+    [[ "$(ssh_last)" == *"[bash -lc 'codeo --project backend issue 7 feat/7-wt --worktree --yes --engine claude --verbose']" ]] ||
+        fail "worktree flags cmd: $(ssh_last)"
+}
+
+t_start_rejects_bad_flags_and_worktree_container_only_flags() {
+    pool3
+    : >"$POOL_CALLS"
+    local bad
+    for bad in \
+        "--engine gemini b 42 feat/42-x" \
+        "--engine b 42 feat/42-x" \
+        "--engine claude --engine agy b 42 feat/42-x" \
+        "--rebuild --rebuild b 42 feat/42-x" \
+        "--allow-privileged --allow-privileged b 42 feat/42-x" \
+        "--verbose --verbose b 42 feat/42-x" \
+        "--runtime worktree --rebuild b 42 feat/42-x" \
+        "--runtime worktree --allow-privileged b 42 feat/42-x" \
+        "--bogus b 42 feat/42-x"; do
+        # shellcheck disable=SC2086
+        run_pool start $bad
+        [[ "$rc" == 2 ]] || fail "expected exit 2 for '$bad': rc=$rc err=$err"
+    done
+    [[ -z "$(ssh_calls)" ]] || fail "ssh ran on invalid start flags: $(ssh_calls)"
+}
+
+t_start_older_host_exit_2_fails_clearly_naming_host() {
+    pool3
+    echo 2 >"$POOL_CTL/ssh_rc_10.0.0.2"
+    run_pool start --engine agy --rebuild b 42 feat/42-x
+    [[ "$rc" == 1 ]] || fail "older host rc=$rc err=$err"
+    [[ "$err" == *"pool: b rejected the start command (--engine, --rebuild)"* && "$err" == *"older codeo"* && "$err" == *"codeo update on b"* ]] ||
+        fail "older host err: $err"
+}
+
 cases=(
+    t_start_forwards_engine_rebuild_allow_privileged_and_verbose
+    t_start_rejects_bad_flags_and_worktree_container_only_flags
+    t_start_older_host_exit_2_fails_clearly_naming_host
     t_pool_list_queries_workers_and_handles_unreachable_and_hung
     t_an_install_from_before_kind_keeps_its_local_line
     t_add_compares_the_address_without_case

@@ -208,6 +208,9 @@ render_page() {
     if command -v mandoc >/dev/null; then
         err=$(mandoc -T utf8 -W warning "$1" 2>&1 >/dev/null) || { render_msg="mandoc failed: $err"; return 1; }
         [[ -z $err ]] || { render_msg="mandoc warns: $err"; return 1; }
+    elif [[ -n "${CI:-}" ]]; then
+        render_msg="mandoc is not installed in CI"
+        return 1
     elif command -v man >/dev/null && command -v nroff >/dev/null; then
         err=$(man -l "$1" 2>&1 >/dev/null) || { render_msg="man -l failed: $err"; return 1; }
         if grep -qi warning <<<"$err"; then render_msg="man warns: $err"; return 1; fi
@@ -422,14 +425,53 @@ case_no_unescaped_hyphens_or_non_ascii() {
     [[ $n -eq 4 ]] || fail "unescaped: a probe with four problems gave $n lines"
 }
 
+# mandoc_lint <page>: runs mandoc -T lint on <page>. Returns 0 when mandoc exits 0 with no output (or outside
+# CI when mandoc is missing); returns 1 with lint_msg on any warning, non-zero exit, or missing mandoc in CI.
+mandoc_lint() {
+    local out rc=0
+    lint_msg=""
+    if ! command -v mandoc >/dev/null; then
+        if [[ -n "${CI:-}" ]]; then
+            lint_msg="mandoc is not installed in CI"
+            return 1
+        fi
+        echo "skip: no mandoc"
+        return 0
+    fi
+    out=$(mandoc -T lint "$1" 2>&1) || rc=$?
+    if [[ $rc -ne 0 || -n $out ]]; then
+        lint_msg="exit $rc, $(wc -l <<<"$out" | tr -d ' ') message(s), first: $(head -n 1 <<<"$out")"
+        return 1
+    fi
+}
+
 case_mandoc_lint_is_silent() {
-    local f out rc
-    command -v mandoc >/dev/null || { echo "skip: no mandoc"; return 0; }
+    local f
     for f in "$page" "$tpl"; do
-        rc=0
-        out=$(mandoc -T lint "$f" 2>&1) || rc=$?
-        [[ $rc -eq 0 && -z $out ]] || fail "$f: exit $rc, $(wc -l <<<"$out") message(s), first: $(head -n 1 <<<"$out")"
+        mandoc_lint "$f" || fail "$f: $lint_msg"
     done
+}
+
+case_mandoc_lint_judges_warnings_and_ci() {
+    local bin="$h_scratch/lintbin" empty="$h_scratch/emptybin" saved=$PATH saved_ci=${CI:-}
+    mkdir -p "$bin" "$empty"
+    printf '#!/bin/sh\nexit 0\n' >"$bin/mandoc"
+    chmod +x "$bin/mandoc"
+    PATH="$bin:$saved"
+    mandoc_lint "$page" || { PATH=$saved; fail "a silent mandoc exit 0 failed: $lint_msg"; }
+    printf '#!/bin/sh\necho "mandoc: codeo.1:3:1: WARNING: bad" >&2\nexit 0\n' >"$bin/mandoc"
+    if mandoc_lint "$page"; then PATH=$saved; fail "a mandoc warning on stderr with exit 0 passed"; fi
+    printf '#!/bin/sh\necho "mandoc: codeo.1:3:1: STYLE: bad"\nexit 0\n' >"$bin/mandoc"
+    if mandoc_lint "$page"; then PATH=$saved; fail "a mandoc style warning on stdout with exit 0 passed"; fi
+    printf '#!/bin/sh\nexit 1\n' >"$bin/mandoc"
+    if mandoc_lint "$page"; then PATH=$saved; fail "a mandoc exit 1 passed"; fi
+    PATH="$empty"
+    CI=true
+    if mandoc_lint "$page" >/dev/null; then PATH=$saved; CI=$saved_ci; fail "missing mandoc in CI passed instead of failing"; fi
+    CI=""
+    if ! mandoc_lint "$page" >/dev/null; then PATH=$saved; CI=$saved_ci; fail "missing mandoc outside CI failed: $lint_msg"; fi
+    PATH=$saved
+    if [[ -n $saved_ci ]]; then CI=$saved_ci; else unset CI; fi
 }
 
 case_serve_sync_is_a_command_of_the_controller() {
@@ -487,12 +529,45 @@ case_rm_with_nothing_to_remove_is_a_failure() {
 
 case_rendered_lines_fit_80_columns() {
     local f long bs
-    command -v mandoc >/dev/null || { echo "skip: no mandoc"; return 0; }
+    if ! command -v mandoc >/dev/null; then
+        if [[ -n "${CI:-}" ]]; then
+            fail "mandoc is not installed in CI"
+            return 0
+        fi
+        echo "skip: no mandoc"
+        return 0
+    fi
     bs=$(printf '\b')
     for f in "$page" "$tpl"; do
         # overstrike (bold and underline) is a character, a backspace and the character shown
         long=$(mandoc -T ascii -O width=80 "$f" | sed "s/.$bs//g" | awk 'length > 80')
         [[ -z $long ]] || fail "$f: $(wc -l <<<"$long") rendered line(s) over 80 columns, first: $(head -n 1 <<<"$long")"
+    done
+}
+
+case_632_page_gaps_are_fixed() {
+    local f env four hosts_text pool_tmo chome comp_text st
+    for f in "$page" "$tpl"; do
+        env=$(section "$f" ENVIRONMENT)
+        grep -qxF '.B DOCKER_HOST' <<<"$env" || fail "$f: ENVIRONMENT has no DOCKER_HOST entry"
+        grep -qF 'unix://' <<<"$(awk '/^\.B DOCKER_HOST$/{on=1; next} /^\.TP/{on=0} on' <<<"$env" | flat)" ||
+            fail "$f: DOCKER_HOST entry does not explain unix:// socket mounting"
+        hosts_text=$(section "$f" COMMANDS | awk '/^codeo serve /{on=1} /^\.SS /{on=0} on' | flat)
+        for st in up timeout refused down unprobed; do
+            grep -qw -- "$st" <<<"$hosts_text" || fail "$f: serve hosts does not explain STATUS value '$st'"
+        done
+        pool_tmo=$(awk '/^\.B CODEO_POOL_TIMEOUT$/{on=1; next} /^\.TP/{on=0} on' <<<"$env" | flat)
+        grep -qF 'timeout' <<<"$pool_tmo" || fail "$f: CODEO_POOL_TIMEOUT does not note timeout for serve hosts"
+        four=$(awk '/^\.B 4$/{on=1; next} /^\.TP/{on=0} on' <<<"$(section "$f" "EXIT STATUS")" | flat)
+        ! grep -qF 'could not remove).' <<<"$four" || fail "$f: EXIT STATUS 4 still has stray ')'"
+        grep -qF 'preflight' <<<"$four" || fail "$f: EXIT STATUS 4 does not mention suite preflight"
+        grep -qF 'Docker' <<<"$four" || fail "$f: EXIT STATUS 4 does not mention Docker"
+        chome=$(awk '/^\.B CODEO_HOME$/{on=1; next} /^\.TP/{on=0} on' <<<"$env" | flat)
+        grep -qF 'another registered project' <<<"$chome" || fail "$f: CODEO_HOME does not explain another project's codename default"
+        comp_text=$(section "$f" COMMANDS | awk '/^codeo completion /{on=1; next} /^codeo help/{on=0} on' | flat)
+        ! grep -qF 'not run or config' <<<"$comp_text" || fail "$f: codeo completion still says 'not run or config'"
+        grep -qw run <<<"$comp_text" || fail "$f: codeo completion does not list run"
+        grep -qw config <<<"$comp_text" || fail "$f: codeo completion does not list config"
     done
 }
 
@@ -521,6 +596,7 @@ cases=(
     case_no_empty_paragraph_macro
     case_no_unescaped_hyphens_or_non_ascii
     case_mandoc_lint_is_silent
+    case_mandoc_lint_judges_warnings_and_ci
     case_renders_when_a_renderer_exists
     case_the_render_check_judges_mandoc_by_exit_and_stderr
     case_the_dev_image_has_a_renderer
@@ -530,6 +606,7 @@ cases=(
     case_rm_with_nothing_to_remove_is_a_failure
     case_files_names_the_privileged_opt_in
     case_rendered_lines_fit_80_columns
+    case_632_page_gaps_are_fixed
 )
 for case_name in "${cases[@]}"; do
     "$case_name"

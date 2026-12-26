@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 18
+# codeo-template: 19
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -15,7 +15,7 @@ NAME
   home-launch.sh - ask the host service to start an issue's dev container
 
 SYNOPSIS
-  home-launch.sh start <N> <branch> [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>]
+  home-launch.sh start <N> <branch> [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--verbose]
   home-launch.sh status <N>
   home-launch.sh ping
 
@@ -66,6 +66,9 @@ ENVIRONMENT
   CODEO_LAUNCH_RUNTIME  default runtime ("container" or "worktree") when --runtime is not passed
   CODEO_LAUNCH_HOST     default pool host name when --host is not passed
   CODEO_LAUNCH_CAPS     default comma-separated capability tags when --caps is not passed
+  CODEO_HOST_MODE       engine ("claude" or "agy") when --engine is not passed; else agy when
+                        ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, else claude
+  CODEO_VERBOSE         1 (or any value but 0) does the same as --verbose on start
 
 EXAMPLES
   home-launch.sh ping
@@ -76,7 +79,7 @@ HELP
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: home-launch.sh start <N> <branch> [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] | status <N> | ping'
+        echo 'usage: home-launch.sh start <N> <branch> [--runtime container|worktree] [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--verbose] | status <N> | ping'
         echo "Try 'home-launch.sh --help' for more information."
     } >&2
     exit 2
@@ -139,6 +142,10 @@ done
 req_runtime=${CODEO_LAUNCH_RUNTIME:-container}
 req_host=${CODEO_LAUNCH_HOST:-}
 req_caps=${CODEO_LAUNCH_CAPS:-}
+req_engine=""
+req_verbose=""
+req_allow_priv=""
+req_rebuild=""
 
 pos_n=0
 seen_dd=0
@@ -164,6 +171,27 @@ while [[ $# -gt 0 ]]; do
                 shift 2
                 continue
                 ;;
+            --engine)
+                [[ $# -ge 2 ]] || usage
+                req_engine=$2
+                shift 2
+                continue
+                ;;
+            --verbose)
+                req_verbose=1
+                shift
+                continue
+                ;;
+            --allow-privileged)
+                req_allow_priv=1
+                shift
+                continue
+                ;;
+            --rebuild)
+                req_rebuild=1
+                shift
+                continue
+                ;;
             --*) usage ;;
         esac
     fi
@@ -179,6 +207,9 @@ fi
 if [[ -n "$req_caps" ]]; then
     valid_caps "$req_caps" || refuse "invalid capabilities '$req_caps'"
 fi
+if [[ -n "$req_engine" ]]; then
+    [[ "$req_engine" == claude || "$req_engine" == agy ]] || refuse "invalid engine '$req_engine' (expected claude or agy)"
+fi
 
 verb=${pos[0]:-}
 case "$verb" in
@@ -186,6 +217,25 @@ case "$verb" in
         [[ $pos_n -eq 3 ]] || usage
         valid_number "${pos[1]}" || refuse "the issue number must be a positive integer"
         valid_branch "${pos[2]}" || refuse "the branch name is not valid"
+        if [[ -n "$req_allow_priv" ]]; then
+            refuse "--allow-privileged cannot be sent through the host service${req_host:+ to $req_host}; opt in via privileged.json on the host or run codeo issue --allow-privileged"
+        fi
+        if [[ -n "$req_rebuild" ]]; then
+            refuse "--rebuild cannot be sent through the host service${req_host:+ to $req_host}; run codeo issue --rebuild on the host"
+        fi
+        if [[ -z "$req_engine" ]]; then
+            if [[ -n "${CODEO_HOST_MODE:-}" ]]; then
+                [[ "$CODEO_HOST_MODE" == claude || "$CODEO_HOST_MODE" == agy ]] || refuse "CODEO_HOST_MODE must be claude or agy (got '$CODEO_HOST_MODE')"
+                req_engine=$CODEO_HOST_MODE
+            elif [[ -n "${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}" ]]; then
+                req_engine=agy
+            else
+                req_engine=claude
+            fi
+        fi
+        if [[ -z "$req_verbose" && -n "${CODEO_VERBOSE:-}" && "${CODEO_VERBOSE}" != 0 ]]; then
+            req_verbose=1
+        fi
         if [[ "$req_runtime" == worktree ]]; then
             words[0]=start-worktree
         else
@@ -237,9 +287,16 @@ if [[ -r "$dir/project" && -f "$dir/project" ]]; then
 fi
 if [[ -n "$proj" ]]; then
     case "$verb" in
-        start) words[3]=$proj ;;
+        start) words[${#words[@]}]=$proj ;;
         status) words[2]=$proj ;;
     esac
+fi
+if [[ "$verb" == start ]]; then
+    words[${#words[@]}]=--engine
+    words[${#words[@]}]=$req_engine
+    if [[ -n "$req_verbose" ]]; then
+        words[${#words[@]}]=--verbose
+    fi
 fi
 
 # bounded <seconds> <command...>: run the command, and stop it after that many seconds (status 124). A background
@@ -468,6 +525,10 @@ pool_main() {
         exit 3
     fi
     cat "$tmp/err.start" >&2
+    if ((prc == 2)) && grep -qE '^serve: refused: (usage: start|bad project codename)' "$tmp/err.start" 2>/dev/null; then
+        echo "home-launch: refused: ${pname[chosen]} rejected the start flags (it may be running an older codeo; run codeo update on ${pname[chosen]})" >&2
+        exit 1
+    fi
     if ((prc != 0)); then exit 1; fi
     grep -q '^serve: started ' "$tmp/out.start" || { echo "home-launch: the host service did not report a start" >&2; exit 1; }
     echo "home-launch: started on ${pname[chosen]}"
@@ -516,6 +577,10 @@ if ((rc == 255)); then
     exit 3
 fi
 cat "$err" >&2
+if [[ "$verb" == start ]] && ((rc == 2)) && grep -qE '^serve: refused: (usage: start|bad project codename)' "$err" 2>/dev/null; then
+    echo "home-launch: refused: $host rejected the start flags (it may be running an older codeo; run codeo update on $host)" >&2
+    exit 1
+fi
 if ((rc != 0)); then exit 1; fi
 if [[ "$verb" == start ]]; then
     grep -q '^serve: started ' <<<"$out" || { echo "home-launch: the host service did not report a start" >&2; exit 1; }

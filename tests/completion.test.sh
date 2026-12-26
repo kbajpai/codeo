@@ -91,6 +91,13 @@ case_bash_behaviour() {
     [[ "$got" == home ]] || fail "codeo shell <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo open "")
     [[ "$got" == home ]] || fail "codeo open <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo gate "")
+    want=$(printf '%s\n' config next queue run settings status unqueue watch | sort)
+    [[ "$got" == "$want" ]] || fail "codeo gate <TAB> offers: $(tr '\n' ' ' <<<"$got"), want: $(tr '\n' ' ' <<<"$want")"
+    got=$(complete_with codeo gate --project demo "")
+    [[ "$got" == "$want" ]] || fail "codeo gate --project demo <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo gate run "")
+    [[ -z "$got" ]] || fail "codeo gate run <TAB> offers: $got"
     got=$(complete_with codeo rm -- "")
     [[ -z "$got" ]] || fail "codeo rm -- <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo nosuch --)
@@ -144,6 +151,25 @@ case_zsh_descriptions_and_serve_filtering() {
     ! grep -qE "'(authorize|deauthorize|holds|env):" "$h_dir/comp.zsh" || fail "zsh exposes internal serve verbs"
     # wrapped OPTIONS descriptions (e.g. --version) include continuation text
     grep -qF 'not with CODEO_RAW_URL' "$h_dir/comp.zsh" || fail "zsh truncated --version continuation line"
+    # gate subcommands in zsh match scripts/gate.sh (including run and config)
+    local sub
+    for sub in run next watch queue unqueue status settings config; do
+        grep -qF "'$sub:" "$h_dir/comp.zsh" || fail "zsh lacks gate subcommand '$sub'"
+    done
+    grep -qF 'return to the repository' "$h_dir/comp.zsh" || fail "zsh truncated gate config continuation line"
+}
+
+case_gate_completion_matches_gate_sh() {
+    local sub got want
+    want=$(awk '/^        run \| / { sub(/\).*/, ""); gsub(/[|]/, " "); for (i=1; i<=NF; i++) print $i } /^        config\)/ { print "config" }' "$repo/scripts/gate.sh" | sort)
+    [[ -n "$want" ]] || fail "could not extract gate subcommands from scripts/gate.sh"
+    gen bash
+    got=$(complete_with codeo gate "")
+    [[ "$got" == "$want" ]] || fail "bash gate <TAB> offers '$(tr '\n' ' ' <<<"$got")', gate.sh has '$(tr '\n' ' ' <<<"$want")'"
+    gen zsh
+    for sub in $want; do
+        grep -qF "'$sub:" "$h_dir/comp.zsh" || fail "zsh lacks gate.sh subcommand '$sub'"
+    done
 }
 
 case_every_flag_of_every_command_is_completed() {
@@ -252,6 +278,7 @@ cases=(
     case_bash_behaviour
     case_bash_color_depth_and_value_flags
     case_zsh_descriptions_and_serve_filtering
+    case_gate_completion_matches_gate_sh
     case_every_flag_of_every_command_is_completed
     case_each_command_offers_exactly_its_flags
     case_list_completes_verbose_and_full
