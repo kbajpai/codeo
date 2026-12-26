@@ -647,7 +647,7 @@ checkout_reads_role_and_branch_outside_home() {
     local cg d=$scratch/repos/odd sha; cg=$(mkcg); write_record
     git_repo "$d" topic
     sha=$(git -C "$d" rev-parse --short HEAD)
-    live_cwd=$d live_run "$cg"; live_has "| Checkout | unguarded on topic @ $sha (clean) |"
+    live_cwd=$d live_run "$cg"; live_has "| Checkout | stray on topic @ $sha (clean) |"
     unset live_cwd
 }
 

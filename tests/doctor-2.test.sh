@@ -114,7 +114,7 @@ doctor_overlays_fail_names_file_section_and_known_points() {
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -q '^fail overlays: .*plan.md: ## plan-shpae is not an extension point of plan (known: plan-shape, wiki-rules)' <<<"$out" || fail "no section failure: $out"
     grep -q 'nosuch.md: no extension points for skill nosuch' <<<"$out" || fail "no unknown-skill failure: $out"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_superpowers_fail_with_install_command() {
@@ -157,7 +157,7 @@ doctor_overlays_fail_on_a_duplicate_section() {
     CODEO_EXTENSION_POINTS="$reg" run
     rm -rf .codeo/overlays
     grep -q '^fail overlays: plan.md: duplicate section ## plan-shape' <<<"$out" || fail "no duplicate failure: $out"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_overlays_hint_at_a_double_space_heading() {
@@ -216,6 +216,44 @@ doctor_codename_ok_when_not_set() {
     [[ $rc -eq 0 ]] || fail "expected exit 0 without a codename, got $rc"
 }
 
+doctor_codename_fails_when_not_set_and_role_sh_present() {
+    mkdir -p .devcontainer/scripts
+    printf '#!/usr/bin/env bash\necho home\n' >.devcontainer/scripts/role.sh
+    codename_line ""
+    rm -rf .devcontainer
+    [[ $rc -ne 0 ]] || fail "expected non-zero when role.sh exists without codename"
+    grep -q '^fail codename: not set, but \.devcontainer/scripts/role\.sh is present' <<<"$out" || fail "role.sh codename check: $out"
+}
+
+doctor_home_guard_flags_committed_allow_overrides() {
+    printf '%s\n' "$healthy" >.codeo/config.json
+    mkdir -p .claude .devcontainer
+    # Commented-out occurrences and untracked .claude/settings.local.json must not trigger.
+    printf '{"env":{"CODEO_HOME_EDITS":"allow"}}\n' >.claude/settings.local.json
+    printf '# ENV CODEO_HOME_EDITS=allow\nFROM ubuntu\n' >.devcontainer/Dockerfile
+    run
+    ! grep -q ' home-guard:' <<<"$out" || fail "clean repo should not print home-guard row: $out"
+    rm -f .claude/settings.local.json .devcontainer/Dockerfile
+    # Committed .claude/settings.json with CODEO_HOME_EDITS=allow fails.
+    printf '{"env":{"CODEO_HOME_EDITS":"allow"}}\n' >.claude/settings.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero for CODEO_HOME_EDITS=allow in .claude/settings.json"
+    grep -q '^fail home-guard: CODEO_HOME_EDITS=allow is set in \.claude/settings\.json;' <<<"$out" || fail "settings.json: $out"
+    rm -f .claude/settings.json
+    # .devcontainer/devcontainer.json with CODEO_HOME_EDITS=allow fails.
+    printf '{"containerEnv":{"CODEO_HOME_EDITS":"allow"}}\n' >.devcontainer/devcontainer.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero for CODEO_HOME_EDITS=allow in devcontainer.json"
+    grep -q '^fail home-guard: CODEO_HOME_EDITS=allow is set in \.devcontainer/devcontainer\.json;' <<<"$out" || fail "devcontainer.json: $out"
+    rm -f .devcontainer/devcontainer.json
+    # .devcontainer/Dockerfile with CODEO_ALLOW_AGENT_MERGE=allow fails.
+    printf 'FROM ubuntu\nENV CODEO_ALLOW_AGENT_MERGE=allow\n' >.devcontainer/Dockerfile
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero for CODEO_ALLOW_AGENT_MERGE=allow in Dockerfile"
+    grep -q '^fail home-guard: CODEO_ALLOW_AGENT_MERGE=allow is set in \.devcontainer/Dockerfile;' <<<"$out" || fail "Dockerfile: $out"
+    rm -rf .claude .devcontainer
+}
+
 doctor_codename_fails_when_malformed() {
     local c
     for c in '""' '7' 'null' '["a"]' '"Widgets"' '"a--b"' '"-ab"' '"ab-"' '"9lives"' '"a"' '"abcdefghijklmnopqrstuvwxyzabcde"'; do
@@ -240,7 +278,7 @@ doctor_priority_labels_ok_when_all_four_exist() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -q '^ok priority-labels: all four exist' <<<"$out" || fail "no priority-labels line: $out"
-    [[ $(wc -l <<<"$out") -eq 22 ]] || fail "expected twenty-two lines: $out"
+    [[ $(wc -l <<<"$out") -eq 24 ]] || fail "expected twenty-four lines: $out"
 }
 
 doctor_priority_labels_fail_names_the_missing_one() {
@@ -266,7 +304,7 @@ doctor_priority_labels_say_nothing_when_off() {
         GH_LABELS_FAIL=1 run
         [[ $rc -eq 0 ]] || fail "expected exit 0 for '$v', got $rc: $out"
         ! grep -q 'priority-labels' <<<"$out" || fail "line printed for '$v': $out"
-        [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected twenty-one lines for '$v': $out"
+        [[ $(wc -l <<<"$out") -eq 23 ]] || fail "expected twenty-three lines for '$v': $out"
     done
 }
 
@@ -484,7 +522,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
             [[ $line == *"the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$plugin_version; when plugin.sha is set, set it to the commit v$plugin_version points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$plugin_version; commit (see docs/updating.md, Moving a project's pin)" ]] || fail "behind message differs: $line"
         fi
-        [[ $(wc -l <<<"$out") -eq 21 ]] || fail "other checks did not print: $out"
+        [[ $(wc -l <<<"$out") -eq 23 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
     done
 }
@@ -509,12 +547,12 @@ doctor_plugin_pin_remedy_has_a_private_form() {
     [[ $line == *"install.sh | bash -s -- --plugin-only --version v99.0.0"* ]] || fail "public command changed: $line"
     [[ $line == *"for a private repository: gh api 'repos/kbajpai/codeo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version v99.0.0"* ]] || fail "no private form: $line"
     [[ $line == *docs/updating.md* ]] || fail "tail lost: $line"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "line count changed: $out"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "line count changed: $out"
     jq '.plugin = {repo: "acme/codeo", ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
     run
     line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
     [[ $line == *"'repos/acme/codeo/contents/"* ]] || fail "configured repo not used: $line"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "line count changed: $out"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "line count changed: $out"
 }
 
 # The installed-plugins file (#491): plugin-pin judges the installed codeo plugin, not the running tree.
@@ -803,6 +841,8 @@ cases=(
     doctor_superpowers_undetectable_is_not_a_fail
     doctor_codename_ok_when_valid
     doctor_codename_ok_when_not_set
+    doctor_codename_fails_when_not_set_and_role_sh_present
+    doctor_home_guard_flags_committed_allow_overrides
     doctor_codename_fails_when_malformed
     doctor_codename_is_skipped_when_the_config_is_unusable
     doctor_priority_labels_ok_when_all_four_exist

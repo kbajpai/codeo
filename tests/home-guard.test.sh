@@ -122,7 +122,11 @@ assert_eq "issue file with home cwd" allow "$(decision "$out")"
 out=$(hook "$(file_json Write "$h" "$h/.codeo/nope/../../src/x.txt")")
 assert_eq ".codeo dot-dot escape" deny "$(decision "$out")"
 out=$(hook "$(file_json Write "$h" "$h/.codeo/new/dir/f.md")")
-assert_eq ".codeo new nested file" allow "$(decision "$out")"
+assert_eq ".codeo non-exempt subdir denied" deny "$(decision "$out")"
+out=$(hook "$(file_json Write "$h" "$h/.codeo/intake/new/dir/f.md")")
+assert_eq ".codeo/intake new nested file allowed" allow "$(decision "$out")"
+out=$(hook "$(file_json Write "$h" "$h/.codeo/42/init.md")")
+assert_eq ".codeo/<digits> new file allowed" allow "$(decision "$out")"
 out=$(hook "$(file_json Write "$h" "$h/.codeo-x/f.txt")")
 assert_eq ".codeo-x sibling" deny "$(decision "$out")"
 
@@ -191,7 +195,7 @@ mkdir -p "$scratch_root/wt"
 for cmd in "git status" "git log --oneline" "git diff" "git fetch origin" "git pull --ff-only" \
     "git worktree add $scratch_root/wt/w1 -b b origin/main" "git worktree remove $scratch_root/wt/w1" \
     "git branch -D b" "git checkout main" "git switch main" "git add .codeo/192/init.md" \
-    "git add ./.codeo/192/init.md .codeo/.gitignore" "git commit -m x" "bash scripts/claim.sh 1 b w" \
+    "git add ./.codeo/192/init.md .codeo/intake/draft.md" "git commit -m x" "bash scripts/claim.sh 1 b w" \
     'echo "git push"' "git status && echo done" 'git commit -m "a; git push"'; do
     bcheck allow "$h" "$cmd"
 done
@@ -207,8 +211,9 @@ bcheck allow "$i" "cd $i && git -C $h push"
 mkdir -p "$h/.codeo/192"
 git -C "$h" -c user.name=t -c user.email=t@t commit -q -m s
 git -C "$h" worktree add -q "$scratch_root/bj-wt" -b scratch
-echo i >"$scratch_root/bj-wt/.codeo/n.md"
-git -C "$scratch_root/bj-wt" add .codeo/n.md
+mkdir -p "$scratch_root/bj-wt/.codeo/192"
+echo i >"$scratch_root/bj-wt/.codeo/192/n.md"
+git -C "$scratch_root/bj-wt" add .codeo/192/n.md
 bcheck allow "$h" "git -C $scratch_root/bj-wt commit -m x"
 echo c >"$scratch_root/bj-wt/src/c.txt"
 git -C "$scratch_root/bj-wt" add src/c.txt
@@ -218,12 +223,18 @@ bcheck deny "$scratch_root" "git -C bj-wt commit -m x" CLAUDE_PROJECT_DIR="$h"
 
 case_desc=bash_unguarded_roles
 h=$(bhome bu1 src)
-for cmd in "git commit -m x" "git push" "git add -A" "git checkout -b x" "git stash"; do
+for cmd in "git commit -m x" "git add -A" "git checkout -b x" "git stash"; do
     bcheck allow "$i" "$cmd"
     bcheck allow "$h" "$cmd" CLAUDE_CODE_REMOTE=true
     bcheck allow "$scratch_root/norepo" "$cmd"
     bcheck allow "$h" "$cmd" CODEO_HOME_EDITS=allow
 done
+# git push in issue checkout (off base) or outside a repo is allowed; on base branch it is blocked by the merge guard unless CODEO_ALLOW_AGENT_MERGE=allow.
+bcheck allow "$i" "git push"
+bcheck allow "$scratch_root/norepo" "git push"
+bcheck deny "$h" "git push" CLAUDE_CODE_REMOTE=true
+bcheck deny "$h" "git push" CODEO_HOME_EDITS=allow
+bcheck allow "$h" "git push" CODEO_HOME_EDITS=allow CODEO_ALLOW_AGENT_MERGE=allow
 
 case_desc=bash_fix_round_1
 h=$(bhome fx1)
@@ -262,8 +273,11 @@ h=$(bhome cc1 codeo)
 bcheck allow "$h" "git commit -m x 2>&1"
 bcheck allow "$h" "git add .codeo/192/init.md 2>/dev/null"
 bcheck allow "$h" "git add $h/.codeo/192/init.md"
-bcheck allow "$h" "git add .codeo"
-bcheck allow "$h" "git add .codeo/"
+bcheck allow "$h" "git add .codeo/192"
+bcheck allow "$h" "git add .codeo/intake"
+bcheck deny "$h" "git add .codeo"
+bcheck deny "$h" "git add .codeo/"
+bcheck deny "$h" "git add .codeo/.gitignore"
 bcheck allow "$h" "git add ./.codeo/192/init.md &>/dev/null"
 bcheck allow "$h" "cd $h/.codeo && git add 192/init.md"
 bcheck allow "$h" "git add .codeo/192/init.md >/dev/null 2>&1"
@@ -371,24 +385,31 @@ git -C "$h" mv src/a.txt .codeo/a.txt
 bcheck deny "$h" "git commit -m x"
 h=$(bhome rn2)
 git -C "$h" mv .codeo/config.json .codeo/c2.json
+bcheck deny "$h" "git commit -m x"
+h=$(bhome rn3)
+mkdir -p "$h/.codeo/intake/a" "$h/.codeo/12"
+echo draft >"$h/.codeo/intake/a/issue.md"
+git -C "$h" add .codeo/intake/a/issue.md
+git -C "$h" -c user.name=t -c user.email=t@t commit -q -m intake
+git -C "$h" mv .codeo/intake/a/issue.md .codeo/12/issue.md
 bcheck allow "$h" "git commit -m x"
 
-case_desc=bash_unresolvable_targets_are_listed_not_refused
-# Listed on docs/home-checkout.md under "What it does not see". An unresolvable `cd` target leaves the
-# directory where it was, so the command is still judged where it was run; an unresolvable `-C` target
-# makes the segment unseen, so it is allowed even in a home checkout where the same git write is refused.
+case_desc=bash_unresolvable_targets_target_cwd
+# An unresolvable `cd` or `-C` target leaves the directory where it was, so the command is still
+# judged in the current directory (never silently skipped).
 h=$(bhome ur2 src)
 bcheck deny "$h" 'git push'
 bcheck deny "$h" 'git -C . push'
-bcheck allow "$h" 'git -C "$HV" push'
-bcheck allow "$h" 'git -C ~/x push'
-bcheck allow "$h" 'git -C $VAR/x push'
-bcheck allow "$h" 'git -C nonexistent-dir push'
+bcheck deny "$h" 'git -C "$HV" push'
+bcheck deny "$h" 'git -C ~/x push'
+bcheck deny "$h" 'git -C $VAR/x push'
+bcheck deny "$h" 'git -C nonexistent-dir push'
 bcheck deny "$h" 'cd ~/x && git commit -m x'
 bcheck deny "$h" 'cd $VAR/x && git commit -m x'
 bcheck deny "$h" 'cd nonexistent-dir && git commit -m x'
 i=$(clone ur1 codeo-192 feat/192-x 192)
 bcheck allow "$i" 'cd ~/x && git commit -m x'
+bcheck allow "$i" 'git -C nonexistent-dir commit -m x'
 bcheck allow "$h" "cd '$i' && git push"
 bcheck deny "$h" "cd -- '$i' && git push"
 bcheck deny "$h" "cd -P '$i' && git push"
@@ -441,15 +462,24 @@ out=$( (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CLAUDE_PROJECT_DIR PA
 assert_eq "override without jq: status" 0 "$rc"
 assert_eq "override stays silent without jq" "" "$out"
 
-case_desc=home_guard_is_silent_without_jq_in_a_project_with_no_role_sh
-h2=$(clone nj2 codeo-home main)
-rm "$h2/.devcontainer/scripts/role.sh"
+case_desc=home_guard_is_silent_without_jq_in_a_non_codeo_project
+h2="$scratch_root/nj2-plain"
+mkdir -p "$h2/src"
+git init -q "$h2"
+echo a >"$h2/src/a.txt"
 j=$(file_json Edit "$h2" "$h2/src/a.txt")
 rc=0
 out=$( (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS \
     CLAUDE_PROJECT_DIR="$h2" PATH="$nojq" "$BASH" "$hook") <<<"$j" 2>/dev/null) || rc=$?
-assert_eq "no jq, no role.sh: status" 0 "$rc"
-assert_eq "no jq, no role.sh: silent" "" "$out"
+assert_eq "no jq, non-codeo: status" 0 "$rc"
+assert_eq "no jq, non-codeo: silent" "" "$out"
+# A --env none project (no role.sh, has .codeo/config.json) still warns when jq is missing.
+h2c=$(clone nj2c codeo-home main)
+rm "$h2c/.devcontainer/scripts/role.sh"
+j=$(file_json Edit "$h2c" "$h2c/src/a.txt")
+out=$( (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS \
+    CLAUDE_PROJECT_DIR="$h2c" PATH="$nojq" "$BASH" "$hook") <<<"$j" 2>/dev/null) || rc=$?
+assert_contains "no jq, --env none: notice" "jq is missing" "$out"
 
 case_desc=home_guard_without_jq_judges_the_working_directory
 h3=$(clone nj3 codeo-home main)
@@ -466,7 +496,7 @@ printf '#!/usr/bin/env bash\nexit 3\n' >"$h/.devcontainer/scripts/role.sh"
 out=$(hook "$(file_json Edit "$h" "$h/src/a.txt")")
 assert_eq "valid json" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
 assert_contains "reason" "role.sh" "$out"
-out=$(hook "$(bash_json "$h" "git push")")
+out=$(hook "$(bash_json "$h" "git stash")")
 assert_contains "bash: message" "not checking" "$out"
 
 case_desc=home_guard_says_so_for_a_command_over_the_limit
@@ -477,13 +507,33 @@ out=$(hook "$(bash_json "$h" "$long")")
 assert_eq "valid json" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
 assert_contains "reason" "16384" "$out"
 
-case_desc=home_guard_stays_silent_for_a_project_without_role_sh
+case_desc=home_guard_env_none_protects_base_branch_and_non_codeo_stays_silent
 h=$(clone sl2 codeo-home main)
 rm "$h/.devcontainer/scripts/role.sh"
 out=$(hook "$(file_json Edit "$h" "$h/src/a.txt")")
-assert_eq "no role.sh" "" "$out"
-out=$(hook "$(bash_json "$h" "git push")")
-assert_eq "no role.sh, bash" "" "$out"
+assert_eq "--env none on baseBranch denies Edit" deny "$(decision "$out")"
+assert_contains "--env none role names base:main" "role is base:main," "$out"
+out=$(hook "$(bash_json "$h" "git commit -m x")")
+assert_eq "--env none on baseBranch denies git commit" deny "$(decision "$out")"
+out=$(hook "$(file_json Write "$h" "$h/.codeo/42/init.md")")
+assert_eq "--env none on baseBranch allows .codeo/42/init.md" allow "$(decision "$out")"
+out=$(hook "$(file_json Write "$h" "$h/.codeo/config.json")")
+assert_eq "--env none on baseBranch denies .codeo/config.json" deny "$(decision "$out")"
+# Switching to a feature branch in --env none allows project edits.
+git -C "$h" checkout -q -b feat/42-work
+out=$(hook "$(file_json Edit "$h" "$h/src/a.txt")")
+assert_eq "--env none on feature branch allows Edit" allow "$(decision "$out")"
+out=$(hook "$(bash_json "$h" "git commit -m x")")
+assert_eq "--env none on feature branch allows git commit" allow "$(decision "$out")"
+# Non-codeo repo (neither role.sh nor .codeo/config.json) stays completely silent.
+nonc="$scratch_root/sl2-noncodeo"
+mkdir -p "$nonc/src"
+git init -q "$nonc"
+echo a >"$nonc/src/a.txt"
+out=$(hook "$(file_json Edit "$nonc" "$nonc/src/a.txt")")
+assert_eq "non-codeo repo silent" "" "$out"
+out=$(hook "$(bash_json "$nonc" "git push origin main")")
+assert_eq "non-codeo repo bash silent" "" "$out"
 mkdir -p "$scratch_root/norepo"
 out=$(hook "$(file_json Edit "$scratch_root/norepo" "$scratch_root/norepo/x")")
 assert_eq "outside a repo" "" "$out"
@@ -573,6 +623,143 @@ for cmd in "git -C $wt commit -am x" "git -C $wt push"; do
     out=$(hook "$(bash_json "$h" "$cmd")")
     assert_eq "[$cmd]" deny "$(decision "$out")"
 done
+
+case_desc=narrow_codeo_exemption_blocks_self_disarm_and_symlinks
+h=$(clone nd1 codeo-home main)
+mkdir -p "$h/.codeo/overlays" "$h/.codeo/intake/new-1" "$h/.codeo/42"
+echo "overlay" >"$h/.codeo/overlays/init.md"
+ln -s "$h/src/a.txt" "$h/.codeo/42/sym.txt"
+ln -s "$h/src" "$h/.codeo/intake/dirsym"
+ln -s "$h/src/missing" "$h/.codeo/42/dangling"
+for p in "$h/.codeo/active" "$h/.codeo/config.json" "$h/.codeo/overlays/init.md" \
+    "$h/.codeo/overlays/new.md" "$h/.codeo/42/sym.txt" "$h/.codeo/intake/dirsym/a.txt" \
+    "$h/.codeo/42/dangling/x.txt" "$h/.codeo/42abc/x.md" "$h/.codeo/done/42/init.md" \
+    "$h/.codeo/intake/sub/../../active"; do
+    fcheck deny "denied [$p]" "$h" "$p"
+done
+for p in "$h/.codeo/intake/new-1/issue.md" "$h/.codeo/42/init.md" "$h/.codeo/42/sub/note.md"; do
+    fcheck allow "allowed [$p]" "$h" "$p"
+done
+for cmd in "git add .codeo/active" "git add .codeo/config.json" "git add .codeo/overlays/init.md" \
+    "git add .codeo/42abc/x.md" "git add .codeo"; do
+    bcheck deny "$h" "$cmd"
+done
+
+case_desc=guarded_roles_include_mismatch_and_stale_n
+mc=$(clone mc1 codeo-home main 999)
+sc=$(clone sc1 codeo-67 main)
+dk="$scratch_root/dk-marker"
+: >"$dk"
+out=$(hook "$(file_json Edit "$mc" "$mc/src/a.txt")" CODEO_DOCKERENV="$dk")
+assert_eq "mismatch role Edit denied" deny "$(decision "$out")"
+assert_contains "mismatch role named" "role is mismatch:999:codeo-home," "$out"
+out=$(hook "$(file_json Edit "$sc" "$sc/src/a.txt")" CODEO_DOCKERENV="$dk")
+assert_eq "stale:67 role Edit denied" deny "$(decision "$out")"
+assert_contains "stale:67 role named" "role is stale:67," "$out"
+bcheck deny "$mc" "git commit -m x" CODEO_DOCKERENV="$dk"
+bcheck deny "$sc" "git commit -m x" CODEO_DOCKERENV="$dk"
+
+case_desc=bash_git_global_flags_and_commit_al
+h=$(bhome gf1 src)
+for cmd in \
+    "git --git-dir $h/.git push" \
+    "git --git-dir=$h/.git push" \
+    "git --git-dir \"$h/.git\" push" \
+    "git --work-tree $h commit -m x" \
+    "git --work-tree=$h commit -m x" \
+    "git --git-dir $h/.git --work-tree $h commit -m x" \
+    "git --namespace foo push" \
+    "git --super-prefix bar/ push" \
+    "git --config-env foo=BAR push"; do
+    bcheck deny "$h" "$cmd"
+done
+# --al must catch unstaged tracked changes even when only an exempt .codeo/ file is staged.
+h_al=$(bhome gf2 codeo)
+bcheck allow "$h_al" "git commit -m x"
+bcheck deny "$h_al" "git commit --al -m x"
+# Also catches --git-dir / --work-tree targeting home from another directory when CLAUDE_PROJECT_DIR=$h.
+bcheck deny "$scratch_root/norepo" "git --git-dir $h/.git push" CLAUDE_PROJECT_DIR="$h"
+bcheck deny "$scratch_root/norepo" "git --work-tree $h commit -m x" CLAUDE_PROJECT_DIR="$h"
+
+case_desc=agy_multi_replace_cwd_and_multi_root_workspace
+h=$(clone agy1 codeo-home main)
+other=$(clone agy2 other-repo main)
+rm -rf "$other/.devcontainer" "$other/.codeo"
+agy_dec() { jq -r '.decision // "allow"' <<<"${1:-null}"; }
+# multi_replace_file_content with TargetFile and AbsolutePath
+out=$(hook "$(jq -nc --arg c "$h" --arg p "$h/src/a.txt" \
+    '{hookEventName:"PreToolUse",cwd:$c,workspacePaths:[$c],toolCall:{name:"multi_replace_file_content",args:{TargetFile:$p}}}')" ANTIGRAVITY_CONVERSATION_ID=c)
+assert_eq "multi_replace_file_content TargetFile denied" deny "$(agy_dec "$out")"
+out=$(hook "$(jq -nc --arg c "$h" --arg p "$h/src/a.txt" \
+    '{hookEventName:"PreToolUse",cwd:$c,workspacePaths:[$c],toolCall:{name:"multi_replace_file_content",args:{AbsolutePath:$p}}}')" ANTIGRAVITY_CONVERSATION_ID=c)
+assert_eq "multi_replace_file_content AbsolutePath denied" deny "$(agy_dec "$out")"
+# run_command with Cwd / cwd / WorkingDirectory pointing into guarded repo while top-level cwd is elsewhere
+for key in Cwd cwd WorkingDirectory; do
+    out=$(hook "$(jq -nc --arg o "$other" --arg h "$h" --arg k "$key" \
+        '{hookEventName:"PreToolUse",cwd:$o,workspacePaths:[$o,$h],toolCall:{name:"run_command",args:{CommandLine:"git commit -m x",($k):$h}}}')" ANTIGRAVITY_CONVERSATION_ID=c)
+    assert_eq "run_command $key multi-root denied" deny "$(agy_dec "$out")"
+done
+# Multi-root workspacePaths: second entry is guarded home checkout, first is non-codeo
+out=$(hook "$(jq -nc --arg o "$other" --arg h "$h" --arg p "$h/src/a.txt" \
+    '{hookEventName:"PreToolUse",cwd:$o,workspacePaths:[$o,$h],toolCall:{name:"edit_file",args:{Path:$p}}}')" ANTIGRAVITY_CONVERSATION_ID=c)
+assert_eq "multi-root second workspace edit denied" deny "$(agy_dec "$out")"
+out=$(hook "$(jq -nc --arg o "$other" --arg h "$h" --arg p "$other/src/a.txt" \
+    '{hookEventName:"PreToolUse",cwd:$o,workspacePaths:[$o,$h],toolCall:{name:"edit_file",args:{Path:$p}}}')" ANTIGRAVITY_CONVERSATION_ID=c)
+assert_eq "multi-root non-codeo workspace edit allowed" allow "$(agy_dec "$out")"
+
+case_desc=agent_merge_prevention_guard
+iss=$(clone mp1 codeo-192 feat/192-x 192)
+for cmd in \
+    "gh pr merge 42" \
+    "gh pr merge --squash --delete-branch 42" \
+    "gh -R acme/repo pr merge 42" \
+    "gh pr review 42 --approve" \
+    "gh pr review 42 -a" \
+    "gh pr review --approve -b 'lgtm'" \
+    "gh api repos/acme/repo/pulls/42/merge -X PUT" \
+    "gh api 'repos/acme/repo/pulls/42/merge' --method PUT" \
+    'gh api "/repos/acme/repo/pulls/42/merge" -X PUT' \
+    "codeo gate queue 42" \
+    "codeo --project codeo gate queue 42" \
+    "bash scripts/gate.sh queue 42" \
+    'bash "/opt/codeo/scripts/gate.sh" queue 42' \
+    "git push origin main" \
+    "git push origin HEAD:main" \
+    "git push origin HEAD:refs/heads/main" \
+    "git push -f origin +main" \
+    "git push origin :main" \
+    "git push origin --delete main" \
+    'git push origin "main"' \
+    "git push --all" \
+    "git push --mirror" \
+    "echo ok && gh pr merge 42"; do
+    bcheck deny "$iss" "$cmd"
+    # CODEO_HOME_EDITS=allow must NOT bypass merge-prevention guard.
+    bcheck deny "$iss" "$cmd" CODEO_HOME_EDITS=allow
+    # Explicit human break-glass CODEO_ALLOW_AGENT_MERGE=allow lifts it.
+    bcheck allow "$iss" "$cmd" CODEO_ALLOW_AGENT_MERGE=allow
+done
+# Safe commands remain allowed in issue checkout.
+for cmd in \
+    "git push" \
+    "git push origin feat/192-x" \
+    "git push -u origin HEAD" \
+    "git push origin --tags" \
+    "gh pr view 42" \
+    "gh pr review 42 --comment -b 'looks good'" \
+    "gh pr review 42 -r -b 'needs fix'" \
+    "gh api repos/acme/repo/pulls/42" \
+    "gh api repos/acme/repo/pulls/42/reviews" \
+    "codeo gate status" \
+    "codeo gate run 42 --no-merge" \
+    'echo "gh pr merge 42"' \
+    'git commit -m "block gh pr merge and codeo gate queue"'; do
+    bcheck allow "$iss" "$cmd"
+done
+# Under agy, merge prevention returns agy JSON format.
+out=$(hook "$(jq -nc --arg c "$iss" '{hookEventName:"PreToolUse",cwd:$c,workspacePaths:[$c],toolCall:{name:"run_command",args:{CommandLine:"gh pr merge 42"}}}')" ANTIGRAVITY_CONVERSATION_ID=c)
+assert_eq "agy merge guard denies" deny "$(agy_dec "$out")"
+assert_contains "agy merge guard mentions break-glass" "CODEO_ALLOW_AGENT_MERGE=allow" "$out"
 
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2

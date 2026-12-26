@@ -1,0 +1,73 @@
+name: ci
+
+# Portable CI workflow for repositories adopting codeo (issue #615).
+# Runs path-scoped suites from the committed base branch's .codeo/config.json via the pinned
+# codeo plugin's scripts/run-suites.sh so pull requests cannot tamper with suite commands or skipGlobs.
+on:
+  pull_request:
+  push:
+    branches: [{{BASE_BRANCH}}]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch pinned codeo plugin
+        id: plugin
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || '{{BASE_BRANCH}}' }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            cfg=$(mktemp "${RUNNER_TEMP:-/tmp}/codeo-base-config.XXXXXX")
+            git show "origin/$BASE_REF:.codeo/config.json" > "$cfg" || { echo "ci: missing .codeo/config.json on origin/$BASE_REF" >&2; exit 1; }
+          else
+            cfg=".codeo/config.json"
+            test -r "$cfg" || { echo "ci: missing $cfg" >&2; exit 1; }
+          fi
+          repo=$(jq -er '.plugin.repo // empty' "$cfg") || { echo "ci: plugin.repo is required in .codeo/config.json" >&2; exit 1; }
+          ref=$(jq -er '.plugin.ref // empty' "$cfg") || { echo "ci: plugin.ref is required in .codeo/config.json" >&2; exit 1; }
+          sha=$(jq -r '.plugin.sha // empty' "$cfg")
+          [[ $repo =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "ci: invalid plugin.repo '$repo'" >&2; exit 1; }
+          owner=${repo%/*}; name=${repo#*/}
+          [[ $owner != . && $owner != .. && $name != . && $name != .. ]] || { echo "ci: invalid plugin.repo '$repo'" >&2; exit 1; }
+          [[ $ref =~ ^[A-Za-z0-9._/-]+$ && $ref != -* && $ref != *..* ]] || { echo "ci: invalid plugin.ref '$ref'" >&2; exit 1; }
+          dir=$(mktemp -d "${RUNNER_TEMP:-/tmp}/codeo-plugin.XXXXXX")
+          git init -q "$dir"
+          git -C "$dir" remote add origin "https://github.com/$repo.git"
+          git -C "$dir" fetch --depth 1 --no-tags origin "$ref"
+          got=$(git -C "$dir" rev-parse "FETCH_HEAD^{commit}")
+          if [[ -n $sha && $got != "$sha" ]]; then
+            echo "ci: plugin.ref $ref resolved to $got, expected plugin.sha $sha" >&2
+            exit 1
+          fi
+          git -C "$dir" checkout -q --detach "$got"
+          test -f "$dir/scripts/run-suites.sh" || { echo "ci: $repo@$ref has no scripts/run-suites.sh" >&2; exit 1; }
+          printf 'dir=%s\n' "$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Run suites
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref || '{{BASE_BRANCH}}' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PLUGIN_DIR: ${{ steps.plugin.outputs.dir }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            bash "$PLUGIN_DIR/scripts/run-suites.sh" --base "origin/$BASE_REF" --head "$HEAD_SHA"
+          else
+            bash "$PLUGIN_DIR/scripts/run-suites.sh"
+          fi

@@ -35,7 +35,7 @@ setup_creates_state_dir_and_config() {
     (cd "$d" && bash "$script" >/dev/null 2>&1) || fail "setup failed"
     [[ -d $d/docs/plans ]] || fail "docs/plans missing"
     [[ $(cat "$d/.codeo/.gitignore") == $'active\nintake/' ]] || fail ".gitignore content"
-    jq -e '.schema == 1 and .suites == [] and .resources == [] and (has("stacks") | not) and (has("board") | not)' "$d/.codeo/config.json" >/dev/null || fail "config shape"
+    jq -e '.schema == 1 and .gate.mode == "github" and .qc.requireDossier == true and .suites == [] and .resources == [] and (has("stacks") | not) and (has("board") | not)' "$d/.codeo/config.json" >/dev/null || fail "config shape"
 }
 
 setup_refuses_an_existing_config() {
@@ -74,6 +74,7 @@ setup_documents_codename_and_containers() {
     local skill="${1:-$plugin_root/skills/setup/SKILL.md}"
     grep -q -e '--codename' "$skill" || fail "setup skill does not name --codename"
     grep -q -e '--containers' "$skill" || fail "setup skill does not name --containers"
+    grep -q -e '--github' "$skill" || fail "setup skill does not name --github"
     grep -q 'never creates a repository' "$skill" || fail "setup skill does not say it never creates a repository"
 }
 

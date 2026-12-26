@@ -332,7 +332,7 @@ Installing and the pin" ]] ||
 if ! grep -qxF '## Checks from /codeo:doctor' <<<"$trouble"; then
     fail troubleshooting-groups "Troubleshooting has no ## Checks from /codeo:doctor"
 else
-    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims actions-policy gate suites tools deps git-identity overlays superpowers agy wiki containers host-service image container-config cloud-gcp workspace qc-config"
+    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims commit-signing secret-scanning actions-policy gate suites tools deps git-identity overlays superpowers agy wiki containers host-service image container-config cloud-gcp workspace qc-config"
     while IFS= read -r line; do
         lead=$(sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' <<<"$line")
         lead=${lead%.}
