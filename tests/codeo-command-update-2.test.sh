@@ -736,7 +736,7 @@ t_update_syncs_host_plugin_and_honours_cli_only() {
     printf '#!/bin/bash\necho "install.sh $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/body_install.sh"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "sync: exit $cm_status: $cm_err"
-    grep -qxF 'install.sh --plugin-only --version v1.0.14' "$cm_dir/calls" || fail "install.sh not run: $(cat "$cm_dir/calls")"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine claude' "$cm_dir/calls" || fail "install.sh not run: $(cat "$cm_dir/calls")"
     grep -qF 'host plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "no plugin line: $cm_out"
     grep -qF 'restart any Claude Code sessions already open' <<<"$cm_out" || fail "no restart reminder: $cm_out"
 }
@@ -763,7 +763,7 @@ t_update_syncs_an_agy_only_install() {
     agy_update_setup "$current" 1.0.13
     CODEO_HOST_MODE=claude cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF 'install.sh --plugin-only --version v1.0.14' "$cm_dir/calls" || fail "install.sh not run: $(cat "$cm_dir/calls")"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine agy' "$cm_dir/calls" || fail "install.sh not run: $(cat "$cm_dir/calls")"
     grep -qxF 'install.sh mode=unset' "$cm_dir/calls" || fail "CODEO_HOST_MODE reached install.sh: $(cat "$cm_dir/calls")"
     grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "no plugin line: $cm_out"
     grep -qF 'restart any agy sessions already open' <<<"$cm_out" || fail "no restart reminder: $cm_out"
@@ -799,15 +799,68 @@ t_update_leaves_agy_alone_without_codeo() {
 
 t_update_syncs_a_stale_agy_beside_a_current_claude() {
     agy_update_setup "$current" 1.0.13
-    printf '#!/bin/bash\n' >"$cm_dir/bin/claude"
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
     chmod +x "$cm_dir/bin/claude"
     mkdir -p "$cm_dir/h/.claude/plugins"
-    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.14"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"plugins":{"codeo@codeo":[{"scope":"project","projectPath":"%s/proj","installPath":"%s","version":"1.0.14"}]}}\n' "$cm_dir" "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$(grep -c '^install.sh --' "$cm_dir/calls")" -eq 1 ]] || fail "install.sh not run once: $(cat "$cm_dir/calls")"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine agy' "$cm_dir/calls" || fail "wrong --engine: $(cat "$cm_dir/calls")"
+    ! grep -q '^claude ' "$cm_dir/calls" || fail "claude was called: $(cat "$cm_dir/calls")"
     grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "no agy line: $cm_out"
     ! grep -qF 'host plugin v' <<<"$cm_out" || fail "current claude reported: $cm_out"
+}
+
+t_update_passes_engine_matching_stale_plugins() {
+    # Stale claude beside current agy passes --engine claude
+    agy_update_setup "$current-claude" 1.0.14
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "claude-only: exit $cm_status: $cm_err"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine claude' "$cm_dir/calls" || fail "claude-only calls: $(cat "$cm_dir/calls")"
+    # Both claude and agy stale passes --engine both
+    agy_update_setup "$current-both" 1.0.13
+    printf '#!/bin/bash\necho "claude $*" >>"%s/calls"\n' "$cm_dir" >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"codeo":{"source":{"repo":"kbajpai/codeo","ref":"v1.0.13"}}}\n' >"$cm_dir/h/.claude/plugins/known_marketplaces.json"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "both: exit $cm_status: $cm_err"
+    grep -qxF 'install.sh --plugin-only --version v1.0.14 --engine both' "$cm_dir/calls" || fail "both calls: $(cat "$cm_dir/calls")"
+    grep -qF 'host plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "both: no claude line: $cm_out"
+    grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "both: no agy line: $cm_out"
+}
+
+t_update_quiet_on_agy_only_host_prints_nothing() {
+    local flag
+    # Control: without -q, the agy-only PATH notice is printed on stderr when no engine is saved.
+    agy_update_setup "$current-loud" ""
+    rm -f "$cm_dir/bin/claude" "$cm_dir/sys/claude" "$cm_home/engine"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "loud: exit $cm_status: $cm_err"
+    grep -qF 'codeo: engine: agy, because agy is on PATH and claude is not' <<<"$cm_err" || fail "loud: missing notice: $cm_err"
+    # With -q or --quiet, stdout and stderr are both empty on success.
+    for flag in -q --quiet; do
+        agy_update_setup "$current$flag" ""
+        rm -f "$cm_dir/bin/claude" "$cm_dir/sys/claude" "$cm_home/engine"
+        cm_run update "$flag"
+        [[ "$cm_status" -eq 0 ]] || fail "$flag: exit $cm_status: $cm_err"
+        [[ -z "$cm_out" ]] || fail "$flag: stdout not empty: $cm_out"
+        [[ -z "$cm_err" ]] || fail "$flag: stderr not empty: $cm_err"
+    done
+    # Errors (e.g. invalid saved engine) still print under -q and exit 2.
+    agy_update_setup "$current-bad" ""
+    rm -f "$cm_dir/bin/claude" "$cm_dir/sys/claude"
+    echo bogus >"$cm_home/engine"
+    cm_run update -q
+    [[ "$cm_status" -eq 2 ]] || fail "bad engine: exit $cm_status, want 2"
+    grep -qF "must be claude or agy (got 'bogus')" <<<"$cm_err" || fail "bad engine: stderr: $cm_err"
 }
 
 t_update_skew_line_reads_the_agy_plugin_json() {
@@ -873,6 +926,8 @@ cases=(
     t_update_check_reports_a_stale_agy_plugin
     t_update_leaves_agy_alone_without_codeo
     t_update_syncs_a_stale_agy_beside_a_current_claude
+    t_update_passes_engine_matching_stale_plugins
+    t_update_quiet_on_agy_only_host_prints_nothing
     t_update_skew_line_reads_the_agy_plugin_json
     t_update_syncs_home_clone_and_reports_worker_drift
     t_update_through_symlink
