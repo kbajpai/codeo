@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 80
+# codeo-template: 81
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -1118,7 +1118,7 @@ add_metadata() {
         echo "codeo-container: note: no devcontainer.metadata: jq could not read devcontainer.json (it must be plain JSON, without comments); VS Code installs no extensions until that is fixed and the container rebuilt" >&2
         return 0
     fi
-    if ! printf 'FROM codeo-dev:%s\n' "$name" | docker build -t "codeo-dev:$name" --label "devcontainer.metadata=$json" - >/dev/null 2>&1; then
+    if ! docker build -t "codeo-dev:$name" --label "devcontainer.metadata=$json" - >/dev/null 2>&1 <<<"FROM codeo-dev:$name"; then
         echo "codeo-container: note: no devcontainer.metadata: the label build failed; extensions and settings arrive only after a rebuild" >&2
     fi
 }
@@ -1964,7 +1964,7 @@ ensure_record() {
         echo 'codeo-container: note: the host record could not be captured, so none was written' >&2
         return 0
     fi
-    if ! printf '%s\n' "$record" | docker exec -i "$name" bash -c 'umask 077; cat > "$HOME/.codeo-host"' >/dev/null 2>&1; then
+    if ! docker exec -i "$name" bash -c 'umask 077; cat > "$HOME/.codeo-host"' >/dev/null 2>&1 <<<"$record"; then
         echo 'codeo-container: note: the host record could not be written into the container' >&2
     fi
     return 0

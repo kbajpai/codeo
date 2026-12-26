@@ -104,6 +104,8 @@ case "$1" in
                 fi
                 [[ -n "${STUB_EXPORT_NO_DEVCONTAINER:-}" ]] || echo '{}' >"$dest/devcontainer.json"
                 exit 0 ;;
+            *" -")
+                IFS= read -r -d "" _ || true ;;
         esac
         [[ -z "${STUB_BUILD_KILL:-}" ]] || { kill -s "$STUB_BUILD_KILL" "$PPID"; exit 1; }
         [[ -z "${STUB_BUILD_RC:-}" ]] || exit "$STUB_BUILD_RC"
