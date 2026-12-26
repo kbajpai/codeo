@@ -146,11 +146,88 @@ t_condition_lost_on_merge_retry() {
     assert_eq "no comment" "" "$(gh_comments 7)"
 }
 
+# stale_next <jq filter for the base config> [ruleset]: PR 7 (review required) and PR 8 (approved) are queued;
+# then the base branch alone gets the filtered config (and, with "ruleset", a ruleset requiring one approval),
+# the invoking checkout keeping the old one; runs next
+stale_next() {
+    local filter=$1 sha7
+    gate_pr 8
+    gh_pr_edit 7 '.labels=[{name:"ready-to-merge"}]'
+    gh_pr_edit 8 '.reviewDecision="APPROVED" | .labels=[{name:"ready-to-merge"}]'
+    gh_queue 7:2026-01-01T00:00:00Z 8:2026-01-02T00:00:00Z
+    sha7=$(jq -r .headRefOid "$GH_STATE/pr-7.json")
+    jq "$filter" "$work/.codeo/config.json" >"$scratch/cfg.tmp"
+    cp "$scratch/cfg.tmp" "$work/.codeo/config.json"
+    if [[ ${2:-} == ruleset ]]; then
+        mkdir -p "$work/.github/rulesets"
+        echo '{"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}]}' \
+            >"$work/.github/rulesets/default-branch.json"
+    fi
+    git -C "$work" add -A
+    git -C "$work" commit -qm base-change
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_config '{"mode":"local"}'
+    rm -rf "$work/.github"
+    gate_run next
+    assert_eq "rc ($err)" 0 "$rc"
+    assert_contains "skip" "skipping PR #7:" "$err"
+    assert_lacks "no status on 7" "$sha7" "$(gh_statuses)"
+    assert_lacks "7 untouched" " 7 " "$(gh_writes)"
+    assert_contains "merged 8" "pr merge 8 " "$(merges)"
+    assert_lacks "not 7" "pr merge 7 " "$(merges)"
+}
+
+t_next_skips_on_a_team_only_the_base_has() {
+    solo_setup "stale checkout: team"
+    stale_next '.team={}'
+    assert_contains "why" "team is configured" "$err"
+}
+
+t_next_skips_on_require_approval_only_the_base_has() {
+    solo_setup "stale checkout: requireApproval"
+    stale_next '.gate.requireApproval=true | .gate.allowHostRunner=true'
+    assert_contains "why" "gate.requireApproval is active" "$err"
+}
+
+t_next_skips_on_a_ruleset_only_the_base_has() {
+    solo_setup "stale checkout: ruleset"
+    stale_next '.gate.allowHostRunner=true' ruleset
+    assert_contains "why" "gate.requireApproval is active" "$err"
+}
+
+t_next_skips_when_the_base_config_is_unreadable() {
+    solo_setup "base config unreadable"
+    gh_pr_edit 7 '.labels=[{name:"ready-to-merge"}]'
+    gh_queue 7:2026-01-01T00:00:00Z
+    git -C "$work" rm -q --cached .codeo/config.json
+    git -C "$work" commit -qm no-config
+    git -C "$work" push -q origin main 2>/dev/null
+    gate_run next
+    assert_eq "rc ($err)" 0 "$rc"
+    assert_contains "why" "skipping PR #7:" "$err"
+    assert_contains "which" ".codeo/config.json" "$err"
+    assert_eq "no statuses" "" "$(gh_statuses)"
+}
+
+t_failed_error_write_is_retried_at_exit() {
+    case_desc="error write fails"
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=$(printf 'sed -i s/true}]/false}]/ "%s/bypass-threads"' "$GH_STATE")"
+    gh_solo 7
+    : >"$GH_STATE/status-fail-error"
+    gate_run run 7
+    assert_eq "rc ($err)" 2 "$rc"
+    assert_eq "error writes" 2 "$(gh_statuses | grep -c ' error not merged: PR #7 has an unresolved review thread')"
+}
+
 cases=(
     t_solo_run_merges_with_admin_and_records_it t_approved_merge_has_no_admin t_blocked_run_refused_before_suites
     t_next_skips_blocked_and_runs_the_next t_no_merge_and_dry_run_validate_unapproved t_queue_accepts_blocked_pr
     t_no_review_decision_makes_no_new_call t_thread_opened_during_suites_stops_merge
     t_trusted_base_config_with_team_stops_after_pending t_condition_lost_on_merge_retry
+    t_next_skips_on_a_team_only_the_base_has t_next_skips_on_require_approval_only_the_base_has
+    t_next_skips_on_a_ruleset_only_the_base_has t_next_skips_when_the_base_config_is_unreadable
+    t_failed_error_write_is_retried_at_exit
 )
 for c in "${cases[@]}"; do "$c"; done
 

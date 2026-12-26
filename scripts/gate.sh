@@ -31,6 +31,8 @@
 # any PR code runs, and again just before the merge and before each merge retry. A required review that cannot be
 # bypassed is a refusal (exit 2, the label kept, no comment; after the first status, codeo/gate is set to error).
 # The merge adds --admin only when the last check needed the bypass, and the proof comment says so.
+# next and watch also skip a REVIEW_REQUIRED PR that the freshly fetched base branch's config would refuse (a team,
+# or requireApproval), so that a stale invoking checkout does not pick it again and again.
 #
 # Every run except --dry-run reports a codeo/gate commit status on the PR head: pending at the start, failure when a
 # gate or the trial merge fails, pending again when the head or base moved or under --no-merge, and success only in a
@@ -689,13 +691,14 @@ gate_cleanup() {
     fi
     gate_container_teardown
     # a run that stops here must not leave a success it never merged on, nor pending after an infrastructure failure
-    if [[ -n $gate_status_sha ]] && { ((rc == EX_INFRA)) || { [[ $gate_status_last == success ]] && ((rc != 0)); }; }; then
+    if [[ -n $gate_status_sha ]] &&
+        { ((rc == EX_INFRA)) || [[ -n $gate_status_owed ]] || { [[ $gate_status_last == success ]] && ((rc != 0)); }; }; then
         local pr_state=
         if [[ $gate_status_last == success && -n $gate_pr_number && -n $gate_repo ]]; then
             pr_state=$(gh pr view "$gate_pr_number" --repo "$gate_repo" --json state --jq .state 2> /dev/null 9>&-) || pr_state=
         fi
         if [[ $pr_state != MERGED ]]; then
-            gate_status_warn error "run stopped before the merge; not merged"
+            gate_status_warn error "${gate_status_owed:-run stopped before the merge; not merged}"
         fi
         gate_status_sha=
     fi
@@ -905,6 +908,7 @@ GATE_STATUS_CONTEXT=codeo/gate
 gate_status_sha=  # the head whose status this run owns; empty when it writes none
 gate_status_last= # the last state written
 GATE_STATUS_ERR=  # the first line of gh's message for the last failed write
+gate_status_owed= # the description of an error status a refusal still has to leave on the head
 
 # gate_status <state> <description>: writes the commit status on gate_status_sha (the description cut to 140
 # characters, GitHub's limit). Returns 0 when written or when the run owns no head, 1 when gh fails.
@@ -1079,11 +1083,48 @@ pr_bypass_check() {
 }
 
 # pr_bypass_stop: ends a run whose pr_bypass_check failed after the first status write: codeo/gate becomes error
-# (when that write fails the head stays owned, for gate_cleanup) and the run exits 2.
+# (when that write fails, gate_cleanup tries it again) and the run exits 2.
 pr_bypass_stop() {
-    gate_status_warn error "not merged: $GATE_BYPASS_REASON"
+    gate_status_owed="not merged: $GATE_BYPASS_REASON"
+    gate_status_warn error "$gate_status_owed"
     [[ $gate_status_last != error ]] || gate_status_sha=
     exit "$EX_USAGE"
+}
+
+# queued_base_check <pr>: for a queued REVIEW_REQUIRED PR, returns 1 (with the refusal printed) when the freshly
+# fetched base branch's config has a team or turns requireApproval on, or cannot be read: the run will judge the PR
+# by that config, whatever the invoking checkout holds. Returns 0 for any other PR, without reading anything.
+# It changes gate_cfg_file and the settings, so it runs in queued_pr's subshell only.
+queued_base_check() {
+    local pr=$1 dir=$gate_state/queued-base ref=refs/codeo-gate/queued checkout_cfg=$gate_cfg_file why=
+    local checkout_require=${g_require_approval:-false} rules=.github/rulesets/default-branch.json entry
+    [[ $PR_REVIEW_DECISION == REVIEW_REQUIRED ]] || return 0
+    rm -rf "${dir:?}"
+    if ! { mkdir -p "$dir/.codeo" "$dir/.github/rulesets" &&
+        GIT_TERMINAL_PROMPT=0 git fetch -q --no-tags origin "+refs/heads/$gate_base_branch:$ref" 9>&- 2> /dev/null &&
+        entry=$(git ls-tree --full-tree "$ref" -- .codeo/config.json 2> /dev/null) && [[ $entry == 100* ]] &&
+        git show "$ref:.codeo/config.json" > "$dir/.codeo/config.json" 2> /dev/null &&
+        jq -es 'length == 1 and (.[0] | type == "object")' "$dir/.codeo/config.json" > /dev/null 2>&1 &&
+        entry=$(git ls-tree --full-tree "$ref" -- "$rules" 2> /dev/null) &&
+        { [[ $entry != 100* ]] || git show "$ref:$rules" > "$dir/$rules" 2> /dev/null; }; }; then
+        why="could not read .codeo/config.json (or $rules) on $gate_base_branch"
+    else
+        gate_cfg_file=$dir/.codeo/config.json
+        gate_cfg_root=$dir
+        gate_settings_load
+        if jq -e 'has("team") and .team != null' "$gate_cfg_file" > /dev/null 2>&1; then
+            why="a team is configured on $gate_base_branch"
+        elif [[ $g_require_approval == true ]]; then
+            why="gate.requireApproval is active on $gate_base_branch"
+        fi
+        gate_cfg_file=$checkout_cfg
+        g_require_approval=$checkout_require
+    fi
+    rm -rf "${dir:?}"
+    git update-ref -d "$ref" > /dev/null 2>&1 || true
+    [[ -n $why ]] || return 0
+    echo "codeo gate: refused: PR #$pr needs a review the gate cannot bypass: $why" >&2
+    return 1
 }
 
 # wt_setup <pr>: fetches the base and the PR head, checks the head is the one the API named, and makes the
@@ -2377,7 +2418,7 @@ run_pr() {
     done < <(compgen -v RES_ SECS_ || true)
     FAIL_TEXT= TRIAL_SHA= REVIEW_MD= MAC_STATE=none MAC_KIND= MAC_RC=0 gate_mac_suites_tsv= gate_mac_suite_names=
     # shellcheck disable=SC2034  # gate_status_last is part of the status state, set by gate_status
-    gate_status_sha= gate_status_last= GATE_STATUS_ERR=
+    gate_status_sha= gate_status_last= GATE_STATUS_ERR= gate_status_owed=
     pr_load "$pr"
     gate_run_mode=$mode
     pr_trust "$pr"
@@ -2531,6 +2572,7 @@ queued_pr() {
             gate_require_labeler=1
             pr_load "$n"
             pr_trust "$n"
+            queued_base_check "$n" || exit "$EX_USAGE"
             pr_bypass_check "$n" || exit "$EX_USAGE"
         ) 2>&1 9>&-) || rc=$?
         case $rc in
