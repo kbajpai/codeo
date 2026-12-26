@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 96
+# codeo-template: 97
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -1310,12 +1310,18 @@ has_serve_authorized_key() {
     return 1
 }
 
-# legacy_serve_volume_owned <vol> <expected_owner>: verify a pre-#611 unhashed serve volume exists, has no
-# conflicting codeo.owner label, and holds a public key matching the caller's authorized_keys codeo-serve line.
+# legacy_serve_volume_owned <vol> <expected_owner> [<home_image>]: verify a pre-#611 unhashed serve volume exists,
+# has no conflicting serve.conf owner or codeo.owner label, and holds a public key matching the caller's
+# authorized_keys codeo-serve line (falling back to ssh-keygen -y in <home_image> for pre-id_ed25519.pub volumes).
 legacy_serve_volume_owned() {
-    local vol=$1 expected=$2 vowner="" out="" kt="" kb="" _rest=""
+    local vol=$1 expected=$2 himg=${3:-} recorded="" vowner="" out="" kt="" kb="" _rest=""
     [[ -n "$vol" ]] || return 1
     docker volume inspect "$vol" >/dev/null 2>&1 </dev/null || return 1
+    recorded=$(conf_value owner 2>/dev/null) || recorded=""
+    recorded=${recorded//$'\r'/}
+    if [[ -n "$recorded" ]] && ! owner_matches "$recorded" "$expected"; then
+        return 1
+    fi
     vowner=$(volume_label "$vol" codeo.owner 2>/dev/null) || vowner=""
     vowner=${vowner//$'\r'/}
     if [[ -n "$vowner" && "$vowner" != "<no value>" ]] && ! owner_matches "$vowner" "$expected"; then
@@ -1323,22 +1329,29 @@ legacy_serve_volume_owned() {
     fi
     out=$(docker run --rm -v "$vol":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
     read -r kt kb _rest <<<"$out" || true
+    if [[ ! "$kt" =~ ^[a-z0-9@.-]+$ || ! "$kb" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+        kt="" kb=""
+        if [[ -n "$himg" ]] && docker image inspect "$himg" >/dev/null 2>&1 </dev/null; then
+            out=$(docker run --rm -v "$vol":/d:ro --entrypoint ssh-keygen "$himg" -y -f /d/id_ed25519 </dev/null 2>/dev/null) || out=""
+            read -r kt kb _rest <<<"$out" || true
+        fi
+    fi
     [[ "$kt" =~ ^[a-z0-9@.-]+$ && "$kb" =~ ^[A-Za-z0-9+/=]+$ ]] || return 1
     has_serve_authorized_key "$kt" "$kb"
 }
 
-# resolve_home_serve_volume <owner> <slug> <sfx>: print the serve volume for the home container — the hashed volume
-# by default, or a verified legacy unhashed serve volume when the hashed volume is absent (so rebuilding home on an
-# upgraded controller never auto-creates an empty hashed volume that shadows the existing serve key).
+# resolve_home_serve_volume <owner> <slug> <sfx> [<home_image>]: print the serve volume for the home container —
+# the hashed volume by default, or a verified legacy unhashed serve volume when the hashed volume is absent (so
+# rebuilding home on an upgraded controller never auto-creates an empty hashed volume that shadows the existing key).
 resolve_home_serve_volume() {
-    local owner=$1 slug=$2 sfx=$3
+    local owner=$1 slug=$2 sfx=$3 himg=${4:-}
     local vol="$proj_codename-serve-$slug$sfx" lslug="" lvol=""
     if has_serve_authorized_key; then
         if ! docker volume inspect "$vol" >/dev/null 2>&1 </dev/null; then
             lslug=$(legacy_owner_slug "$owner" 2>/dev/null) || lslug=''
             if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
                 lvol="$proj_codename-serve-$lslug$sfx"
-                if legacy_serve_volume_owned "$lvol" "$owner"; then
+                if legacy_serve_volume_owned "$lvol" "$owner" "$himg"; then
                     printf '%s\n' "$lvol"
                     return 0
                 fi
@@ -2501,7 +2514,7 @@ ensure_container() {
     gh_vol="$proj_codename-gh-$slug"
     if [[ $kind == home ]]; then
         local serve_vol
-        serve_vol=$(resolve_home_serve_volume "$owner" "$slug" "$sfx")
+        serve_vol=$(resolve_home_serve_volume "$owner" "$slug" "$sfx" "$proj_codename-dev:$name")
         extra[0]=-v
         extra[1]=$serve_vol:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway

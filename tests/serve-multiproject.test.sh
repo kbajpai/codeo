@@ -459,7 +459,7 @@ STUB
     printf '%s\n' "$my_pub" >"$cdir/sec_pub"
     : >"$cdir/calls"
     local rc=0 out=""
-    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
+    out=$(env -u XDG_DATA_HOME CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
         PATH="$cbin:$PATH" bash "$pool" sync 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "legacy secondary sync failed: rc=$rc out='$out'"
     grep -qF -- '-v backend-serve-tester:/d ' "$cdir/calls" ||
@@ -469,7 +469,7 @@ STUB
     printf '%s\n' "$other_pub" >"$cdir/sec_pub"
     : >"$cdir/calls"
     rc=0
-    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
+    out=$(env -u XDG_DATA_HOME CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
         PATH="$cbin:$PATH" bash "$pool" sync 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "foreign secondary sync rc=$rc out='$out'"
     if grep -qF -- '-v backend-serve-tester:/d ' "$cdir/calls"; then

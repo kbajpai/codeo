@@ -1179,7 +1179,13 @@ case "$1" in
     run)
         case "$*" in
             *"--entrypoint cat"*"/d/id_ed25519.pub"*)
+                [[ -f "$CDIR/lvol_pub" ]] || exit 1
                 cat "$CDIR/lvol_pub"
+                exit 0
+                ;;
+            *"--entrypoint ssh-keygen"*"-y -f /d/id_ed25519"*)
+                [[ -f "$CDIR/lvol_priv_pub" ]] || exit 1
+                cat "$CDIR/lvol_priv_pub"
                 exit 0
                 ;;
         esac
@@ -1230,6 +1236,32 @@ STUB
     run_line=$(grep '^docker run -d ' "$cdir/calls") || fail "no docker run -d (foreign-label)"
     [[ "$run_line" == *"-v $hvol:/home/dev/.config/codeo-serve:ro"* ]] ||
         fail "home adopted legacy serve volume with foreign codeo.owner label: $run_line"
+
+    # 4. Conflicting serve.conf owner= guard: refused even if key matched and volume is unlabelled.
+    rm -f "$cdir/lvol_owner"
+    printf 'owner=otheruser\n' >"$cxdg_data/codeo/serve.conf"
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" LVOL="$lvol" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_SSH_DIR="$cssh" CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" home 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "foreign-serve-conf legacy home failed: rc=$rc out='$out'"
+    run_line=$(grep '^docker run -d ' "$cdir/calls") || fail "no docker run -d (foreign-serve-conf)"
+    [[ "$run_line" == *"-v $hvol:/home/dev/.config/codeo-serve:ro"* ]] ||
+        fail "home adopted legacy serve volume when serve.conf owner differed: $run_line"
+
+    # 5. Pre-id_ed25519.pub legacy volume: falls back to ssh-keygen -y in the home image and mounts $lvol.
+    rm -f "$cxdg_data/codeo/serve.conf" "$cdir/lvol_pub"
+    printf '%s\n' "$my_pub" >"$cdir/lvol_priv_pub"
+    : >"$cdir/calls"
+    rc=0
+    out=$(CDIR="$cdir" LVOL="$lvol" HOME="$chome" XDG_CONFIG_HOME="$cxdg_cfg" XDG_DATA_HOME="$cxdg_data" \
+        CODEO_SSH_DIR="$cssh" CODEO_CHECKOUT="$crepo" CODEO_NO_GH_AUTH=1 PATH="$cbin:$PATH" \
+        bash "$cxdg_data/codeo/codeo-container.sh" home 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "pre-pub legacy home failed: rc=$rc out='$out'"
+    run_line=$(grep '^docker run -d ' "$cdir/calls") || fail "no docker run -d (pre-pub)"
+    [[ "$run_line" == *"-v $lvol:/home/dev/.config/codeo-serve:ro"* ]] ||
+        fail "home did not mount pre-id_ed25519.pub legacy serve volume: $run_line"
 }
 
 cases=(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 86
+# codeo-template: 87
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1776,26 +1776,13 @@ controller_pubkey() {
             fi
         done <"$f"
     fi
-    if [[ -n "$serve_volume" ]] && command -v docker >/dev/null 2>&1; then
-        local pub_vol=""
-        if volume_exists; then
-            pub_vol=$serve_volume
-        elif [[ -n "$legacy_serve_volume" ]] && docker volume inspect "$legacy_serve_volume" >/dev/null 2>&1; then
-            local recorded_owner=""
-            recorded_owner=$(conf_value owner)
-            recorded_owner=${recorded_owner//$'\r'/}
-            if legacy_volume_owned "$legacy_serve_volume" "$serve_owner" "$recorded_owner"; then
-                pub_vol=$legacy_serve_volume
-            fi
-        fi
-        if [[ -n "$pub_vol" ]]; then
-            local out _rest
-            out=$(docker run --rm -v "$pub_vol":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
-            read -r ktype kblob _rest <<<"$out" || true
-            if [[ "$ktype" =~ ^[a-z0-9@.-]+$ && "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]]; then
-                printf '%s %s\n' "$ktype" "$kblob"
-                return 0
-            fi
+    if [[ -n "$serve_volume" ]] && command -v docker >/dev/null 2>&1 && volume_exists; then
+        local out _rest
+        out=$(docker run --rm -v "$serve_volume":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
+        read -r ktype kblob _rest <<<"$out" || true
+        if [[ "$ktype" =~ ^[a-z0-9@.-]+$ && "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+            printf '%s %s\n' "$ktype" "$kblob"
+            return 0
         fi
     fi
     return 1

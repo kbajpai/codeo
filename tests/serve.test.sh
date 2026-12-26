@@ -2879,7 +2879,7 @@ t_legacy_serve_volume_check_install_migration_and_collision_refusal() {
     printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOSTKEY host\n' >"$ldir/hostkey.pub"
     printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" %s codeo-serve\n' "$lhome" "$serve" "$my_pub" >"$lssh/authorized_keys"
     chmod 600 "$lssh/authorized_keys"
-    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nuser=eng\nport=22\nname=local\nowner=tester\nrole=controller\n' "$scratch/home/codeo-container.sh" >"$lhome/serve.conf"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nuser=eng\nport=22\nname=local\nowner=tester\nrole=controller\npath=%s\n' "$scratch/home/codeo-container.sh" "$lbin" >"$lhome/serve.conf"
     printf 'host.docker.internal ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHOSTKEY\n' >"$lhome/serve.known_hosts"
 
     cat >"$lbin/docker" <<'STUB'
@@ -2928,6 +2928,9 @@ case "$1" in
                 [[ -s "$LDIR/hvol" ]]
                 exit
                 ;;
+            *"-v $LVOL:/src:ro -v backend-serve-tester-9bba5c53:/dst"*)
+                exit 0
+                ;;
             *"-v $LVOL:/src:ro -v $HVOL:/dst"*)
                 cat >"$LDIR/migrate_stdin"
                 echo migrated >"$LDIR/hvol"
@@ -2973,6 +2976,19 @@ STUB
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$lbin:$scratch/bin:$PATH" \
         "$bash_abs" "$serve" check 2>&1) || lrc=$?
     [[ "$lrc" == 1 && "$lout" == *"volume $hvol: missing"* ]] || fail "foreign legacy check not refused: rc=$lrc out=$lout"
+
+    # 2b. Verified legacy volume: serve sync for a secondary project reads from $lvol into hashed backend volume.
+    printf '%s\n' "$my_pub" >"$ldir/lvol_pub"
+    rm -f "$ldir/hvol"
+    : >"$lcalls"
+    lrc=0
+    lout=$(env -u XDG_DATA_HOME HOME="$ldir/fakehome" LDIR="$ldir" LCALLS="$lcalls" HVOL="$hvol" LVOL="$lvol" \
+        CODEO_SERVE_HOME="$lhome" CODEO_SSH_DIR="$lssh" CODEO_SSHD_KEY="$ldir/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$lbin:$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" sync backend acme/backend main </dev/null 2>&1) || lrc=$?
+    [[ "$lrc" == 0 ]] || fail "legacy serve sync failed: rc=$lrc out=$lout"
+    grep -qF -- "-v $lvol:/src:ro -v backend-serve-tester-9bba5c53:/dst" "$lcalls" ||
+        fail "legacy serve sync did not copy from $lvol: $(<"$lcalls")"
 
     # 3. Verified legacy volume: install migrates without rotating the SSH key or calling ssh-keygen.
     printf '%s\n' "$my_pub" >"$ldir/lvol_pub"
