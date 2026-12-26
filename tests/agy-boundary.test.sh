@@ -1064,7 +1064,80 @@ EOF
     assert_clean
 }
 
-for c in teardown_skips_symlink_at_scratch_path fail_checkout_world_writable_find_error teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory failed_setup_empties_a_stage_with_a_readonly_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
+case_snap_agy_refused() {
+    new_case
+    local rc=0
+    mkdir -p "$cdir/fake-usr-bin" "$cdir/fake-snap-bin"
+    printf '#!/bin/sh\nexit 0\n' >"$cdir/fake-usr-bin/snap"
+    chmod +x "$cdir/fake-usr-bin/snap"
+    ln -s "$cdir/fake-usr-bin/snap" "$cdir/fake-snap-bin/antigravity-cli"
+    ln -s antigravity-cli "$cdir/fake-snap-bin/agy"
+    boundary_up a "$checkout" "$scr" "$cdir/fake-snap-bin/agy" || rc=$?
+    assert_eq rc 3 "$rc"
+    assert_match failure '^tools — snap-installed agy .*install the standalone CLI' "$boundary_failure"
+    assert_clean
+}
+
+case_token_keyring_hint() {
+    new_case
+    local rc=0
+    rm -f "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+    boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 3 "$rc"
+    assert_match failure '^sign-in token — .*DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null agy login' "$boundary_failure"
+    assert_clean
+}
+
+case_backend_invalid_value() {
+    new_case
+    local rc=0
+    CODEO_BOUNDARY_BACKEND=bogus boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 2 "$rc"
+    assert_match failure '^usage — CODEO_BOUNDARY_BACKEND must be auto, bwrap, or os-user' "$boundary_failure"
+}
+
+case_backend_bwrap_unavailable() {
+    new_case
+    local rc=0
+    CODEO_BOUNDARY_BACKEND=bwrap boundary_up b "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq rc 3 "$rc"
+    assert_match failure '^bwrap — unprivileged bwrap is not available' "$boundary_failure"
+}
+
+case_backend_bwrap_shimmed_a_and_b() {
+    new_case
+    touch "$cdir/shim/flag.bwrap" "$cdir/shim/flag.sudo"
+    make_stage
+    local rc=0
+    boundary_up a "$checkout" "$scr" "$cdir/agy" "$stage" || rc=$?
+    assert_eq a-rc 0 "$rc"
+    assert_match a-user '^codeo-agy-bwrap-[0-9a-f]{8}$' "$boundary_user"
+    assert_eq a-agy "/opt/codeo-agy/agy" "$boundary_agy"
+    assert_eq a-no-sudo 0 "$(grep -c '^sudo ' "$log" || true)"
+    assert_eq a-stage-copied staged "$(cat "$scr/staged.txt")"
+    local bhome="$state_dir/$boundary_user.home"
+    [[ -f "$bhome/.gemini/antigravity-cli/antigravity-oauth-token" ]] || assert_eq a-token yes no
+    boundary_down
+    [[ ! -e "$bhome" && ! -e "$state_dir/$boundary_user.state" ]] || assert_eq a-cleaned yes no
+
+    # Profile b with zero sudo and reap of a stale bwrap state + home.
+    rm -rf "$scr" && mkdir "$scr"
+    : >"$log"
+    rc=0
+    boundary_up b "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq b-rc 0 "$rc"
+    assert_match b-user '^codeo-agy-bwrap-[0-9a-f]{8}$' "$boundary_user"
+    assert_eq b-no-sudo 0 "$(grep -c '^sudo ' "$log" || true)"
+    # Simulate SIGKILL: drop the fd 9 lock without calling boundary_down, then reap.
+    local stale_user=$boundary_user stale_home="$state_dir/$boundary_user.home"
+    exec 9>&-
+    local reaped
+    reaped=$(boundary_reap)
+    assert_eq reaped "reaped: $stale_user" "$reaped"
+    [[ ! -e "$stale_home" && ! -e "$state_dir/$stale_user.state" ]] || assert_eq b-reaped yes no
+}
+
+for c in snap_agy_refused token_keyring_hint backend_invalid_value backend_bwrap_unavailable backend_bwrap_shimmed_a_and_b teardown_skips_symlink_at_scratch_path fail_checkout_world_writable_find_error teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory failed_setup_empties_a_stage_with_a_readonly_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \
     fail_home_write_refused fail_checkout_not_writable_by_others fail_sudo_as_the_second_user_refused \
     fail_checkout_read fail_checkout_read_profile_b platform world_writable_in_checkout profile_b_mode \
     teardown_sweep_order survivor_blocks_root_steps zombie_does_not_block_teardown handback_failure_is_reported down_idempotent_and_signals reap_stale hostile_names useradd_fails cli_session; do

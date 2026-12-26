@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
-# A throwaway second OS user for one agy run. Source it; it defines functions only and does nothing
-# at source time. Linux only; it needs passwordless `sudo -n` and never prompts.
+# A throwaway isolated execution boundary for one agy run. Source it; it defines functions only and
+# does nothing at source time. Linux only.
 #
-# The run's life, in order: boundary_up creates the user (codeo-agy-<8 hex>, no sudoers entry), copies
-# the sign-in token and the agy binary into the user's home, copies the stage directory into the empty
-# scratch directory and hands the copies over, proves
-# with probes run as that user what it can and cannot touch, and (profile b) closes the checkout's top
-# directory to "other". boundary_down ends it on every ending the caller can handle. After SIGKILL,
-# which nothing can handle, the user, its home and the state file remain until the next boundary_up
-# or boundary_reap removes them.
+# Two backends (selected via CODEO_BOUNDARY_BACKEND=auto|bwrap|os-user, default auto):
+#   - bwrap (preferred in auto when unprivileged bwrap works): runs agy inside an unprivileged
+#     Bubblewrap mount/PID/IPC/UTS namespace with zero sudo. Host $HOME, /run/user/<uid>/bus, host
+#     /tmp, and (in profile b) the checkout do not exist in the namespace; agy is bind-mounted
+#     read-only at /opt/codeo-agy/agy; an isolated throwaway home (/home/agy) holds only the copied
+#     sign-in token; PR_SET_NO_NEW_PRIVS disables setuid sudo/su; --die-with-parent kills all
+#     descendants on exit.
+#   - os-user (fallback in auto when bwrap is unavailable, or explicit os-user): creates a throwaway
+#     OS user (codeo-agy-<8 hex>, no sudoers entry) with passwordless `sudo -n`, copies the sign-in
+#     token and agy binary into its home, proves isolation with probes, and (profile b) closes the
+#     checkout's top directory to "other".
 #
 # State: one file per run in $(boundary_state_dir), user=, uid=, home=, checkout=, mode= (the checkout's
 # original, octal), profile=, scratch=, one per line. It is read as data, line by line, never
@@ -56,9 +60,126 @@
 # shellcheck disable=SC2034
 
 _b_comment=codeo-agy-boundary
-_b_user_re='^codeo-agy-[0-9a-f]{8}$'
+_b_user_re='^codeo-agy-(bwrap-)?[0-9a-f]{8}$'
 # the PATH root's find runs under: fixed, so find refuses nothing over an empty or relative entry
 _b_root_path=/usr/sbin:/usr/bin:/sbin:/bin
+
+# _b_resolve_link <path>: follow a symlink chain up to 40 hops without GNU-only readlink -f, and
+# canonicalise the final target's parent directory via pwd -P.
+_b_resolve_link() {
+    local p=$1 t d b n=0
+    while [[ -L $p && $n -lt 40 ]]; do
+        t=$(readlink "$p") || break
+        case "$t" in
+            /*) p=$t ;;
+            *) p="$(dirname -- "$p")/$t" ;;
+        esac
+        n=$((n + 1))
+    done
+    d=$(dirname -- "$p")
+    b=$(basename -- "$p")
+    if d=$(cd -- "$d" 2>/dev/null && pwd -P); then
+        if [[ $d == / ]]; then printf '/%s\n' "$b"; else printf '%s/%s\n' "$d" "$b"; fi
+    else
+        printf '%s\n' "$p"
+    fi
+}
+
+# _b_check_agy_cmd <cmd>: resolve <cmd> on PATH, verify it exists and is executable, and refuse Snap
+# wrappers (which symlink to /usr/bin/snap and cannot execute when copied or bind-mounted standalone).
+# Sets _b_agy_path and _b_agy_real.
+_b_agy_path= _b_agy_real=
+_b_check_agy_cmd() {
+    local cmd=$1
+    _b_agy_path=$(command -v "$cmd" 2>/dev/null) || _b_agy_path=''
+    [[ -n $_b_agy_path && -f $_b_agy_path && -x $_b_agy_path ]] || {
+        _b_fail tools "the agy command '$cmd' was not found"
+        return 3
+    }
+    _b_agy_real=$(_b_resolve_link "$_b_agy_path")
+    case "$_b_agy_real" in
+        /usr/bin/snap | */snap)
+            _b_fail tools "snap-installed agy ($_b_agy_path -> $_b_agy_real) cannot run inside the boundary; install the standalone CLI (https://antigravity.google/cli/install.sh)"
+            return 3
+            ;;
+    esac
+    return 0
+}
+
+# _b_find_tokens: populate _b_tokens with regular, non-symlink antigravity-oauth-token* files under
+# ~/.gemini/antigravity-cli/ and verify at least one is non-empty.
+_b_tokens=()
+_b_find_tokens() {
+    local token have_token=0
+    _b_tokens=()
+    for token in "$HOME/.gemini/antigravity-cli"/antigravity-oauth-token*; do
+        [[ -f $token && ! -L $token && -r $token ]] || continue
+        _b_tokens+=("$token")
+        [[ -s $token ]] && have_token=1
+    done
+    if [[ $have_token -ne 1 ]]; then
+        _b_fail "sign-in token" "no non-empty file matching antigravity-oauth-token* in ~/.gemini/antigravity-cli/ (if signed in via desktop keyring, run: DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null agy login)"
+        return 3
+    fi
+    return 0
+}
+
+# _b_bwrap_base_args: populate _b_bwrap_base with the read-only system mounts and namespace isolation
+# flags shared by the bwrap probe and runtime prefix.
+_b_bwrap_base=()
+_b_bwrap_base_args() {
+    local p rc_real
+    _b_bwrap_base=(
+        --unshare-pid --unshare-ipc --unshare-uts
+        --die-with-parent --new-session
+        --tmpfs / --dev /dev --proc /proc --tmpfs /tmp --tmpfs /run
+        --ro-bind /usr /usr --ro-bind /etc /etc
+    )
+    for p in /bin /lib /lib64 /lib32 /sbin; do
+        if [[ -L $p ]]; then
+            _b_bwrap_base+=(--symlink "$(readlink "$p")" "$p")
+        elif [[ -d $p ]]; then
+            _b_bwrap_base+=(--ro-bind "$p" "$p")
+        fi
+    done
+    if [[ -L /etc/resolv.conf && -r /etc/resolv.conf ]]; then
+        rc_real=$(_b_resolve_link /etc/resolv.conf)
+        if [[ -r $rc_real ]]; then
+            _b_bwrap_base+=(--ro-bind "$rc_real" "$rc_real")
+        fi
+    fi
+}
+
+# _b_bwrap_probe: succeed when bwrap is on PATH and unprivileged namespace creation works.
+_b_bwrap_probe() {
+    command -v bwrap >/dev/null 2>&1 || return 1
+    _b_bwrap_base_args
+    bwrap "${_b_bwrap_base[@]}" /bin/true >/dev/null 2>&1
+}
+
+# boundary_prefix_for_bwrap <bhome> <agy_real> <scratch> <profile> <checkout>
+boundary_prefix_for_bwrap() {
+    local bhome=$1 agy_real=$2 scratch=$3 profile=$4 checkout=$5
+    _b_bwrap_base_args
+    boundary_prefix=(
+        bwrap "${_b_bwrap_base[@]}"
+        --dir /opt/codeo-agy
+        --ro-bind "$agy_real" /opt/codeo-agy/agy
+        --chmod 0555 /opt/codeo-agy
+        --bind "$bhome" /home/agy
+        --bind "$scratch" "$scratch"
+    )
+    if [[ $profile == a && -n $checkout ]]; then
+        boundary_prefix+=(--ro-bind "$checkout" "$checkout")
+    fi
+    boundary_prefix+=(
+        --clearenv
+        --setenv HOME /home/agy
+        --setenv PATH /opt/codeo-agy:/usr/local/bin:/usr/bin:/bin
+        --setenv LANG C.UTF-8
+        --setenv TERM dumb
+    )
+}
 
 boundary_state_dir() {
     printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/codeo/agy-boundary"
@@ -169,22 +290,24 @@ _b_as_user() {
 }
 
 # What boundary_up holds for boundary_down, in this process only (set as the set-up goes).
-_b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
+_b_m_backend= _b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
 
-# _b_read_state <file>: sets _b_user _b_uid _b_home _b_checkout _b_mode _b_profile _b_scratch. Pure
-# data: a line is split at its first "=" and nothing is evaluated. Returns 1 unless user= is a
-# throwaway name.
+# _b_read_state <file>: sets _b_backend _b_user _b_uid _b_home _b_agy _b_checkout _b_mode _b_profile
+# _b_scratch. Pure data: a line is split at its first "=" and nothing is evaluated. Returns 1 unless
+# user= is a throwaway name.
 _b_read_state() {
     local line key val
-    _b_user= _b_uid= _b_home= _b_checkout= _b_mode= _b_profile= _b_scratch=
+    _b_backend='os-user' _b_user= _b_uid= _b_home= _b_agy= _b_checkout= _b_mode= _b_profile= _b_scratch=
     while IFS= read -r line || [[ -n $line ]]; do
         [[ $line == *=* ]] || continue
         key=${line%%=*}
         val=${line#*=}
         case "$key" in
+            backend) _b_backend=$val ;;
             user) _b_user=$val ;;
             uid) _b_uid=$val ;;
             home) _b_home=$val ;;
+            agy) _b_agy=$val ;;
             checkout) _b_checkout=$val ;;
             mode) _b_mode=$val ;;
             profile) _b_profile=$val ;;
@@ -198,6 +321,30 @@ _b_read_state() {
 # never make rm -rf aim elsewhere.
 _b_home_ok() {
     [[ $1 == /*/"$2" && $1 != */../* && $1 != *$'\n'* ]]
+}
+
+# _b_bwrap_home_ok <home> <user>: the shape of a throwaway bwrap home this library made.
+_b_bwrap_home_ok() {
+    [[ $1 == /*/"$2.home" && $1 != */../* && $1 != *$'\n'* ]]
+}
+
+# _b_teardown_bwrap <user> <home> <statefile>: clean up a bwrap session's throwaway home and state.
+_b_teardown_bwrap() {
+    local user=$1 home=$2 file=$3
+    if _b_bwrap_home_ok "$home" "$user" && [[ -e $home || -L $home ]]; then
+        if [[ -d $home && ! -L $home ]]; then
+            find "$home" -mindepth 1 ! -type l -exec chmod u+rwX {} \; 2>/dev/null || true
+        fi
+        rm -rf -- "$home" 2>/dev/null || true
+        if [[ -e $home || -L $home ]]; then
+            echo "codeo: agy boundary: could not remove $home; the next run retries" >&2
+            return 1
+        fi
+    fi
+    if [[ -n $file ]]; then
+        rm -f -- "$file"
+    fi
+    return 0
 }
 
 # _b_teardown <user> <uid> <home> <checkout> <mode> <profile> <scratch> <statefile> [<proved 0|1>]
@@ -296,7 +443,11 @@ _b_reap_one() {
     local state=$1
     flock -n 8 || return 0
     if _b_read_state "$state"; then
-        if _b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$state"; then
+        if [[ $_b_backend == bwrap ]]; then
+            if _b_teardown_bwrap "$_b_user" "$_b_home" "$state"; then
+                echo "reaped: $_b_user"
+            fi
+        elif _b_teardown "$_b_user" "$_b_uid" "$_b_home" "$_b_checkout" "$_b_mode" "$_b_profile" "$_b_scratch" "$state"; then
             echo "reaped: $_b_user"
         fi
     else
@@ -343,9 +494,13 @@ boundary_down() {
     # the values boundary_up holds in this process, never the state file: the second user may own the
     # directory that holds it and could forge checkout= or mode=
     if [[ -n ${boundary_state:-} && -n $_b_m_user ]]; then
-        _b_teardown "$_b_m_user" "$_b_m_uid" "$_b_m_home" "$_b_m_checkout" "$_b_m_mode" "$_b_m_profile" "$_b_m_scratch" "$boundary_state" "$_b_m_proved" || true
+        if [[ $_b_m_backend == bwrap ]]; then
+            _b_teardown_bwrap "$_b_m_user" "$_b_m_home" "$boundary_state" || true
+        else
+            _b_teardown "$_b_m_user" "$_b_m_uid" "$_b_m_home" "$_b_m_checkout" "$_b_m_mode" "$_b_m_profile" "$_b_m_scratch" "$boundary_state" "$_b_m_proved" || true
+        fi
     fi
-    _b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
+    _b_m_backend= _b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
     exec 9>&-
     boundary_state= boundary_user= boundary_agy=
     boundary_prefix=()
@@ -358,12 +513,111 @@ _b_fail() {
     return 3
 }
 
-# _b_probe_write <dir> <check> <what>: the second user must be refused a write in <dir>.
+# _b_probe_write <dir> <check> <what>: the boundary must refuse a write in <dir>.
 _b_probe_write() {
     local probe=$1/.codeo-boundary-probe-$$-$RANDOM
     if _b_as_user touch -- "$probe" 2>/dev/null; then
-        sudo -n rm -f -- "$probe" 2>/dev/null || true
+        if [[ $_b_m_backend == bwrap ]]; then
+            rm -f -- "$probe" 2>/dev/null || true
+        else
+            sudo -n rm -f -- "$probe" 2>/dev/null || true
+        fi
         _b_fail "$2" "the second user can write into $3 ($1)"
+        return 3
+    fi
+    return 0
+}
+
+# _b_up_bwrap <profile> <checkout> <scratch> <agy_cmd> [<stage>]: set up an unprivileged Bubblewrap
+# boundary with zero sudo.
+_b_up_bwrap() {
+    local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4 stage=${5:-}
+    local missing='' tool token suffix user dir bhome state other
+
+    for tool in bwrap flock find install timeout stat; do
+        _b_have "$tool" || missing="$missing $tool"
+    done
+    [[ -z $missing ]] || { _b_fail tools "missing:$missing"; return 3; }
+    _b_check_agy_cmd "$agy_cmd" || return 3
+
+    boundary_reap >&2 || true
+
+    _b_find_tokens || return 3
+
+    dir=$(boundary_state_dir)
+    if [[ $profile == b && -d $dir ]]; then
+        for state in "$dir"/*.state; do
+            [[ -f $state ]] || continue
+            if ! flock -n 8 8<"$state" 2>/dev/null; then
+                if _b_read_state "$state" && [[ $_b_checkout == "$checkout" ]]; then
+                    _b_fail "profile b already active" "a live run holds $checkout"
+                    return 3
+                fi
+            fi
+        done
+    fi
+
+    (umask 077 && mkdir -p -- "$dir") || { _b_fail "user created" "cannot create the state directory $dir"; return 3; }
+    while :; do
+        suffix=$(_b_random_hex)
+        user=codeo-agy-bwrap-$suffix
+        if [[ ! -e $dir/$user.state && ! -e $dir/$user.tmp && ! -e $dir/$user.home ]]; then
+            break
+        fi
+    done
+    exec 9>"$dir/$user.tmp"
+    flock -n 9 || { _b_fail "user created" "cannot lock the state file"; return 3; }
+    bhome=$dir/$user.home
+    if ! printf '%s\n' "backend=bwrap" "user=$user" "home=$bhome" "agy=$_b_agy_real" "checkout=$checkout" "profile=$profile" "scratch=$scratch" >&9 ||
+        ! mv -- "$dir/$user.tmp" "$dir/$user.state"; then
+        rm -f -- "$dir/$user.tmp"
+        _b_fail "user created" "cannot write the state file in $dir"
+        return 3
+    fi
+    boundary_state=$dir/$user.state
+    boundary_user=$user
+    _b_m_backend=bwrap _b_m_user=$user _b_m_home=$bhome _b_m_checkout=$checkout _b_m_profile=$profile _b_m_scratch=$scratch
+
+    (umask 077 && mkdir -p -- "$bhome/.gemini/antigravity-cli" && chmod 0700 -- "$bhome" "$bhome/.gemini" "$bhome/.gemini/antigravity-cli") ||
+        { _b_fail "sign-in token" "cannot create the token directory in $bhome"; return 3; }
+    for token in "${_b_tokens[@]}"; do
+        install -m 0600 -- "$token" "$bhome/.gemini/antigravity-cli/${token##*/}" ||
+            { _b_fail "sign-in token" "cannot copy ${token##*/} into $bhome"; return 3; }
+    done
+
+    boundary_prefix_for_bwrap "$bhome" "$_b_agy_real" "$scratch" "$profile" "$checkout"
+    boundary_agy=/opt/codeo-agy/agy
+
+    _b_as_user true 2>/dev/null || { _b_fail "user created" "a command cannot run inside bwrap ($user)"; return 3; }
+
+    _b_probe_write "$checkout" "checkout write refused" "the checkout" || return 3
+    other=${HOME:-}
+    [[ -d $other ]] || { _b_fail "home write refused" "the invoking user's home is not a directory"; return 3; }
+    _b_probe_write "$other" "home write refused" "the invoking user's home" || return 3
+
+    if _b_as_user sudo -n true >/dev/null 2>&1; then
+        _b_fail "sudo as the second user refused" "$user can run sudo"
+        return 3
+    fi
+
+    if _b_as_user ls -- "$checkout" >/dev/null 2>&1; then
+        [[ $profile == a ]] || { _b_fail "checkout read" "the boundary can still read $checkout"; return 3; }
+    else
+        [[ $profile == b ]] || { _b_fail "checkout read" "the boundary cannot read $checkout"; return 3; }
+    fi
+
+    _b_copied=$scratch
+    if [[ -n $stage ]]; then
+        cp -R -P -- "$stage"/. "$scratch"/ || { _b_fail "scratch writable" "cannot copy $stage into $scratch"; return 3; }
+    fi
+    chmod 0700 -- "$scratch" ||
+        { _b_fail "scratch writable" "cannot restrict $scratch to owner-only permissions"; return 3; }
+    other=$scratch/.codeo-boundary-probe-$$-$RANDOM
+    if _b_as_user touch -- "$other" 2>/dev/null && _b_as_user ls -a -- "$scratch" 2>/dev/null | grep -qF -- "${other##*/}"; then
+        _b_as_user rm -f -- "$other" 2>/dev/null || true
+    else
+        rm -f -- "$other" 2>/dev/null || true
+        _b_fail "scratch writable" "the boundary cannot create and list a file in $scratch"
         return 3
     fi
     return 0
@@ -371,8 +625,16 @@ _b_probe_write() {
 
 _b_up_run() {
     local profile=$1 checkout=$2 scratch=$3 agy_cmd=$4 stage=${5:-}
-    local os missing='' tool agy_path token tokens have_token suffix user entry uid home ww rc dir other state errf walk_start bad badline line mode
+    local os backend selected missing='' tool agy_path token suffix user entry uid home ww rc dir other state errf walk_start bad badline line mode
 
+    backend=${CODEO_BOUNDARY_BACKEND:-auto}
+    case "$backend" in
+        auto | bwrap | os-user) ;;
+        *)
+            boundary_failure="usage — CODEO_BOUNDARY_BACKEND must be auto, bwrap, or os-user (got '$backend')"
+            return 2
+            ;;
+    esac
     if [[ $profile != a && $profile != b ]]; then
         boundary_failure="usage — the profile is a or b, not '$profile'"
         return 2
@@ -450,30 +712,37 @@ _b_up_run() {
     # platform
     os=$(uname -s)
     [[ $os == Linux ]] || { _b_fail platform "$os is not supported; the boundary is Linux only"; return 3; }
-    # sudo
+
+    # backend selection: prefer unprivileged bwrap when available (zero sudo, stronger namespace isolation)
+    selected='os-user'
+    if [[ $backend == bwrap ]]; then
+        _b_bwrap_probe || { _b_fail bwrap "unprivileged bwrap is not available"; return 3; }
+        selected=bwrap
+    elif [[ $backend == auto ]]; then
+        if _b_bwrap_probe; then
+            selected=bwrap
+        fi
+    fi
+    if [[ $selected == bwrap ]]; then
+        _b_up_bwrap "$profile" "$checkout" "$scratch" "$agy_cmd" "$stage"
+        return $?
+    fi
+
+    # os-user backend: sudo
     sudo -n true 2>/dev/null || { _b_fail sudo "passwordless sudo is not available"; return 3; }
     # tools
     for tool in useradd userdel runuser pkill ps flock find getent install timeout stat ipcrm; do
         _b_have "$tool" || missing="$missing $tool"
     done
     [[ -z $missing ]] || { _b_fail tools "missing:$missing"; return 3; }
-    agy_path=$(command -v "$agy_cmd" 2>/dev/null) || agy_path=''
-    [[ -n $agy_path && -f $agy_path && -x $agy_path ]] || { _b_fail tools "the agy command '$agy_cmd' was not found"; return 3; }
+    _b_check_agy_cmd "$agy_cmd" || return 3
+    agy_path=$_b_agy_real
 
     # what an earlier run that nobody could clean up left behind goes first
     boundary_reap >&2 || true
 
     # sign-in token
-    # every regular file agy keeps its sign-in in (its name and layout vary by version): at least one
-    # must hold something
-    tokens=()
-    have_token=0
-    for token in "$HOME/.gemini/antigravity-cli"/antigravity-oauth-token*; do
-        [[ -f $token && ! -L $token && -r $token ]] || continue
-        tokens+=("$token")
-        [[ -s $token ]] && have_token=1
-    done
-    [[ $have_token -eq 1 ]] || { _b_fail "sign-in token" "no non-empty file matching antigravity-oauth-token* in ~/.gemini/antigravity-cli/"; return 3; }
+    _b_find_tokens || return 3
 
     # profile b already active
     dir=$(boundary_state_dir)
@@ -503,7 +772,7 @@ _b_up_run() {
     exec 9>"$dir/$user.tmp"
     flock -n 9 || { _b_fail "user created" "cannot lock the state file"; return 3; }
     mode=$(stat -c %a -- "$checkout")
-    if ! printf '%s\n' "user=$user" "profile=$profile" "checkout=$checkout" "mode=$mode" "scratch=$scratch" >&9 ||
+    if ! printf '%s\n' "backend=os-user" "user=$user" "profile=$profile" "checkout=$checkout" "mode=$mode" "scratch=$scratch" >&9 ||
         ! mv -- "$dir/$user.tmp" "$dir/$user.state"; then
         rm -f -- "$dir/$user.tmp"
         _b_fail "user created" "cannot write the state file in $dir"
@@ -511,7 +780,7 @@ _b_up_run() {
     fi
     boundary_state=$dir/$user.state
     boundary_user=$user
-    _b_m_user=$user _b_m_profile=$profile _b_m_checkout=$checkout _b_m_mode=$mode _b_m_scratch=$scratch
+    _b_m_backend='os-user' _b_m_user=$user _b_m_profile=$profile _b_m_checkout=$checkout _b_m_mode=$mode _b_m_scratch=$scratch
 
     rc=0
     entry=$(sudo -n useradd --create-home --user-group --shell /bin/bash --comment "$_b_comment uid=$(id -u)" "$user" 2>&1) || rc=$?
@@ -529,7 +798,7 @@ _b_up_run() {
     sudo -n chmod 0700 -- "$home" || { _b_fail "user created" "cannot close the home directory"; return 3; }
     sudo -n install -d -o "$user" -m 0700 -- "$home/.gemini" "$home/.gemini/antigravity-cli" ||
         { _b_fail "sign-in token" "cannot create the token directory in $home"; return 3; }
-    for token in "${tokens[@]}"; do
+    for token in "${_b_tokens[@]}"; do
         sudo -n install -o "$user" -m 0600 -- "$token" "$home/.gemini/antigravity-cli/${token##*/}" ||
             { _b_fail "sign-in token" "cannot copy ${token##*/} into $home"; return 3; }
     done
@@ -651,7 +920,7 @@ _b_up_run() {
 boundary_up() {
     local rc=0
     _b_copied=
-    _b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
+    _b_m_backend= _b_m_user= _b_m_uid= _b_m_home= _b_m_checkout= _b_m_mode= _b_m_profile= _b_m_scratch= _b_m_proved=0
     boundary_failure= boundary_state= boundary_user= boundary_agy=
     boundary_prefix=()
     _b_up_run "${1:-}" "${2:-}" "${3:-}" "${4:-agy}" "${5:-}" || rc=$?

@@ -55,6 +55,7 @@ fi
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cli="$plugin_root/scripts/agy-boundary.sh"
 export CLI=$cli
+export CODEO_BOUNDARY_BACKEND=os-user
 
 root=$(mktemp -d)
 export HOME=$root/home XDG_STATE_HOME=$root/state
