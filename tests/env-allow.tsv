@@ -19,9 +19,15 @@ CODEO_PLUGIN_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROC_VERSION	test seam: file `codeo-serve.sh` reads to tell WSL2 from Linux (default `/proc/version`)
 CODEO_PROJECT_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROMPT_TTY	test seam: stands in for a terminal in `lib/prompt.sh`
-CODEO_RELEASE_CONFIRM	test seam: forces the interactive [y/N] prompt in `tools/release.sh publish` even without a TTY (unless `--yes`); named in that script's own `--help`
+CODEO_RELEASE_CONFIRM	test seam: forces the interactive [y/N] prompt in `tools/release.sh publish` and `scripts/release.sh` without a TTY (test harness only)
+CODEO_RELEASE_DOCS_CHECK_CMD	test seam: overrides the pre-prepare docs/man check command in `scripts/release.sh`
+CODEO_RELEASE_GATE_CMD	test seam: overrides `scripts/gate.sh` in `scripts/release.sh`
+CODEO_RELEASE_MERGE_RETRY_DELAY	test seam: seconds between merge status-check lag retries in `scripts/release.sh` (default 5); tests shorten it
+CODEO_RELEASE_PINS_CMD	test seam: overrides `tools/pins.sh` in `scripts/release.sh`
 CODEO_RELEASE_RAW_BASE	maintainer-only seam of `tools/release.sh` (not shipped to adopters); named in that script's own `--help`
-CODEO_RELEASE_TEST_CMD	maintainer-only seam of `tools/release.sh` (not shipped to adopters); named in that script's own `--help`
+CODEO_RELEASE_TEST_CMD	maintainer-only seam of `tools/release.sh` and `scripts/release.sh --dry-run` (not shipped to adopters); named in `tools/release.sh --help`
+CODEO_RELEASE_TOOL_CMD	test seam: overrides `tools/release.sh` in `scripts/release.sh`
+CODEO_RELEASE_WIKI_CMD	test seam: overrides the post-publish wiki hand-off hook in `scripts/release.sh`
 CODEO_REVIEW_TIMEOUT_GRACE	test seam: seconds added to review.agy.timeout for the helper's own limit (default 30); deliberately not a config key
 CODEO_SCHEMA	constant set by `lib/env.sh`: the config schema this plugin understands
 CODEO_SERVE_LOCK_SLEEP	tuning for how long `codeo-serve.sh` waits for its lock (default 2 s); tests shorten it; not a user setting

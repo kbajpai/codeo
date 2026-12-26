@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 257
+# codeo-template: 258
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1341,7 +1341,7 @@ OPTIONS
 
 EXIT STATUS
   0  release published, dry-run checks passed, or preview printed
-  1  a refusal, wrong repository, missing changelog entries, non-interactive terminal without --dry-run/--preview, failed check/gate/merge/publish, or declined approval
+  1  a refusal, wrong repository, missing changelog entries, non-interactive terminal without --dry-run/--prepare-only/--preview, failed check/gate/merge/publish, or declined approval
   2  usage error or missing recorded checkout
   3  origin base branch or release pull request moved during validation (nothing merged)
   4  infrastructure failure, such as no codeo plugin found (or CODEO_HOST_MODE is neither claude nor agy with no CODEO_ROOT)
