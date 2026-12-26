@@ -215,8 +215,62 @@ if [[ -n ${SHIM_AS_USER:-} && ${1:-} == -un ]]; then echo "$SHIM_AS_USER"; exit 
 real id "$@"
 EOF
 
+    shim bwrap <<'EOF'
+flag bwrap || exit 1
+log "bwrap $*"
+rw_paths=()
+ro_paths=()
+vars=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --unshare-* | --die-with-parent | --new-session | --clearenv) shift ;;
+        --tmpfs | --dev | --proc | --dir) shift 2 ;;
+        --symlink | --chmod) shift 3 ;;
+        --bind)
+            rw_paths+=("$2")
+            shift 3
+            ;;
+        --ro-bind)
+            ro_paths+=("$2")
+            shift 3
+            ;;
+        --setenv)
+            case "$2" in
+                PATH) vars+=("PATH=$root/bin:$3") ;;
+                *) vars+=("$2=$3") ;;
+            esac
+            shift 3
+            ;;
+        --) shift; break ;;
+        -*) shift ;;
+        *) break ;;
+    esac
+done
+# Probe call: /bin/true
+if [[ ${1:-} == /bin/true ]]; then exit 0; fi
+# Simulate bwrap mount namespace in touch/ls/sudo shims via SHIM_BWRAP_* env vars
+rw_join=$(IFS=:; printf '%s' "${rw_paths[*]}")
+ro_join=$(IFS=:; printf '%s' "${ro_paths[*]}")
+exec env -i "${vars[@]}" "SHIM_AS_USER=bwrap" "SHIM_BWRAP=1" "SHIM_BWRAP_RW=$rw_join" "SHIM_BWRAP_RO=$ro_join" "$@"
+EOF
+
     shim touch <<'EOF'
 if [[ -z ${SHIM_AS_USER:-} ]]; then real touch "$@"; exit $?; fi
+if [[ ${SHIM_BWRAP:-0} == 1 ]]; then
+    args=()
+    for a in "$@"; do [[ $a == -- ]] || args+=("$a"); done
+    for f in "${args[@]}"; do
+        d=$(dirname -- "$f")
+        ok=0
+        IFS=: read -r -a rws <<<"${SHIM_BWRAP_RW:-}"
+        for p in "${rws[@]}"; do
+            [[ -n $p && ( $d == "$p" || $d == "$p"/* ) ]] && ok=1
+        done
+        if [[ $ok -eq 0 ]]; then echo "touch: cannot touch '$f': Read-only file system" >&2; exit 1; fi
+        real touch -- "$f"
+    done
+    exit 0
+fi
 deny() { [[ -s $root/deny.paths ]] && while IFS= read -r p; do [[ $1 == "$p"/* ]] && return 0; done <"$root/deny.paths"; return 1; }
 args=()
 for a in "$@"; do [[ $a == -- ]] || args+=("$a"); done
@@ -237,6 +291,20 @@ EOF
     shim ls <<'EOF'
 if [[ -z ${SHIM_AS_USER:-} ]] || flag ls-readable; then real ls "$@"; exit $?; fi
 d=${*: -1}
+if [[ ${SHIM_BWRAP:-0} == 1 ]]; then
+    ok=0
+    IFS=: read -r -a rws <<<"${SHIM_BWRAP_RW:-}"
+    for p in "${rws[@]}"; do
+        [[ -n $p && ( $d == "$p" || $d == "$p"/* ) ]] && ok=1
+    done
+    IFS=: read -r -a ros <<<"${SHIM_BWRAP_RO:-}"
+    for p in "${ros[@]}"; do
+        [[ -n $p && ( $d == "$p" || $d == "$p"/* ) ]] && ok=1
+    done
+    if [[ $ok -eq 0 ]]; then echo "ls: cannot access '$d': No such file or directory" >&2; exit 2; fi
+    real ls "$@"
+    exit $?
+fi
 # a directory chown handed to the user is the user's, whatever its mode bits say (as for `touch`)
 while IFS= read -r o; do
     [[ -n $o && $d == "$o" ]] && { real ls "$@"; exit $?; }

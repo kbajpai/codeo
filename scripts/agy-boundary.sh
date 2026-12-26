@@ -34,6 +34,9 @@ usage: agy-boundary.sh session <a|b> --checkout <dir> --scratch <dir> [--stage <
        agy-boundary.sh exec <state> [--cwd <dir>] -- <argv...>
        agy-boundary.sh reap
        agy-boundary.sh -h | --help
+
+ENVIRONMENT
+  CODEO_BOUNDARY_BACKEND  auto (default: prefer unprivileged bwrap, fall back to os-user), bwrap, or os-user
 EOF
 }
 
@@ -112,8 +115,34 @@ cmd_exec() {
     [[ $# -gt 0 ]] || die_usage "exec needs a command after --"
     [[ -f $state ]] || { echo "codeo: no state file $state" >&2; exit 2; }
     _b_read_state "$state" || { echo "codeo: $state names no throwaway user" >&2; exit 2; }
-    _b_home_ok "$_b_home" "$_b_user" || { echo "codeo: $state names no usable home" >&2; exit 2; }
-    boundary_prefix_for "$_b_user" "$_b_home"
+    if [[ $_b_backend == bwrap ]]; then
+        _b_bwrap_home_ok "$_b_home" "$_b_user" && [[ -d $_b_home && ! -L $_b_home ]] || {
+            echo "codeo: $state names no usable home" >&2
+            exit 2
+        }
+        [[ $_b_scratch == /* && $_b_scratch != / && -d $_b_scratch && ! -L $_b_scratch ]] || {
+            echo "codeo: $state names no usable scratch directory" >&2
+            exit 2
+        }
+        [[ $_b_agy == /* && -f $_b_agy && -x $_b_agy && ! -L $_b_agy && $_b_agy != */snap ]] || {
+            echo "codeo: $state names no usable agy binary" >&2
+            exit 2
+        }
+        [[ $_b_profile == a || $_b_profile == b ]] || {
+            echo "codeo: $state names no usable profile" >&2
+            exit 2
+        }
+        if [[ $_b_profile == a ]]; then
+            [[ $_b_checkout == /* && -d $_b_checkout && ! -L $_b_checkout ]] || {
+                echo "codeo: $state names no usable checkout directory" >&2
+                exit 2
+            }
+        fi
+        boundary_prefix_for_bwrap "$_b_home" "$_b_agy" "$_b_scratch" "$_b_profile" "$_b_checkout"
+    else
+        _b_home_ok "$_b_home" "$_b_user" || { echo "codeo: $state names no usable home" >&2; exit 2; }
+        boundary_prefix_for "$_b_user" "$_b_home"
+    fi
     if [[ -n $cwd ]]; then
         exec "${boundary_prefix[@]}" bash -c 'cd -- "$1" && shift && exec "$@"' _ "$cwd" "$@"
     fi
