@@ -545,7 +545,8 @@ body() {
     else printf '#!/bin/bash\n# new %s\n' "$1"; fi
 }
 for key in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
-    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
+    if [[ "$(cat "$d/status_${key##*/}" 2>/dev/null || true)" == 404 || "$(cat "$d/raw_status_${key##*/}" 2>/dev/null || true)" == 404 ]]; then continue; fi
     if command -v sha256sum >/dev/null 2>&1; then h=$(body "${key##*/}" | sha256sum) # gnu-free: ok
     else h=$(body "${key##*/}" | shasum -a 256); fi
     echo "${h%% *}  $key"
@@ -587,7 +588,8 @@ update_same_everything() {
     printf '#!/bin/bash\n# old track\n' >"$cm_home/codeo-track.sh"
     printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
     printf '#!/bin/bash\n# old pool\n' >"$cm_home/codeo-pool.sh"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
+    printf '#!/bin/bash\n# old worktree\n' >"$cm_home/codeo-worktree.sh"
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo-worktree.sh; do
         cp "$cm_home/$f" "$cm_dir/body_$f"
     done
     chmod +x "$cm_home"/codeo-*.sh

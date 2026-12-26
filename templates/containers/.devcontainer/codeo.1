@@ -1,4 +1,4 @@
-.\" codeo-template: 126
+.\" codeo-template: 127
 .TH CODEO 1 "2026-12-26" "codeo 1.10.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -671,21 +671,17 @@ so they work from macOS and dev containers.
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] \c
 [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] \c
 [\fB\-\-cli\-only\fR]
-Download codeo, its six scripts and this man page.
+Download codeo, its seven helper scripts (including \fBcodeo\-worktree.sh\fR) and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
 or from the release \fB\-\-version\fR names, never from \fBmain\fR;
 in any other project (an adopted project) they come from its base branch
 (\fB@BASE_BRANCH@\fR),
 which has no releases, and \fB\-\-version\fR is a usage error.
-With a project other than the built\-in \fB@CODENAME@\fR, only the six
-scripts are compared and installed; \fBcodeo\fR, this page
-and the completions are left as they are.
-\fBcodeo\-worktree.sh\fR is not among the six:
-an installed copy is not refreshed
-(remove it, and the next \fBcodeo issue\fR \fIN\fR \fB\-\-worktree\fR
-downloads it again).
-With \fB\-\-version\fR, a release without \fBcodeo\-serve.sh\fR
-or \fBcodeo\-pool.sh\fR leaves the installed copy as it is and says so.
+Host helper scripts are release\-bundled and shared across all registered
+projects; \fBcodeo\fR never downloads or executes per\-project host scripts
+from external project repositories.
+With \fB\-\-version\fR, a release without \fBcodeo\-serve.sh\fR,
+\fBcodeo\-pool.sh\fR or \fBcodeo\-worktree.sh\fR leaves the installed copy as it is and says so.
 .IP
 Each download is checked against the \fBSHA256SUMS\fR published beside it:
 a hash that does not match, or a file the sums leave out, is refused.

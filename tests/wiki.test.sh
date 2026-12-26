@@ -16,6 +16,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/fixtures/wiki-lib.sh"
 set_overlay() {
     mkdir -p "$repo/.codeo/overlays"
     printf '## pages\n%s\n' "$1" > "$repo/.codeo/overlays/docs.md"
+    git -C "$repo" add .codeo/overlays/docs.md
+    git -C "$repo" commit -q -m "overlay"
+    git -C "$repo" push -q origin main
 }
 
 settings_publish_defaults_to_false() {
@@ -176,10 +179,10 @@ generate_passes_review_exits_through() {
         assert_eq "line $mode" "codeo: agy not run: " "$(grep -o '^codeo: agy not run: ' <<< "$err" | head -n1)"
         assert_eq "no pages.json $mode" no "$([[ -e "$dir/pages.json" ]] && echo yes || echo no)"
     done
-    jq '.review.agy.command = "/nonexistent/agy"' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    jq '.review.agy.command = "nonexistent-agy"' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
     run_wiki generate "$dir"
     assert_eq not-installed 10 "$rc"
-    assert_eq not-installed-line "codeo: agy not run: not installed — /nonexistent/agy is not an executable command (set review.agy.command)" "$(tail -n1 <<< "$err")"
+    assert_eq not-installed-line "codeo: agy not run: not installed — nonexistent-agy is not an executable command (set review.agy.command)" "$(tail -n1 <<< "$err")"
 }
 
 generate_refuses_a_directory_that_was_not_staged() {

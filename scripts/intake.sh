@@ -380,12 +380,61 @@ publish() {
     git push -q origin "$1:refs/heads/$branch" && git update-ref "refs/heads/$branch" "$1"
 }
 
+# hook_base_branch: resolve the trusted base branch on origin (preferring origin/HEAD over working-tree
+# .codeo/config.json so an unmerged PR cannot redirect hook config reads to a PR branch).
+hook_base_branch() {
+    local head_ref="" b="" cfg_b=""
+    head_ref=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    head_ref=${head_ref#refs/remotes/origin/}
+    if [[ -n $head_ref && $head_ref != -* && $head_ref != *..* ]]; then
+        cfg_b=$(git show "origin/$head_ref:.codeo/config.json" 2>/dev/null | jq -r '.baseBranch // empty' 2>/dev/null || true)
+        if [[ -n $cfg_b && $cfg_b =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $cfg_b != *..* ]]; then
+            b=$cfg_b
+        else
+            b=$head_ref
+        fi
+    fi
+    if [[ -z $b ]]; then
+        cfg_b=$(codeo_cfg '.baseBranch' 2>/dev/null || true)
+        if [[ -n $cfg_b && $cfg_b =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $cfg_b != *..* ]]; then
+            b=$cfg_b
+        fi
+    fi
+    printf '%s\n' "${b:-main}"
+}
+
+# hook_cfg <jq-filter>: read an executable hook command from committed origin/<baseBranch>:.codeo/config.json
+# by default (CODEO_ALLOW_WORKING_TREE_HOOKS=1 opts in to working-tree config for local hook development).
+# Returns 0 with command on stdout, 1 when absent, 2 when refused (working-tree hook exists without readable base).
+hook_cfg() {
+    local filter=$1 base_b="" wt_val="" base_cfg="" base_val=""
+    if [[ ${CODEO_ALLOW_WORKING_TREE_HOOKS:-0} == 1 ]]; then
+        codeo_cfg "$filter" 2>/dev/null
+        return $?
+    fi
+    base_b=$(hook_base_branch)
+    wt_val=$(codeo_cfg "$filter" 2>/dev/null || true)
+    if base_cfg=$(git show "origin/$base_b:.codeo/config.json" 2>/dev/null) && [[ -n $base_cfg ]] && jq empty <<<"$base_cfg" 2>/dev/null; then
+        base_val=$(jq -r "$filter" <<<"$base_cfg" 2>/dev/null || true)
+        [[ $base_val != null ]] || base_val=""
+        if [[ -n $wt_val && $wt_val != "$base_val" ]]; then
+            echo "intake: warning: working-tree $filter differs from origin/$base_b:.codeo/config.json; using committed origin/$base_b hook (set CODEO_ALLOW_WORKING_TREE_HOOKS=1 to test local edits)" >&2
+        fi
+        [[ -n $base_val ]] || return 1
+        printf '%s\n' "$base_val"
+        return 0
+    fi
+    [[ -n $wt_val ]] || return 1
+    echo "intake: refusing to run working-tree $filter without origin/$base_b:.codeo/config.json (fetch origin/$base_b or set CODEO_ALLOW_WORKING_TREE_HOOKS=1)" >&2
+    return 2
+}
+
 # Runs hooks.onLeaseChange after a lease change reached origin. Never fatal and never on stdout —
 # the lease is already on the branch, so nothing here may change the command's status or output.
 lease_changed() {
     [[ -z $defer_notify ]] || { notify_pending=1; return 0; }
     local cmd err_file rc=0 reason
-    cmd=$(codeo_cfg '.hooks.onLeaseChange' 2>/dev/null) || return 0
+    cmd=$(hook_cfg '.hooks.onLeaseChange') || return 0
     err_file=$(mktemp)
     CODEO_ISSUE=$hook_issue CODEO_RESOURCE=$hook_resource CODEO_OVERRIDE=$hook_override \
         bash -c "$cmd" >/dev/null 2>"$err_file" || rc=$?
@@ -399,8 +448,10 @@ lease_changed() {
 
 # Runs environment.hooks.<name>, or nothing when the config names none. Its status is the hook's.
 run_hook() {
-    local cmd
-    cmd=$(codeo_cfg ".environment.hooks.$1" 2>/dev/null) || return 0
+    local cmd rc=0
+    cmd=$(hook_cfg ".environment.hooks.$1") || rc=$?
+    if ((rc == 1)); then return 0; fi
+    if ((rc != 0)); then return 1; fi
     CODEO_ISSUE=$hook_issue CODEO_RESOURCE=$hook_resource CODEO_OVERRIDE=$hook_override bash -c "$cmd"
 }
 

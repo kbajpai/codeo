@@ -224,7 +224,7 @@ STUB
   "codename": "demo",
   "repo": { "owner": "acme", "name": "demo" },
   "baseBranch": "main",
-  "review": { "backend": "claude", "claude": { "command": "$d/bin/claude", "timeout": 30 } }
+  "review": { "backend": "claude", "claude": { "command": "claude", "timeout": 30 } }
 }
 JSON
     printf 'hello world\n' >"$d/proj/app.txt"
@@ -234,7 +234,7 @@ JSON
     # 1. TTY success: spinner, ✓, Done in ..., cursor restore, JSON on stdout.
     cat >"$d/run_tty.sh" <<DRV
 #!/usr/bin/env bash
-export HOME="$d/home" CODEO_HOST_MODE=claude
+export PATH="$d/bin:\$PATH" HOME="$d/home" CODEO_HOST_MODE=claude
 export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
 unset NO_COLOR CODEO_PROGRESS
 cd "$d/proj"
@@ -253,7 +253,7 @@ DRV
     # 2. TTY failure: settles with ✗ and keeps exit 13.
     cat >"$d/run_fail.sh" <<DRV
 #!/usr/bin/env bash
-export HOME="$d/home" CODEO_HOST_MODE=claude STUB_FAIL=1
+export PATH="$d/bin:\$PATH" HOME="$d/home" CODEO_HOST_MODE=claude STUB_FAIL=1
 export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
 unset NO_COLOR CODEO_PROGRESS
 cd "$d/proj"
@@ -269,7 +269,7 @@ DRV
 
     # 3. Plain non-TTY: exact JSON on stdout, zero progress/ANSI/CR on stderr.
     (
-        export HOME="$d/home" CODEO_HOST_MODE=claude
+        export PATH="$d/bin:$PATH" HOME="$d/home" CODEO_HOST_MODE=claude
         unset CODEO_PROGRESS NO_COLOR
         cd "$d/proj"
         "$bash_abs" "$repo/scripts/review.sh" run --backend claude qc "$d/proj/app.txt" >"$d/out" 2>"$d/err"
@@ -286,11 +286,11 @@ sleep 0.3
 printf '{"loggedIn":true}\n'
 STUB
     chmod +x "$d/bin/claude_auth"
-    jq --arg cmd "$d/bin/claude_auth" '.review.claude.command = $cmd' "$d/proj/.codeo/config.json" >"$d/proj/.codeo/config.json.new"
+    jq --arg cmd "claude_auth" '.review.claude.command = $cmd' "$d/proj/.codeo/config.json" >"$d/proj/.codeo/config.json.new"
     mv "$d/proj/.codeo/config.json.new" "$d/proj/.codeo/config.json"
     cat >"$d/run_status.sh" <<DRV
 #!/usr/bin/env bash
-export HOME="$d/home" CODEO_HOST_MODE=claude
+export PATH="$d/bin:\$PATH" HOME="$d/home" CODEO_HOST_MODE=claude
 export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
 unset NO_COLOR CODEO_PROGRESS
 cd "$d/proj"
@@ -302,7 +302,7 @@ DRV
     LC_ALL=C grep -q $'\033\[?25h' "$d/st.tty" || fail "review.sh status missing cursor restore"
     grep -Fq 'sign-in=yes' "$d/st.tty" || fail "review.sh status lost stdout"
     (
-        export HOME="$d/home" CODEO_HOST_MODE=claude
+        export PATH="$d/bin:$PATH" HOME="$d/home" CODEO_HOST_MODE=claude
         unset CODEO_PROGRESS NO_COLOR
         cd "$d/proj"
         "$bash_abs" "$repo/scripts/review.sh" status --backend claude >"$d/st.out" 2>"$d/st.err"
@@ -596,7 +596,7 @@ STUB
   "codename": "demo",
   "repo": { "owner": "acme", "name": "demo" },
   "baseBranch": "main",
-  "review": { "backend": "claude", "claude": { "command": "$d/bin/claude", "timeout": 30 } }
+  "review": { "backend": "claude", "claude": { "command": "claude", "timeout": 30 } }
 }
 JSON
         printf 'hello\n' >"$d/proj/app.txt"
@@ -605,7 +605,7 @@ JSON
 
         cat >"$d/driver.sh" <<DRV
 #!/usr/bin/env bash
-export HOME="$d/home" CODEO_HOST_MODE=claude
+export PATH="$d/bin:\$PATH" HOME="$d/home" CODEO_HOST_MODE=claude
 export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
 unset NO_COLOR CODEO_PROGRESS
 cd "$d/proj"

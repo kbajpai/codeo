@@ -23,7 +23,12 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"
 fixtures="$plugin_root/tests/fixtures/agy"
-stub="$fixtures/stub-agy.sh"
+mkdir -p "$scratch/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$fixtures/stub-agy.sh" > "$scratch/stubbin/stub-agy"
+chmod +x "$scratch/stubbin/stub-agy"
+PATH="$scratch/stubbin:$PATH"
+export PATH
+stub="stub-agy"
 # $roots: where the scans look; a test may point it elsewhere to prove a case can fail.
 roots=${AGY_ROLES_ROOT:-$plugin_root}
 

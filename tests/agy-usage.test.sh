@@ -158,7 +158,12 @@ assert_eq "no output" "" "$out"
 
 review_script="$plugin_root/scripts/review.sh"
 fixtures="$plugin_root/tests/fixtures/agy"
-stub="$fixtures/stub-agy.sh"
+mkdir -p "$scratch_root/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$fixtures/stub-agy.sh" >"$scratch_root/stubbin/stub-agy"
+chmod +x "$scratch_root/stubbin/stub-agy"
+PATH="$scratch_root/stubbin:$PATH"
+export PATH
+stub="stub-agy"
 export TMPDIR="$scratch_root/tmp"
 mkdir -p "$TMPDIR"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t

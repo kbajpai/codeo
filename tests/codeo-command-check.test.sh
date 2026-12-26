@@ -79,7 +79,7 @@ t_check_lists_files_and_exits_100_when_behind() {
         size_t=$(upd_bytes '#!/bin/bash\n# changed track\n')
         size_x=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ')
         want="Would get:1 codeo-container.sh [$size_c B]"$'\n'"Would get:2 codeo-sandbox.sh [$size_s B]"$'\n'"Hit:3 codeo-host.sh"$'\n'
-        want+="Would get:4 codeo-track.sh [$size_t B]"$'\n'"Hit:5 codeo-serve.sh"$'\n'"Hit:6 codeo-pool.sh"$'\n'"Would get:7 codeo [$size_x B]"$'\n'
+        want+="Would get:4 codeo-track.sh [$size_t B]"$'\n'"Hit:5 codeo-serve.sh"$'\n'"Hit:6 codeo-pool.sh"$'\n'"Hit:7 codeo-worktree.sh"$'\n'"Would get:8 codeo [$size_x B]"$'\n'
         want+="Would fetch 4 files ($((size_c + size_s + size_t + size_x)) B)"$'\n'"codeo v$old → v$new"$'\n'"4 files would change; run codeo update"
         cm_run update "$a"
         [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
@@ -139,8 +139,8 @@ t_check_without_codeo_home() {
         cm_run update "$a"
         [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
         n=$(grep -c '^Would get:' <<<"$cm_out" || true)
-        [[ "$n" -eq 8 ]] || fail "$a: $n Would get lines: $cm_out"
-        grep -q '^Would fetch 8 files' <<<"$cm_out" || fail "$a: stdout: $cm_out"
+        [[ "$n" -eq 9 ]] || fail "$a: $n Would get lines: $cm_out"
+        grep -q '^Would fetch 9 files' <<<"$cm_out" || fail "$a: stdout: $cm_out"
         [[ ! -e "$cm_home" ]] || fail "$a: CODEO_HOME was created"
         expect_check_clean
     done

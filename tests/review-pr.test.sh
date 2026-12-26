@@ -27,7 +27,10 @@ script="$plugin_root/scripts/review.sh"
 source "$plugin_root/tests/fixtures/path-without.sh"
 
 # A real agy may sit on this machine's PATH; no case may reach it.
-PATH="$(path_without "$scratch/realpath" agy)"
+mkdir -p "$scratch/stubbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$plugin_root/tests/fixtures/agy/stub-agy.sh" > "$scratch/stubbin/stub-agy"
+chmod +x "$scratch/stubbin/stub-agy"
+PATH="$scratch/stubbin:$(path_without "$scratch/realpath" agy)"
 export PATH
 
 failures=0
@@ -129,7 +132,7 @@ pr_reserves_its_staged_names() {
     done
 }
 
-stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+stub="stub-agy"
 
 # commit_in <repo> <message>: commit everything in the repo.
 commit_in() {
@@ -174,15 +177,16 @@ diff_size() {
 
 # fake_agy <repo> <dir>: point the repo's agy at a script that copies what it was handed into <dir>.
 fake_agy() {
+    local name="fake-agy-$RANDOM"
     mkdir -p "$2"
-    cat > "$2/agy" << EOF
+    cat > "$scratch/stubbin/$name" << EOF
 #!/usr/bin/env bash
 if [[ "\${1:-}" == usage ]]; then exit 0; fi
 cp -R input "$2/input"
 cat "$plugin_root/tests/fixtures/agy/findings-sample.json"
 EOF
-    chmod +x "$2/agy"
-    jq --arg c "$2/agy" '.review.agy.command = $c' "$1/.codeo/config.json" > "$1/c.json" && mv "$1/c.json" "$1/.codeo/config.json"
+    chmod +x "$scratch/stubbin/$name"
+    jq --arg c "$name" '.review.agy.command = $c' "$1/.codeo/config.json" > "$1/c.json" && mv "$1/c.json" "$1/.codeo/config.json"
 }
 
 manifest_pr_stages_the_diff_and_the_status_list() {
@@ -591,8 +595,9 @@ pr_empty_diff_still_refuses_a_bad_input() {
 # cap_agy <repo> <dir>: point the repo's agy at a script that keeps what it was handed in <dir> (prompt, listing, file list,
 # environment, argv) and answers with the findings sample.
 cap_agy() {
+    local name="cap-agy-$RANDOM"
     mkdir -p "$2"
-    cat > "$2/agy" << EOF
+    cat > "$scratch/stubbin/$name" << EOF
 #!/usr/bin/env bash
 if [[ "\${1:-}" == usage ]]; then exit 0; fi
 printf '%s\n' "\$@" > "$2/argv"
@@ -603,8 +608,8 @@ cp repo-files.txt "$2/repo-files.txt" 2> /dev/null || true
 env > "$2/env"
 cat "$plugin_root/tests/fixtures/agy/findings-sample.json"
 EOF
-    chmod +x "$2/agy"
-    jq --arg c "$2/agy" '.review.agy.command = $c' "$1/.codeo/config.json" > "$1/c.json" && mv "$1/c.json" "$1/.codeo/config.json"
+    chmod +x "$scratch/stubbin/$name"
+    jq --arg c "$name" '.review.agy.command = $c' "$1/.codeo/config.json" > "$1/c.json" && mv "$1/c.json" "$1/.codeo/config.json"
 }
 
 # pr_work_repo: a repo with a committed change and files that must stay out of the repository copy; the committed
@@ -741,7 +746,7 @@ pr_names_the_six_failures() {
     assert_eq map-line yes "$(has "$err" "codeo: agy not run: unusable output")"
     assert_eq map-leftovers $'0\n0' "$(leftovers)"
     # not installed
-    jq '.review.agy.command = "/nonexistent/agy"' "$repo/.codeo/config.json" > "$repo/c.json" && mv "$repo/c.json" "$repo/.codeo/config.json"
+    jq '.review.agy.command = "nonexistent-agy"' "$repo/.codeo/config.json" > "$repo/c.json" && mv "$repo/c.json" "$repo/.codeo/config.json"
     rc=0
     err=$(cd "$repo" && bash "$script" run pr 2>&1 > /dev/null) || rc=$?
     assert_eq missing-exit 10 "$rc"

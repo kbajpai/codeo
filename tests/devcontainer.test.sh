@@ -2305,10 +2305,10 @@ start_lists_a_todo_for_each_missing_tool_naming_it() {
 # review.agy.command set by absolute path to a stub whose `usage` exits with the code (so the machine's own agy never counts),
 # to a path that holds no command (none), or with a plugin root that has no review.sh (no-review).
 ds_agy_run() {
-    local cmd="$ds_dir/bin/agy"
-    printf '#!/usr/bin/env bash\n[[ ${1:-} == usage ]] && exit %s\nexit 1\n' "${1//[!0-9]/0}" > "$cmd"
-    chmod +x "$cmd"
-    [[ $1 != none ]] || cmd="$ds_dir/no-such-agy"
+    local cmd="test-agy"
+    printf '#!/usr/bin/env bash\n[[ ${1:-} == usage ]] && exit %s\nexit 1\n' "${1//[!0-9]/0}" > "$ds_dir/bin/test-agy"
+    chmod +x "$ds_dir/bin/test-agy"
+    [[ $1 != none ]] || cmd="no-such-agy"
     jq -n --arg c "$cmd" '{schema:1,repo:{owner:"o",name:"n"},baseBranch:"main",codename:"codeo",review:{agy:{command:$c}}}' > "$ds_dir/codeo-home/.codeo/config.json"
     DS_CODEO_ROOT=$repo
     if [[ $1 == no-review ]]; then

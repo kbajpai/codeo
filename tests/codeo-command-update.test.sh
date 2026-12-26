@@ -18,16 +18,17 @@ t_update_replaces_three() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -q "^Fetched 8 files" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q "^Fetched 9 files" <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo-sandbox.sh' "$cm_home/codeo-sandbox.sh" || fail "sandbox script not replaced"
+    grep -q 'new codeo-worktree.sh' "$cm_home/codeo-worktree.sh" || fail "worktree script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
-    [[ -x "$cm_home/codeo-track.sh" ]] || fail "tracker not executable"
+    [[ -x "$cm_home/codeo-track.sh" && -x "$cm_home/codeo-worktree.sh" ]] || fail "tracker or worktree not executable"
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
-    [[ "$(modes_of "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo")" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c "^curl " "$cm_dir/calls")" -eq 9 ]] || fail "want nine curl calls (SHA256SUMS and eight files): $(cat "$cm_dir/calls")"
+    [[ "$(modes_of "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_home/codeo-worktree.sh" "$cm_dir/inst/codeo")" == 755 ]] || fail "installed files are not all mode 755"
+    [[ "$(grep -c "^curl " "$cm_dir/calls")" -eq 10 ]] || fail "want ten curl calls (SHA256SUMS and nine files): $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(grep -v "completion" <<<"$mvs" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last script mv is not onto codeo: $mvs"
@@ -45,10 +46,10 @@ t_update_prints_get_and_hit_lines() {
     rm -f "$cm_dir/body_codeo-container.sh" "$cm_dir/body_codeo-sandbox.sh" "$cm_dir/body_codeo.1"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1; do
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo-worktree.sh codeo codeo.1; do
         n=$((n + 1))
         case "$f" in
-            codeo-host.sh | codeo-track.sh | codeo-serve.sh | codeo-pool.sh) want+="Hit:$n $f"$'\n' ;;
+            codeo-host.sh | codeo-track.sh | codeo-serve.sh | codeo-pool.sh | codeo-worktree.sh) want+="Hit:$n $f"$'\n' ;;
             *)
                 case "$f" in
                     codeo) size=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ') ;;
@@ -257,7 +258,7 @@ t_update_old_download_says_unknown() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "codeo v$old → vunknown" <<<"$cm_out" || fail "stdout: $cm_out"
-    grep -q "^Fetched 8 files" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q "^Fetched 9 files" <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
 t_update_failed_download_changes_nothing() {
@@ -360,7 +361,7 @@ t_update_man_dir_unwritable_is_a_note() {
 
 t_update_man_page_mv_failure_is_a_note() {
     update_setup "$current"
-    echo 7 >"$cm_dir/mv_fail_at"
+    echo 8 >"$cm_dir/mv_fail_at"
     cm_run update
     expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
 }
@@ -542,12 +543,12 @@ t_update_non_executable_identical_script_is_installed() {
     [[ "$cm_status" -eq 100 ]] || fail "--check: exit $cm_status: $cm_err"
     grep -q '^Would get:3 codeo-host.sh ' <<<"$cm_out" || fail "--check: stdout: $cm_out"
     grep -q '^Hit:5 codeo-serve.sh$' <<<"$cm_out" || fail "--check: serve not a hit: $cm_out"
-    grep -q '^Hit:8 codeo.1$' <<<"$cm_out" || fail "--check: man page not a hit: $cm_out"
+    grep -q '^Hit:9 codeo.1$' <<<"$cm_out" || fail "--check: man page not a hit: $cm_out"
     [[ ! -x "$cm_home/codeo-host.sh" ]] || fail "--check changed the mode"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -q '^Get:3 codeo-host.sh ' <<<"$cm_out" || fail "stdout: $cm_out"
-    grep -q '^Hit:8 codeo.1$' <<<"$cm_out" || fail "man page not a hit: $cm_out"
+    grep -q '^Hit:9 codeo.1$' <<<"$cm_out" || fail "man page not a hit: $cm_out"
     [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not executable after update"
     [[ "$(mode_of "$cm_home/codeo-host.sh")" == 755 ]] || fail "mode is not 755"
 }
@@ -600,7 +601,7 @@ t_public_downloads_unchanged() {
     n=$(grep -c "^curl --connect-timeout 10 --max-time 60 -sSL -o .*SHA256SUMS -w %{http_code} https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/SHA256SUMS\$" "$cm_dir/calls" || true)
     [[ "$n" -eq 1 ]] || fail "the SHA256SUMS call changed: $(cat "$cm_dir/calls")"
     n=$(grep -c "^curl --connect-timeout 10 --max-time 60 -fsSL -o .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/" "$cm_dir/calls" || true)
-    [[ "$n" -eq 8 ]] || fail "want eight public file calls, got $n: $(cat "$cm_dir/calls")"
+    [[ "$n" -eq 9 ]] || fail "want nine public file calls, got $n: $(cat "$cm_dir/calls")"
     ! grep -q ' -K \|api.github.com' "$cm_dir/calls" || fail "an authenticated call without a token"
     [[ ! -e "$cm_dir/curl-stdin" ]] || fail "curl was given a config without a token"
 }
@@ -610,7 +611,7 @@ t_update_private_fetches_through_the_api() {
     GH_TOKEN=tok_secret123 cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     local f
-    for f in SHA256SUMS .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo .devcontainer/codeo.1; do
+    for f in SHA256SUMS .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-worktree.sh .devcontainer/codeo .devcontainer/codeo.1; do
         grep -q " -K - .* https://api.github.com/repos/kbajpai/codeo/contents/$f?ref=v1.0.14\$" "$cm_dir/calls" || fail "no API fetch of $f: $(cat "$cm_dir/calls")"
     done
     ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "a raw URL was used with a token"
@@ -646,7 +647,7 @@ t_update_no_gh_auth_goes_on_without_sums() {
 }
 
 # update_files: the file names update downloads, as the curl stub sees them (the last URL segment).
-update_files="SHA256SUMS codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1"
+update_files="SHA256SUMS codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo-worktree.sh codeo codeo.1"
 
 t_update_private_rejected_token_retries_public() {
     local f code
@@ -655,8 +656,8 @@ t_update_private_rejected_token_retries_public() {
         for f in $update_files; do echo "$code" >"$cm_dir/api_status_$f"; done
         GH_TOKEN=tok_secret123 cm_run update
         [[ "$cm_status" -eq 0 ]] || { fail "$code: exit $cm_status: $cm_err"; continue; }
-        [[ "$(grep -c 'api.github.com' "$cm_dir/calls")" -eq 9 ]] || fail "$code: want nine API attempts: $(cat "$cm_dir/calls")"
-        [[ "$(grep -c "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/" "$cm_dir/calls")" -eq 9 ]] || fail "$code: want nine public retries: $(cat "$cm_dir/calls")"
+        [[ "$(grep -c 'api.github.com' "$cm_dir/calls")" -eq 10 ]] || fail "$code: want ten API attempts: $(cat "$cm_dir/calls")"
+        [[ "$(grep -c "^curl .* https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/" "$cm_dir/calls")" -eq 10 ]] || fail "$code: want ten public retries: $(cat "$cm_dir/calls")"
         [[ "$(grep 'raw.githubusercontent.com' "$cm_dir/calls" || true)" != *' -K '* ]] || fail "$code: a public retry carried the config"
         ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "$code: the token leaked"
         grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "$code: container script not replaced"

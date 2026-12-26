@@ -335,7 +335,15 @@ image_cleanup() {
 
 doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix() {
     image_project
-    CODEO_IMAGE_DOCKERFILE_SHA256=$(printf "other" | sha256sum | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run
+    # Without --run-probes, an uncommitted working-tree image-check.sh is NOT executed and reports unverified.
+    printf '#!/usr/bin/env bash\ntouch "%s/evil-img-ran"\necho "match: spoofed"\n' "$work" > .devcontainer/scripts/image-check.sh
+    rm -f "$work/evil-img-ran"
+    CODEO_IMAGE_DOCKERFILE_SHA256=deadbeef CODEO_IMAGE_REF=abc1234 run --markdown
+    [[ ! -e "$work/evil-img-ran" ]] || fail "modified working-tree image-check.sh executed without --run-probes!"
+    grep -qF '| image | ⚠️ | not checked: working-tree .devcontainer/scripts/image-check.sh differs from origin/main; pass --run-probes to run |' <<<"$out" ||
+        fail "unverified image row wrong: $out"
+    cp "$plugin_root/.devcontainer/scripts/image-check.sh" .devcontainer/scripts/
+    CODEO_IMAGE_DOCKERFILE_SHA256=$(printf "other" | sha256sum | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run --run-probes
     local want=$(printf "other" | sha256sum | cut -c1-12) folder fix
     folder=$(basename "$PWD")
     if [[ $folder == *-home ]]; then
@@ -352,21 +360,21 @@ doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix() {
 
 doctor_image_is_ok_when_the_hashes_match() {
     image_project
-    CODEO_IMAGE_DOCKERFILE_SHA256=$(sha256sum .devcontainer/Dockerfile | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run
+    CODEO_IMAGE_DOCKERFILE_SHA256=$(sha256sum .devcontainer/Dockerfile | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run --run-probes
     grep -q "^ok image: the Dockerfile matches the image's ($(sha256sum .devcontainer/Dockerfile | cut -c1-12), built from abc1234)" <<<"$out" || fail "no ok image: $out"
     image_cleanup
 }
 
 doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it() {
     image_project
-    run
+    run --run-probes
     grep -q "^ok image: cannot verify, the image records no Dockerfile hash: a rebuild adds the record (codeo .*rebuild.*)\$" <<<"$out" || fail "unrecorded: $out"
     image_cleanup
 }
 
 doctor_image_other_route_is_ok_and_says_why() {
     image_project
-    CODEO_CMD_MODE= run
+    CODEO_CMD_MODE= run --run-probes
     grep -q "^ok image: cannot verify, this image was not built by codeo-container.sh\$" <<<"$out" || fail "other route: $out"
     image_cleanup
 }

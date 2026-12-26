@@ -195,7 +195,7 @@ doctor_agy_installed_reports_ok() {
 }
 
 doctor_agy_configured_but_missing_is_ok_not_fail() {
-    jq '.review = {agy: {command: "/no/such/agy"}}' <<<"$healthy" > .codeo/config.json
+    jq '.review = {agy: {command: "no-such-agy"}}' <<<"$healthy" > .codeo/config.json
     CODEO_CROSS_ENGINE=1 run
     grep -qxF 'ok agy: not found; sign-in not verified (checked on first use); model default' <<<"$out" || fail "missing agy not ok: $out"
     jq '.review = {agy: {model: "gemini-3"}}' <<<"$healthy" > .codeo/config.json
@@ -254,6 +254,17 @@ doctor_agy_invalid_settings_fail_naming_the_diagnostic() {
     jq '.review = {agy: "x"}' <<<"$healthy" > .codeo/config.json
     CODEO_CROSS_ENGINE=1 run
     grep -qxF 'fail agy: cannot read review.agy settings from the config' <<<"$out" || fail "no fail agy for a non-object: $out"
+    local bad_cmd
+    for bad_cmd in './bin/agy' '/tmp/agy' 'sub/agy'; do
+        jq --arg c "$bad_cmd" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+        CODEO_CROSS_ENGINE=1 run
+        [[ $rc -eq 1 ]] || fail "slash agy command $bad_cmd did not fail: rc=$rc"
+        grep -qF "fail agy: review.agy.command must be a bare executable name on PATH" <<<"$out" || fail "wrong message for $bad_cmd: $out"
+    done
+    jq '.review = {claude: {command: "./evil-claude"}}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 1 ]] || fail "slash claude command did not fail: rc=$rc"
+    grep -qF "fail agy: review.claude.command must be a bare executable name on PATH" <<<"$out" || fail "wrong message for slash claude command: $out"
     jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
     CODEO_CROSS_ENGINE=1 AGY_STUB_MODE=ok run
     grep -q '^ok agy: installed; ' <<<"$out" || fail "valid settings no longer ok: $out"

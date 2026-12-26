@@ -65,15 +65,24 @@ tab=$'\t'
 overlay=$'name: codeo-{N}\npattern: ^codeo-[0-9]+$\ncommand: docker rm -f {name}; docker volume rm {name}'
 want_cmd='docker rm -f codeo-12; docker volume rm codeo-12'
 
-# set_overlay <body>: the scratch project's cleanup overlay, whose removal-command section is the body; none for an empty body.
+# set_overlay <body>: the scratch project's cleanup overlay committed on origin/main, whose removal-command section
+# is the body; removed from origin/main for an empty body.
 set_overlay() {
     local file=$REPO_WORK/.codeo/overlays/cleanup.md
     if [[ -z $1 ]]; then
         rm -f "$file"
+        if git -C "$REPO_WORK" ls-files --error-unmatch .codeo/overlays/cleanup.md >/dev/null 2>&1; then
+            git -C "$REPO_WORK" rm -qf .codeo/overlays/cleanup.md
+            git -C "$REPO_WORK" commit -q -m "drop cleanup overlay"
+            git -C "$REPO_WORK" push -q origin main
+        fi
         return 0
     fi
     mkdir -p "${file%/*}"
     printf '## removal-command\n%s\n' "$1" > "$file"
+    git -C "$REPO_WORK" add .codeo/overlays/cleanup.md
+    git -C "$REPO_WORK" commit -q -m "set cleanup overlay"
+    git -C "$REPO_WORK" push -q origin main
 }
 
 # fixture <N> <issue state> <pr number|none> <merged_at|null> <head ref>

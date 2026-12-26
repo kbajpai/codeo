@@ -28,7 +28,10 @@ source "$plugin_root/tests/fixtures/path-without.sh"
 source "$plugin_root/tests/fixtures/sleep-ledger.sh"
 
 # A real agy may sit on this machine's PATH; no case may reach it.
-PATH="$(path_without "$scratch/realpath" agy)"
+mkdir -p "$scratch/testbin"
+printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$plugin_root/tests/fixtures/agy/stub-agy.sh" > "$scratch/testbin/stub-agy"
+chmod +x "$scratch/testbin/stub-agy"
+PATH="$scratch/testbin:$(path_without "$scratch/realpath" agy)"
 export PATH
 
 failures=0
@@ -69,10 +72,10 @@ settings_defaults() {
 
 settings_reads_the_keys() {
     local repo
-    repo=$(new_repo '{"agy":{"command":"/opt/agy","model":"gemini-4-neon-high","effort":"high","timeout":90,"repoContext":true}}')
+    repo=$(new_repo '{"agy":{"command":"my-agy","model":"gemini-4-neon-high","effort":"high","timeout":90,"repoContext":true}}')
     run_settings "$repo"
     assert_eq exit 0 "$rc"
-    assert_eq lines $'command=/opt/agy\nmodel=gemini-4-neon-high\neffort=high\ntimeout=90\nrepoContext=true\nmapRepos=[]' "$out"
+    assert_eq lines $'command=my-agy\nmodel=gemini-4-neon-high\neffort=high\ntimeout=90\nrepoContext=true\nmapRepos=[]' "$out"
 }
 
 settings_rejects_a_zero_timeout() {
@@ -97,12 +100,12 @@ run_status() {
     out=$(cd "$1" && bash "$script" status 2>&1) || rc=$?
 }
 
-stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+stub="stub-agy"
 fixtures="$plugin_root/tests/fixtures/agy"
 
 status_reports_not_installed() {
     local repo
-    repo=$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")
+    repo=$(new_repo '{"agy":{"command":"no-such-agy"}}')
     run_status "$repo"
     assert_eq exit 0 "$rc"
     assert_eq lines $'installed=no\nsign-in=unknown\nmodel=default\nclaude-model=no' "$out"
@@ -250,24 +253,35 @@ status_strips_host_credentials_from_agys_environment() {
 }
 
 settings_and_run_resolve_a_relative_command() {
-    local repo work log
-    repo=$(new_repo '{"agy":{"command":"./bin/agy"}}')
-    mkdir "$repo/bin"
-    # A wrapper, so the stub still finds its fixtures next to itself.
-    printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$stub" > "$repo/bin/agy"
-    chmod +x "$repo/bin/agy"
+    local repo work log bad
     work=$(mktemp -d -p "$scratch")
     log="$work/log"
     echo c > "$work/criteria.md"
+    # Relative and absolute paths in review.agy.command are forbidden; only bare executable names on PATH are accepted.
+    for bad in "./bin/agy" "bin/agy" "/opt/agy" "$scratch/agy"; do
+        repo=$(new_repo "{\"agy\":{\"command\":\"$bad\"}}")
+        run_settings "$repo"
+        assert_eq "settings $bad exit" 2 "$rc"
+        [[ "$out" == *"must be a bare executable name on PATH"* ]] || assert_eq "settings $bad msg" "must be a bare executable name on PATH" "$out"
+        run_status "$repo"
+        assert_eq "status $bad exit" 0 "$rc"
+        assert_eq "status $bad installed" "installed=no" "$(grep '^installed=' <<< "$out")"
+        run_run "$repo" qc "$work/criteria.md"
+        assert_eq "run $bad exit" 2 "$rc"
+    done
+    # A bare executable name on PATH works.
+    printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$plugin_root/tests/fixtures/agy/stub-agy.sh" > "$scratch/testbin/bare-path-agy"
+    chmod +x "$scratch/testbin/bare-path-agy"
+    repo=$(new_repo '{"agy":{"command":"bare-path-agy"}}')
     run_settings "$repo"
     assert_eq exit 0 "$rc"
-    assert_eq command "command=$(cd "$repo" && pwd -P)/bin/agy" "$(grep '^command=' <<< "$out")"
+    assert_eq command "command=bare-path-agy" "$(grep '^command=' <<< "$out")"
     AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
     assert_eq installed "installed=yes" "$(grep '^installed=' <<< "$out")"
     AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
     assert_eq exit 0 "$rc"
     [[ "$out" == *findings* || "$out" == *severity* ]] || assert_eq findings "findings in output" "$out"
-    repo=$(new_repo '{"agy":{"command":"./bin/missing"}}')
+    repo=$(new_repo '{"agy":{"command":"missing-path-agy"}}')
     run_status "$repo"
     assert_eq not-installed "installed=no" "$(grep '^installed=' <<< "$out")"
     AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
@@ -358,11 +372,11 @@ run_scratch_removed_after_success_failure_and_sigterm() {
     assert_eq failure-exit 13 "$rc"
     [[ ! -e "$cwd" ]] || assert_eq failure-removed gone "$cwd"
     # A stub that records and then sleeps, the helper killed mid-run.
-    sleeper="$work/sleeper.sh"
+    sleeper="$scratch/testbin/sleeper.sh"
     # shellcheck disable=SC2016
     printf '#!/usr/bin/env bash\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nsleep 30 & echo $! >> "$AGY_STUB_LOG.pids"\nwait\n' > "$sleeper"
     chmod +x "$sleeper"
-    repo=$(new_repo "{\"agy\":{\"command\":\"$sleeper\"}}")
+    repo=$(new_repo '{"agy":{"command":"sleeper.sh"}}')
     : > "$log"
     (cd "$repo" && AGY_STUB_LOG=$log exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
     pid=$!
@@ -416,11 +430,11 @@ run_repo_context_exports_head_content() {
     git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
     echo changed > "$repo/b.txt"
     echo c > "$work/criteria.md"
-    probe="$work/probe.sh"
+    probe="$scratch/testbin/probe.sh"
     # shellcheck disable=SC2016
     printf '#!/usr/bin/env bash\ncat repo/b.txt >> "$AGY_STUB_LOG"\n' > "$probe"
     chmod +x "$probe"
-    repo=$(jq --arg c "$probe" '.review.agy.command = $c' "$repo/.codeo/config.json" > "$work/cfg" && cp "$work/cfg" "$(git -C "$repo" rev-parse --show-toplevel)/.codeo/config.json" && echo "$repo")
+    repo=$(jq --arg c "probe.sh" '.review.agy.command = $c' "$repo/.codeo/config.json" > "$work/cfg" && cp "$work/cfg" "$(git -C "$repo" rev-parse --show-toplevel)/.codeo/config.json" && echo "$repo")
     AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
     assert_eq head-content tracked "$(cat "$log")"
 }
@@ -512,9 +526,9 @@ run_cleanup_is_bounded_when_agy_ignores_term() {
     repo_with_stub false
     echo c > "$work/criteria.md"
     # shellcheck disable=SC2016
-    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nsleep 30\n' > "$work/stubborn.sh"
-    chmod +x "$work/stubborn.sh"
-    repo=$(new_repo "{\"agy\":{\"command\":\"$work/stubborn.sh\"}}")
+    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nsleep 30\n' > "$scratch/testbin/stubborn.sh"
+    chmod +x "$scratch/testbin/stubborn.sh"
+    repo=$(new_repo '{"agy":{"command":"stubborn.sh"}}')
     (cd "$repo" && AGY_STUB_LOG=$log exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
     pid=$!
     for _ in $(seq 100); do
@@ -631,7 +645,7 @@ run_success_prints_findings() {
 run_not_installed() {
     local repo work log out err
     agy_repo
-    repo=$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")
+    repo=$(new_repo '{"agy":{"command":"no-such-agy"}}')
     run_split "$repo" qc "$work/criteria.md"
     assert_eq exit 10 "$rc"
     assert_eq stdout "" "$out"
@@ -692,7 +706,7 @@ run_unusable_output() {
 run_failure_messages_are_distinct() {
     local repo work log out err mode seen="" m
     agy_repo
-    run_split "$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")" qc "$work/criteria.md"
+    run_split "$(new_repo '{"agy":{"command":"no-such-agy"}}')" qc "$work/criteria.md"
     seen+="$err"$'\n'
     for mode in not-signed-in timeout error garbage; do
         AGY_STUB_MODE=$mode run_split "$repo" qc "$work/criteria.md"
@@ -749,9 +763,9 @@ run_timed_out_when_agy_ignores_term() {
     local repo work log out err start=$SECONDS cwd
     agy_repo '"timeout":1'
     # shellcheck disable=SC2016
-    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\nwhile :; do sleep 1; done\n' > "$work/deaf.sh"
-    chmod +x "$work/deaf.sh"
-    repo=$(new_repo "{\"agy\":{\"command\":\"$work/deaf.sh\",\"timeout\":1}}")
+    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\nwhile :; do sleep 1; done\n' > "$scratch/testbin/deaf.sh"
+    chmod +x "$scratch/testbin/deaf.sh"
+    repo=$(new_repo '{"agy":{"command":"deaf.sh","timeout":1}}')
     CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
     assert_eq exit 12 "$rc"
     [[ $((SECONDS - start)) -le 10 ]] || assert_eq quick "within 10s" "$((SECONDS - start))s"
@@ -789,9 +803,9 @@ run_print_timeout_is_a_timeout_however_it_is_printed() {
     assert_eq pretty-exit 12 "$rc"
     AGY_STUB_MODE=timeout run_split "$repo" qc "$work/criteria.md"
     assert_eq compact-exit 12 "$rc"
-    printf '#!/usr/bin/env bash\necho '"'"'{"status":"SUCCESS","finished_reason":"print_timeout","structured_output":{"summary":"s","findings":[]}}'"'"'\n' > "$work/pt.sh"
-    chmod +x "$work/pt.sh"
-    repo=$(new_repo "{\"agy\":{\"command\":\"$work/pt.sh\"}}")
+    printf '#!/usr/bin/env bash\necho '"'"'{"status":"SUCCESS","finished_reason":"print_timeout","structured_output":{"summary":"s","findings":[]}}'"'"'\n' > "$scratch/testbin/pt.sh"
+    chmod +x "$scratch/testbin/pt.sh"
+    repo=$(new_repo '{"agy":{"command":"pt.sh"}}')
     run_split "$repo" qc "$work/criteria.md"
     assert_eq success-with-print-timeout 12 "$rc"
     assert_eq stdout "" "$out"
@@ -1528,7 +1542,7 @@ new_points_name_the_six_failures() {
             assert_eq "$point $mode exit" "$code" "$rc"
             [[ "$err" == "codeo: agy not run: $cause — "* ]] || assert_eq "$point $mode line" "codeo: agy not run: $cause — ..." "$err"
         done
-        run_split "$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")" "$point" "$work/criteria.md"
+        run_split "$(new_repo '{"agy":{"command":"no-such-agy"}}')" "$point" "$work/criteria.md"
         assert_eq "$point missing exit" 10 "$rc"
         [[ "$err" == "codeo: agy not run: not installed — "* ]] || assert_eq "$point missing line" "not installed" "$err"
     done
@@ -2141,7 +2155,7 @@ run_other_endings_leave_no_log() {
         assert_eq "exit ${mode%:*}" "${mode#*:}" "$rc"
         assert_eq "left by ${mode%:*}" "" "$(find "$work/tmp" -mindepth 1)"
     done
-    TMPDIR=$work/tmp run_split "$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")" qc "$work/criteria.md"
+    TMPDIR=$work/tmp run_split "$(new_repo '{"agy":{"command":"no-such-agy"}}')" qc "$work/criteria.md"
     assert_eq exit-10 10 "$rc"
     assert_eq left-by-missing "" "$(find "$work/tmp" -mindepth 1)"
     printf 'x\n# Issue #1 — qc\n' > "$work/hdr.txt"
@@ -2169,13 +2183,13 @@ status_pure_bash_timeout_without_timeout_binaries_and_no_leaked_sleep() {
     assert_eq fast-signin "sign-in=yes" "$(grep '^sign-in=' <<< "$out")"
     assert_eq fast-no-sleep 0 "$(sleep_ledger_left "$ledger")"
     # Stalling agy usage probe without timeout/gtimeout returns bounded with sign-in=unknown and no leaked sleep.
-    stall="$work/stall-agy"
+    stall="$scratch/testbin/stall-agy"
     cat > "$stall" <<'EOF'
 #!/usr/bin/env bash
 sleep 30
 EOF
     chmod +x "$stall"
-    repo=$(new_repo "{\"agy\":{\"command\":\"$stall\"}}")
+    repo=$(new_repo '{"agy":{"command":"stall-agy"}}')
     : > "$ledger"
     PATH="$sbin:$bare" CODEO_STATUS_TIMEOUT=1 run_status "$repo"
     assert_eq stall-rc 0 "$rc"
@@ -2259,7 +2273,7 @@ run_removes_its_conversation_db_and_keeps_preexisting() {
     old=11111111-1111-4111-8111-111111111111
     mine=22222222-2222-4222-8222-222222222222
     printf 'old-db' > "$cdir/$old.db"
-    stub_conv="$work/agy-conv"
+    stub_conv="$scratch/testbin/agy-conv"
     cat > "$stub_conv" <<EOF
 #!/usr/bin/env bash
 mkdir -p "$cdir"
@@ -2269,7 +2283,7 @@ printf 'shm' > "$cdir/$mine.db-shm"
 printf '{"status":"SUCCESS","conversation_id":"%s","structured_output":{"summary":"ok","findings":[]}}\n' "$mine"
 EOF
     chmod +x "$stub_conv"
-    repo=$(new_repo "{\"agy\":{\"command\":\"$stub_conv\"}}")
+    repo=$(new_repo '{"agy":{"command":"agy-conv"}}')
     printf 'criteria\n' > "$work/criteria.md"
     out=$(cd "$repo" && HOME="$fake_home" bash "$script" run qc "$work/criteria.md" 2>"$work/err") || rc=$?
     err=$(cat "$work/err")

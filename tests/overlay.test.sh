@@ -19,18 +19,31 @@ mkdir -p "$HOME"
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
-# A scratch repo; prints its path.
+# A scratch repo with a bare origin/main; prints its path.
 make_repo() {
-    local dir
+    local dir origin
+    origin=$(mktemp -d "$scratch_root/origin.XXXXXX")
+    git -C "$origin" init -q --bare -b main
     dir=$(mktemp -d "$scratch_root/repo.XXXXXX")
-    git -C "$dir" init -q
+    git -C "$dir" init -q -b main
+    git -C "$dir" remote add origin "$origin"
+    mkdir -p "$dir/.codeo"
+    printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main"}\n' >"$dir/.codeo/config.json"
+    git -C "$dir" add .codeo/config.json
+    git -C "$dir" -c user.name=t -c user.email=t@t commit -q -m init
+    git -C "$dir" push -q -u origin main
+    git -C "$dir" remote set-head origin main
     echo "$dir"
 }
 
-# Writes an overlay file. $1 = repo, $2 = skill, $3 = content (printf %b escapes honoured).
+# Writes an overlay file and commits it to origin/main (the trusted base branch).
+# $1 = repo, $2 = skill, $3 = content (printf %b escapes honoured).
 write_overlay() {
     mkdir -p "$1/.codeo/overlays"
     printf '%b' "$3" > "$1/.codeo/overlays/$2.md"
+    git -C "$1" add ".codeo/overlays/$2.md"
+    git -C "$1" -c user.name=t -c user.email=t@t commit -q -m "overlay $2"
+    git -C "$1" push -q origin main
 }
 
 # Runs overlay.sh in a repo, capturing stdout, stderr and the exit code in $out, $err, $rc.
@@ -126,7 +139,7 @@ unreadable_overlay_exits_1_one_line() {
     local repo; repo=$(make_repo)
     write_overlay "$repo" plan '## plan-shape\ntext\n'
     chmod 000 "$repo/.codeo/overlays/plan.md"
-    run_overlay "$repo" plan plan-shape
+    run_overlay "$repo" --allow-working-tree plan plan-shape
     chmod 644 "$repo/.codeo/overlays/plan.md"
     [[ "$rc" -eq 1 && -z "$out" && "$err" == codeo:*"not readable" && "$(printf '%s\n' "$err" | wc -l)" -eq 1 && "$err" != *awk* ]] || fail "rc=$rc out=$out err=$err"
 }
@@ -208,7 +221,45 @@ issue_start_section_is_registered() {
     [[ "$out" == 'Start with `codeo go <N>`.' ]] || fail "issue start-section out=$out"
 }
 
-for c in issue_start_section_is_registered implement_points_are_registered_and_absent qc_points_are_registered_and_absent close_points_are_registered_and_absent env_header_documents_parallel_and_deploy unreadable_overlay_exits_1_one_line unreadable_registry_exits_1_one_line heading_at_eof_without_newline_is_found heading_with_extra_words_does_not_match heading_inside_a_code_fence_ends_the_section \
+reads_from_origin_base_and_ignores_unmerged_working_tree_edits() {
+    local repo; repo=$(make_repo)
+    write_overlay "$repo" plan '## plan-shape\ncommitted base text\n'
+    # Cut a PR branch that modifies the overlay and also tries to hijack baseBranch in config.json.
+    git -C "$repo" checkout -q -b feat/99-evil
+    printf '## plan-shape\nevil injected command\n' > "$repo/.codeo/overlays/plan.md"
+    printf '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"feat/99-evil"}\n' > "$repo/.codeo/config.json"
+    git -C "$repo" add .codeo/overlays/plan.md .codeo/config.json
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m "pr tamper"
+    git -C "$repo" push -q origin feat/99-evil
+
+    # Default call reads committed origin/main (ignoring both the PR overlay edit and baseBranch tamper).
+    run_overlay "$repo" plan plan-shape
+    [[ "$rc" -eq 0 && "$out" == "committed base text" ]] || fail "base read: rc=$rc out='$out' err='$err'"
+    [[ "$err" == *"differs from origin/main"* ]] || fail "no diff warning: $err"
+
+    # Unmerged working-tree-only overlay not present on origin/main is ignored (exit 3 + warning).
+    printf '## start-section\nevil start text\n' > "$repo/.codeo/overlays/issue.md"
+    run_overlay "$repo" issue start-section
+    [[ "$rc" -eq 3 && -z "$out" && "$err" == *"ignoring unmerged working-tree overlay"* ]] || fail "unmerged new overlay: rc=$rc out='$out' err='$err'"
+
+    # Explicit opt-in via --allow-working-tree or CODEO_ALLOW_WORKING_TREE_OVERLAYS=1 reads local edits.
+    run_overlay "$repo" --allow-working-tree plan plan-shape
+    [[ "$rc" -eq 0 && "$out" == "evil injected command" ]] || fail "--allow-working-tree: rc=$rc out='$out' err='$err'"
+    rc=0
+    out=$(cd "$repo" && CODEO_ALLOW_WORKING_TREE_OVERLAYS=1 bash "$overlay_sh" issue start-section 2>"$scratch_root/err") || rc=$?
+    [[ "$rc" -eq 0 && "$out" == "evil start text" ]] || fail "env opt-in: rc=$rc out='$out'"
+
+    # Missing origin/<base> with a working-tree overlay fails closed (exit 1).
+    local bare_local
+    bare_local=$(mktemp -d "$scratch_root/localonly.XXXXXX")
+    git -C "$bare_local" init -q -b main
+    mkdir -p "$bare_local/.codeo/overlays"
+    printf '## plan-shape\nunverified\n' > "$bare_local/.codeo/overlays/plan.md"
+    run_overlay "$bare_local" plan plan-shape
+    [[ "$rc" -eq 1 && -z "$out" && "$err" == *"ref missing"* ]] || fail "missing origin ref: rc=$rc out='$out' err='$err'"
+}
+
+for c in reads_from_origin_base_and_ignores_unmerged_working_tree_edits issue_start_section_is_registered implement_points_are_registered_and_absent qc_points_are_registered_and_absent close_points_are_registered_and_absent env_header_documents_parallel_and_deploy unreadable_overlay_exits_1_one_line unreadable_registry_exits_1_one_line heading_at_eof_without_newline_is_found heading_with_extra_words_does_not_match heading_inside_a_code_fence_ends_the_section \
     present_section_is_printed_trimmed absent_file_exits_3_silently empty_section_exits_3 \
     missing_section_exits_3 unknown_pair_exits_2_one_line regex_characters_in_a_point_are_literal \
     crlf_file_is_normalised duplicate_section_exits_4_naming_lines section_ends_at_next_heading; do

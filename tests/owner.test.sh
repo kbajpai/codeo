@@ -573,17 +573,13 @@ legacy_labelled_for_the_caller_in_another_case_is_chosen() {
 fn_body() { awk -v n="$1" '$0 ~ "^" n "\\(\\) \\{" { on = 1; first = 1 } on { print } on && (/^}/ || (first && /\}$/)) { exit } { first = 0 }' "$2"; }
 
 # helper_parity: the helpers the launcher, the host command and (owner_raw, owner_slug) the sandbox script share have byte-identical bodies. repo_id is
-# not one of them: the launcher reads $repo_url, the command its $proj_repo_slug. container_name and legacy_name read $proj_codename in codeo instead of
-# the launcher's rendered codename, and are otherwise byte-identical.
+# not one of them: the launcher reads $repo_url, the command its $proj_repo_slug. container_name and legacy_name both read $proj_codename.
 helper_parity() {
     local fn a b cli="$repo/.devcontainer/codeo" sbx="$repo/.sbx/codeo-sandbox.sh"
     for fn in owner_raw owner_slug owner_is_mine container_name legacy_name url_norm; do
         a=$(fn_body "$fn" "$script")
         b=$(fn_body "$fn" "$cli")
         [[ -n "$a" ]] || { fail "$fn is not in the launcher"; continue; }
-        if [[ "$fn" == container_name || "$fn" == legacy_name ]]; then
-            b=${b//\$proj_codename/codeo}
-        fi
         [[ "$a" == "$b" ]] || fail "$fn differs between the launcher and codeo"
     done
     for fn in owner_raw owner_slug; do
