@@ -515,9 +515,11 @@ t_ssh_options_are_unchanged_per_host() {
     hp_answer ua@ha status "serve: codeo-5 missing"
     hp_answer eng@host.docker.internal status "serve: codeo-5 missing"
     hp_run status 5
-    local pre="-F /dev/null -i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts -o ForwardAgent=no -o ClearAllForwardings=yes"
-    local want="$pre -p 2201 -- ua@ha status 5"$'\n'"$pre -p 2222 -- eng@host.docker.internal status 5"
-    [[ "$(cat "$hl_dir/calls")" == "$want" ]] || fail "calls: $(cat "$hl_dir/calls")"
+    local pre="-F /dev/null -i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=3 -o ConnectionAttempts=1 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts -o ForwardAgent=no -o ClearAllForwardings=yes"
+    local want got
+    want=$(printf '%s\n%s\n' "$pre -p 2201 -- ua@ha status 5" "$pre -p 2222 -- eng@host.docker.internal status 5" | sort)
+    got=$(sort "$hl_dir/calls")
+    [[ "$got" == "$want" ]] || fail "calls: $got (want: $want)"
 }
 
 # hp_hang <user@host> <verb>: that host's verb never finishes (the stub sleeps 59 s).
@@ -836,7 +838,44 @@ t_start_older_host_refusal_names_host() {
     [[ "$hl_err" == *"home-launch: refused: a rejected the start flags (it may be running an older codeo; run codeo update on a)"* ]] || fail "pool older err: $hl_err"
 }
 
+t_priority_load_aware_and_controller_fallback_spillover() {
+    # Primary worker (i9) + secondary worker (spark) + fallback controller (local):
+    # 1. With healthy workers, least-loaded primary worker wins over local even when local is listed first.
+    hp_setup sched "local eng host.docker.internal 2222" "spark us hspark 2201 priority=10 max_containers=4 max_load=0.85" "i9 ui hi9 2202 priority=10 max_containers=4 max_load=0.85"
+    local h
+    for h in eng@host.docker.internal us@hspark ui@hi9; do
+        hp_answer "$h" status "serve: codeo-N missing"
+        hp_answer "$h" start "serve: started codeo-N"
+    done
+    hp_answer eng@host.docker.internal info $'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.10.0\ncores=8\nload1=0.10\nload_norm=0.01'
+    hp_answer us@hspark info $'serve: info\ndocker=ok\nrunning=3\nstopped=0\nplatform=linux/arm64\ncodeo=1.10.0\ncores=16\nload1=9.60\nload_norm=0.60'
+    hp_answer ui@hi9 info $'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.10.0\ncores=20\nload1=2.00\nload_norm=0.10'
+    hp_run start 10 feat/10-x
+    expect_rc 0
+    [[ "$(hp_starts)" == "ui@hi9 " ]] || fail "expected least-loaded primary worker i9: $(hp_starts)"
+    [[ "$hl_out" == *"home-launch: started on i9"* ]] || fail "stdout: $hl_out"
+
+    # 2. When i9 is offline (dual-boot Windows) and spark is above max_containers, spill over to local with clear notice.
+    : >"$hl_dir/calls"
+    : >"$hl_dir/ans/ui@hi9.down"
+    hp_answer us@hspark info $'serve: info\ndocker=ok\nrunning=4\nstopped=0\nplatform=linux/arm64\ncodeo=1.10.0\ncores=16\nload1=3.20\nload_norm=0.20'
+    hp_run start 11 feat/11-x
+    expect_rc 0
+    [[ "$(hp_starts)" == "eng@host.docker.internal " ]] || fail "expected spillover to local: $(hp_starts)"
+    [[ "$hl_err" == *"home-launch: spilling over to local (primary workers unavailable:"* ]] || fail "missing spillover notice: $hl_err"
+    [[ "$hl_err" == *"spark 4/4 containers"* && "$hl_err" == *"i9 unreachable"* ]] || fail "missing threshold reason in spillover notice: $hl_err"
+
+    # 3. Explicit --host local targets local directly without spillover notice even when primary worker is idle.
+    rm -f "$hl_dir/ans/ui@hi9.down"
+    : >"$hl_dir/calls"
+    hp_run start 12 feat/12-x --host local
+    expect_rc 0
+    [[ "$(hp_starts)" == "eng@host.docker.internal " ]] || fail "expected --host local: $(hp_starts)"
+    [[ "$hl_err" != *"spilling over to local"* ]] || fail "unexpected spillover notice on --host local: $hl_err"
+}
+
 cases=(
+    t_priority_load_aware_and_controller_fallback_spillover
     t_start_forwards_engine_from_flag_env_and_antigravity
     t_start_forwards_verbose_from_flag_and_env
     t_start_refuses_allow_privileged_and_rebuild

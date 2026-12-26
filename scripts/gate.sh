@@ -16,11 +16,13 @@
 #   gate.sh -h | --help                        this text
 #
 # Settings (.codeo/config.json under gate): mode (github, the default, or local), macHost, macMode (off,
-# advisory or required), prReview (off, advisory or required), queueLabel (default ready-to-merge),
+# advisory or required), linuxHost (ssh host or "pool"), linuxMode (off, optional or required), prReview
+# (off, advisory or required), queueLabel (default ready-to-merge),
 # appId (optional GitHub App integration_id for codeo/gate), requireApproval (optional bool; defaults to true
 # when .github/rulesets/default-branch.json requires >= 1 approval with no bypass_actors, else false), and
 # allowHostRunner (optional bool, default false, opting in to runner: "host" when requireApproval is active);
-# CODEO_GATE_MAC_HOST overrides gate.macHost. During a run, gate.* and review.* are read strictly from
+# CODEO_GATE_MAC_HOST overrides gate.macHost and CODEO_GATE_LINUX_HOST overrides gate.linuxHost. During a run,
+# gate.* and review.* are read strictly from
 # $main_wt/.codeo/config.json (never the invoking working tree). run (without --dry-run), next and watch refuse
 # unless gate.mode is "local"; queue, unqueue and status need only gh, git and jq (no flock, setsid, tar or local mode).
 #
@@ -105,11 +107,12 @@ gate_layer() {
     fi
 }
 
-# Sets g_mode, g_mac_host, g_mac_mode, g_pr_review, g_label, g_app_id, g_require_approval, g_allow_host_runner,
-# and the matching g_src_* (env, user, repo or default), or dies naming the bad key. Reads repo-level settings
-# from $gate_cfg_file (and default-branch.json from $gate_cfg_root when requireApproval is omitted).
+# Sets g_mode, g_mac_host, g_mac_mode, g_linux_host, g_linux_mode, g_pr_review, g_label, g_app_id,
+# g_require_approval, g_allow_host_runner, and the matching g_src_* (env, user, repo or default), or dies
+# naming the bad key. Reads repo-level settings from $gate_cfg_file (and default-branch.json from
+# $gate_cfg_root when requireApproval is omitted).
 gate_settings_load() {
-    local r why mac_mode_set raw
+    local r why mac_mode_set linux_mode_set raw
     r=$(gate_layer mode) || exit "$?"
     g_src_mode=${r%% *}
     g_mode=
@@ -130,6 +133,18 @@ gate_settings_load() {
     g_src_mac_mode=${r%% *}
     mac_mode_set=
     [[ $r != *' '* ]] || mac_mode_set=${r#* }
+    r=$(gate_layer linuxHost) || exit "$?"
+    g_src_linux_host=${r%% *}
+    g_linux_host=
+    [[ $r != *' '* ]] || g_linux_host=${r#* }
+    if [[ -n ${CODEO_GATE_LINUX_HOST:-} ]]; then
+        g_linux_host=$CODEO_GATE_LINUX_HOST
+        g_src_linux_host="env"
+    fi
+    r=$(gate_layer linuxMode) || exit "$?"
+    g_src_linux_mode=${r%% *}
+    linux_mode_set=
+    [[ $r != *' '* ]] || linux_mode_set=${r#* }
     r=$(gate_layer prReview) || exit "$?"
     g_src_pr_review=${r%% *}
     g_pr_review=
@@ -194,6 +209,20 @@ gate_settings_load() {
     if [[ $g_mac_mode == required && -z $g_mac_host ]]; then
         die "gate.macMode is \"required\" but gate.macHost (or CODEO_GATE_MAC_HOST) is not set"
     fi
+    why=$(gate_check_value linuxHost "$g_linux_host") || die "$why"
+    if [[ -n $linux_mode_set ]]; then
+        g_linux_mode=$linux_mode_set
+    elif [[ -n $g_linux_host ]]; then
+        g_linux_mode=optional
+        g_src_linux_mode=default
+    else
+        g_linux_mode=off
+        g_src_linux_mode=default
+    fi
+    why=$(gate_check_value linuxMode "$g_linux_mode") || die "$why"
+    if [[ $g_linux_mode == required && -z $g_linux_host ]]; then
+        die "gate.linuxMode is \"required\" but gate.linuxHost (or CODEO_GATE_LINUX_HOST) is not set"
+    fi
 }
 
 gate_settings() {
@@ -229,14 +258,15 @@ gate_reload_trusted_settings() {
     pr_trust "$pr"
 }
 
-# gate_print_settings [--sources]: the five settings lines; with --sources each ends " (<source>)".
+# gate_print_settings [--sources]: the settings lines; with --sources each ends " (<source>)".
 gate_print_settings() {
     if (($# == 0)); then
-        printf 'mode=%s\nmacHost=%s\nmacMode=%s\nprReview=%s\nlabel=%s\n' \
-            "$g_mode" "$g_mac_host" "$g_mac_mode" "$g_pr_review" "$g_label"
+        printf 'mode=%s\nmacHost=%s\nmacMode=%s\nlinuxHost=%s\nlinuxMode=%s\nprReview=%s\nlabel=%s\n' \
+            "$g_mode" "$g_mac_host" "$g_mac_mode" "$g_linux_host" "$g_linux_mode" "$g_pr_review" "$g_label"
     elif (($# == 1)) && [[ $1 == --sources ]]; then
-        printf 'mode=%s (%s)\nmacHost=%s (%s)\nmacMode=%s (%s)\nprReview=%s (%s)\nlabel=%s (%s)\n' \
+        printf 'mode=%s (%s)\nmacHost=%s (%s)\nmacMode=%s (%s)\nlinuxHost=%s (%s)\nlinuxMode=%s (%s)\nprReview=%s (%s)\nlabel=%s (%s)\n' \
             "$g_mode" "$g_src_mode" "$g_mac_host" "$g_src_mac_host" "$g_mac_mode" "$g_src_mac_mode" \
+            "$g_linux_host" "$g_src_linux_host" "$g_linux_mode" "$g_src_linux_mode" \
             "$g_pr_review" "$g_src_pr_review" "$g_label" "$g_src_label"
     else
         die "settings takes only --sources"
@@ -261,21 +291,35 @@ gate_gh_prereqs() {
 
 # Exit 2 unless the programs a run needs are present.
 gate_prereqs() {
-    local tool need_tar=0
+    local tool
     for tool in flock gh git jq setsid; do
         command -v "$tool" > /dev/null 2>&1 || die "$tool is required but not on PATH"
     done
     # --wait (util-linux 2.24 or later) keeps the child's exit status when setsid has to fork
     setsid --wait true > /dev/null 2>&1 9>&- || die "setsid --wait is required (util-linux 2.24 or later)"
-    # tar packs the stream for the Mac (g_mac_mode is set by gate_settings, which runs first):
-    # required when macMode != off and a macos suite is configured (or no suites are declared yet).
+    # tar packs the stream for the Mac or remote Linux worker:
+    local need_mac_tar=0 need_linux_tar=0
     if [[ $g_mac_mode != off ]]; then
         if jq -e '[.suites[]? | select((.runner // "host") == "macos")] | length > 0' "$gate_cfg_file" > /dev/null 2>&1 \
             || ! jq -e '(.suites // []) | length > 0' "$gate_cfg_file" > /dev/null 2>&1; then
-            need_tar=1
+            need_mac_tar=1
         fi
     fi
-    ((need_tar == 0)) || command -v tar > /dev/null 2>&1 || die "tar is required for the mac gate (gate.macMode is \"$g_mac_mode\") but not on PATH"
+    if [[ $g_linux_mode != off ]]; then
+        if jq -e '[.suites[]? | select((.runner // "host") != "macos")] | length > 0' "$gate_cfg_file" > /dev/null 2>&1 \
+            || ! jq -e '(.suites // []) | length > 0' "$gate_cfg_file" > /dev/null 2>&1; then
+            need_linux_tar=1
+        fi
+    fi
+    if ((need_mac_tar == 1 || need_linux_tar == 1)) && ! command -v tar > /dev/null 2>&1; then
+        if ((need_mac_tar == 1 && need_linux_tar == 0)); then
+            die "tar is required for the mac gate (gate.macMode is \"$g_mac_mode\") but not on PATH"
+        elif ((need_linux_tar == 1 && need_mac_tar == 0)); then
+            die "tar is required for the remote linux gate (gate.linuxMode is \"$g_linux_mode\") but not on PATH"
+        else
+            die "tar is required for remote gate offloading (gate.macMode is \"$g_mac_mode\", gate.linuxMode is \"$g_linux_mode\") but not on PATH"
+        fi
+    fi
 }
 
 # Refuses (exit 2) a merging subcommand unless gate.mode is "local".
@@ -336,7 +380,7 @@ wt_cleanup() {
         [[ -e $d ]] || continue
         git worktree remove --force "$d" > /dev/null 2>&1 || rm -rf "$d"
     done
-    rm -rf "${gate_state:?}"/macb-* "${gate_state:?}"/compose-* # the Mac bundle and Compose temp files
+    rm -rf "${gate_state:?}"/macb-* "${gate_state:?}"/linuxb-* "${gate_state:?}"/compose-* # remote bundles and Compose temp files
     git worktree prune > /dev/null 2>&1 || true
     while read -r ref; do
         [[ -z $ref ]] || git update-ref -d "$ref" > /dev/null 2>&1 || true
@@ -1151,7 +1195,7 @@ if ! command -v ssh > /dev/null 2>&1; then
     echo "gate-mac: ssh not found" >&2
     exit 255
 fi
-cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -- "$host" "$remote")
+cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$host" "$remote")
 [[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
 if ! tar -c -f "$dir/stream.tar" -C "$dir" gate-mac.sh repo.bundle suites.tsv || ! mkfifo "$dir/in" "$dir/hold"; then
     echo "gate-mac: could not pack the stream for the mac" >&2
@@ -1280,6 +1324,262 @@ mac_verdict() {
             ;;
     esac
     return 0
+}
+
+# gate_pool_script: locate codeo-pool.sh when gate.linuxHost is "pool".
+gate_pool_script() {
+    local d
+    for d in "${CODEO_SERVE_HOME:-}" "${CODEO_HOME:-}" \
+        "${HOME:-}/codeo" "${XDG_DATA_HOME:-${HOME:-}/.local/share}/codeo" \
+        "$GATE_ROOT/.devcontainer"; do
+        [[ -n $d && -f "$d/codeo-pool.sh" ]] || continue
+        printf '%s\n' "$d/codeo-pool.sh"
+        return 0
+    done
+    return 1
+}
+
+LINUX_RESOLVED_HOST=
+LINUX_RESOLVED_PORT=22
+LINUX_RESOLVED_LABEL=
+LINUX_RESOLVE_ERR=
+
+# gate_resolve_linux_host: resolve g_linux_host into LINUX_RESOLVED_HOST, LINUX_RESOLVED_PORT, and
+# LINUX_RESOLVED_LABEL. Supports explicit ssh aliases, user@host, user@host:port, and "pool" (which picks
+# the least-loaded healthy Linux worker from pool.conf via codeo-pool.sh pick --linux-worker --format target).
+gate_resolve_linux_host() {
+    LINUX_RESOLVED_HOST= LINUX_RESOLVED_PORT=22 LINUX_RESOLVED_LABEL= LINUX_RESOLVE_ERR=
+    if [[ $g_linux_host == pool ]]; then
+        local pscript out errf rc=0 pname ptarget pport
+        if ! pscript=$(gate_pool_script); then
+            LINUX_RESOLVE_ERR="codeo-pool.sh is not installed"
+            return 1
+        fi
+        errf=$(mktemp) || { LINUX_RESOLVE_ERR="cannot create temp file"; return 1; }
+        out=$(bash "$pscript" pick --linux-worker --format target 2>"$errf" </dev/null 9>&-) || rc=$?
+        if ((rc != 0)) || [[ -z $out ]]; then
+            LINUX_RESOLVE_ERR=$(head -n 1 "$errf" 2>/dev/null || true)
+            LINUX_RESOLVE_ERR=${LINUX_RESOLVE_ERR#pool: }
+            [[ -n $LINUX_RESOLVE_ERR ]] || LINUX_RESOLVE_ERR="no healthy Linux pool worker available"
+            rm -f "$errf"
+            return 1
+        fi
+        rm -f "$errf"
+        IFS=$'\t' read -r pname ptarget pport <<<"$out"
+        if [[ -z $ptarget || $ptarget == -* ]]; then
+            LINUX_RESOLVE_ERR="pool returned an invalid worker target"
+            return 1
+        fi
+        LINUX_RESOLVED_HOST=$ptarget
+        LINUX_RESOLVED_PORT=${pport:-22}
+        LINUX_RESOLVED_LABEL="$pname ($ptarget)"
+        return 0
+    fi
+    local spec=$g_linux_host rest
+    if [[ $spec == *@*:* ]]; then
+        rest=${spec#*@}
+        if [[ $rest != *:*:* ]]; then
+            local p=${rest#*:}
+            if [[ $p =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$p <= 65535)); then
+                LINUX_RESOLVED_HOST="${spec%%@*}@${rest%%:*}"
+                LINUX_RESOLVED_PORT=$((10#$p))
+                LINUX_RESOLVED_LABEL=$spec
+                return 0
+            fi
+        fi
+    fi
+    LINUX_RESOLVED_HOST=$spec
+    LINUX_RESOLVED_PORT=22
+    LINUX_RESOLVED_LABEL=$spec
+    return 0
+}
+
+# linux_remote_cmd <trial-sha> <base-sha> <repo-slug> <allow-pr-dockerfile>: one line of POSIX sh with the
+# exact same byte-count tar framing and stdin-EOF cancel watchdog as mac_remote_cmd.
+linux_remote_cmd() {
+    local tsha=$1 bsha=$2 slug=${3:-default} apdf=${4:-0} jobs_prefix=""
+    if [[ -n ${CODEO_TEST_JOBS:-} && ${CODEO_TEST_JOBS} =~ ^[1-9][0-9]*$ ]]; then
+        jobs_prefix="CODEO_TEST_JOBS=$CODEO_TEST_JOBS "
+    fi
+    printf '%s' 'd=$(mktemp -d "${TMPDIR:-/tmp}/codeo-gate-linux.XXXXXX") || exit 3; p=; w=; '
+    printf '%s' 'trap '"'"'[ -z "$w" ] || kill "$w" 2>/dev/null; rm -rf "$d"'"'"' EXIT; '
+    printf '%s' 'trap '"'"'[ -z "$p" ] || { kill -TERM "$p" 2>/dev/null; wait "$p" 2>/dev/null; }; exit 143'"'"' HUP INT TERM; '
+    printf '%s' 'read -r n || exit 3; case $n in ""|*[!0-9]*) exit 3;; esac; '
+    printf '%s' 'head -c "$n" | tar -x -f - -C "$d" || exit 3; '
+    printf '%s' 'exec 3<&0; m=$$; '
+    printf '%s' "${jobs_prefix}"'sh "$d/gate-linux.sh" "$d" '"$tsha"' '"$bsha"' '"$slug"' '"$apdf"' </dev/null 3<&- & p=$!; '
+    printf '%s' '( cat <&3 >/dev/null 2>&1; kill -TERM "$m" 2>/dev/null ) </dev/null & w=$!; '
+    printf '%s' 'wait "$p"'
+}
+
+# The local half of remote Linux dispatch, run as `setsid --wait bash -c` (one process group killed by gate_cleanup).
+# Arguments: <bundle dir> <host> <port> <remote command> <timeout bin|"">.
+# shellcheck disable=SC2016  # program text for bash -c
+GATE_LINUX_PIPELINE='
+set -u
+dir=$1 host=$2 port=$3 remote=$4 tmo=$5
+if ! command -v ssh > /dev/null 2>&1; then
+    echo "gate-linux: ssh not found" >&2
+    exit 255
+fi
+cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes)
+[[ $port == 22 || -z $port ]] || cmd+=(-p "$port")
+cmd+=(-- "$host" "$remote")
+[[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
+if ! tar -c -f "$dir/stream.tar" -C "$dir" gate-linux.sh repo.bundle suites.tsv trusted-config.json || ! mkfifo "$dir/in" "$dir/hold"; then
+    echo "gate-linux: could not pack the stream for the linux worker" >&2
+    exit 3
+fi
+size=$(wc -c < "$dir/stream.tar")
+{
+    printf "%s\n" "$((size))"
+    cat "$dir/stream.tar"
+    read -r _ <> "$dir/hold"
+} > "$dir/in" &
+feeder=$!
+"${cmd[@]}" < "$dir/in"
+rc=$?
+kill "$feeder" > /dev/null 2>&1
+wait "$feeder" > /dev/null 2>&1
+exit "$rc"
+'
+
+# gate_run_linux_remote <trusted-cfg> <suites-tsv> <suite-names...>: offload matched Linux host/container
+# suites over SSH to gate.linuxHost (running alongside mac_start in parallel).
+# Returns: 0 all passed; 1 PR suite failure (already reported via gate_fail); 10 fallback to local execution
+# (linuxMode optional when worker/pool is unavailable); exits EX_INFRA (4) under linuxMode required on infra error.
+gate_run_linux_remote() {
+    local tcfg=$1 l_tsv=$2
+    shift 2
+    local -a lnames=("$@")
+    local dir=$gate_state/linuxb-$gate_pr_number log=$gate_state/logs/$gate_pr_number/linux.log
+    local tmo slug rc=0 start_ts secs mlog="" mhost="" status_desc msg failed_suite="" sname k
+
+    if ! gate_resolve_linux_host; then
+        if [[ $g_linux_mode == optional ]]; then
+            echo "codeo gate: linux worker ($g_linux_host) unavailable ($LINUX_RESOLVE_ERR); falling back to local execution" >&2
+            return 10
+        fi
+        mac_cancel
+        echo "codeo gate: linux: no healthy Linux worker available for \"$g_linux_host\" ($LINUX_RESOLVE_ERR); PR #$gate_pr_number keeps its label" >&2
+        exit "$EX_INFRA"
+    fi
+
+    rm -rf "$dir"
+    mkdir -p "$dir" "${log%/*}"
+    cp "$gate_script_dir/gate-linux.sh" "$dir/gate-linux.sh" || true
+    cp "$tcfg" "$dir/trusted-config.json" || true
+    printf '%s' "$l_tsv" > "$dir/suites.tsv"
+    : > "$log"
+    if ! { git update-ref refs/codeo-gate/base "$BASE_SHA" &&
+        git update-ref refs/codeo-gate/trial "$TRIAL_SHA" &&
+        git bundle create -q "$dir/repo.bundle" refs/codeo-gate/base refs/codeo-gate/trial; } > "$log" 2>&1 9>&- ||
+        [[ ! -f $dir/gate-linux.sh || ! -s $dir/suites.tsv || ! -f $dir/trusted-config.json ]]; then
+        echo "codeo gate: could not make the bundle for the linux worker" >> "$log"
+        if [[ $g_linux_mode == optional ]]; then
+            echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) bundle creation failed; falling back to local execution" >&2
+            return 10
+        fi
+        mac_cancel
+        echo "codeo gate: linux: could not make the bundle for $LINUX_RESOLVED_LABEL; PR #$gate_pr_number keeps its label" >&2
+        exit "$EX_INFRA"
+    fi
+
+    # Overlap matched macos suites in parallel with the remote Linux worker!
+    if [[ -n ${gate_mac_suites_tsv:-} && $MAC_STATE == none ]]; then
+        mac_start
+    fi
+
+    tmo=$(codeo_timeout_bin)
+    if [[ -n $tmo ]] && ! "$tmo" --foreground 1 true > /dev/null 2>&1 9>&-; then
+        echo "codeo gate: $tmo does not support --foreground; the remote linux run is not time-limited" >&2
+        tmo=
+    fi
+    slug=${gate_repo//[^A-Za-z0-9._-]/-}
+    [[ -n $slug ]] || slug=default
+
+    msg="running on $LINUX_RESOLVED_LABEL..."
+    status_desc="running linux suites on $LINUX_RESOLVED_LABEL"
+    if [[ $MAC_STATE == running ]]; then
+        msg+=" [mac: running on $g_mac_host]"
+        mlog=$gate_state/logs/$gate_pr_number/mac.log
+        mhost=$g_mac_host
+        status_desc+=" + mac ($g_mac_host)"
+    fi
+    gate_status_phase "$status_desc"
+    gate_prog_start linux "$msg" "$log" "$mlog" "$mhost"
+    start_ts=$(date +%s)
+    (cd "$dir" && trap - INT QUIT && exec setsid --wait bash -c "$GATE_LINUX_PIPELINE" _ "$dir" \
+        "$LINUX_RESOLVED_HOST" "$LINUX_RESOLVED_PORT" \
+        "$(linux_remote_cmd "$TRIAL_SHA" "$BASE_SHA" "$slug" "$gate_allow_pr_dockerfile")" "$tmo") \
+        > "$log" 2>&1 9>&- &
+    gate_child=$!
+    wait "$gate_child" || rc=$?
+    gate_child=
+    secs=$(($(date +%s) - start_ts))
+
+    # Populate per-suite results from gate-linux markers in $log.
+    local mline mname msecs
+    while IFS= read -r mline; do
+        if [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ ok\ \(([0-9]+)s\)$ ]]; then
+            mname=${BASH_REMATCH[1]}
+            msecs=${BASH_REMATCH[2]}
+            k=$(gate_key "$mname")
+            printf -v "RES_$k" pass
+            printf -v "SECS_$k" '%s' "$msecs"
+        elif [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ FAIL ]]; then
+            failed_suite=${BASH_REMATCH[1]}
+            k=$(gate_key "$failed_suite")
+            printf -v "RES_$k" fail
+            printf -v "SECS_$k" '%s' "$secs"
+        fi
+    done < "$log"
+
+    if ((rc == 0)); then
+        for sname in "${lnames[@]}"; do
+            k=$(gate_key "$sname")
+            local rv="RES_$k"
+            if [[ -z ${!rv:-} ]]; then
+                printf -v "RES_$k" pass
+                printf -v "SECS_$k" '%s' "$secs"
+            fi
+        done
+        gate_prog_settle pass linux "pass on $LINUX_RESOLVED_LABEL" "$secs"
+        return 0
+    fi
+
+    case $rc in
+        3 | 124 | 137 | 255)
+            gate_prog_settle fail linux "unavailable on $LINUX_RESOLVED_LABEL (exit $rc)" "$secs"
+            if [[ $g_linux_mode == optional ]]; then
+                for sname in "${lnames[@]}"; do
+                    k=$(gate_key "$sname")
+                    unset "RES_$k" "SECS_$k"
+                done
+                echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) unavailable (exit $rc); falling back to local execution" >&2
+                return 10
+            fi
+            mac_cancel
+            echo "codeo gate: linux: $LINUX_RESOLVED_LABEL gave no verdict (exit $rc); PR #$gate_pr_number keeps its label" >&2
+            gate_log_tail "$log" 10
+            exit "$EX_INFRA"
+            ;;
+    esac
+
+    gate_prog_settle fail linux "fail on $LINUX_RESOLVED_LABEL (exit $rc)" "$secs"
+    mac_cancel
+    [[ -n $failed_suite ]] || failed_suite=${lnames[0]:-linux}
+    k=$(gate_key "$failed_suite")
+    printf -v "RES_$k" fail
+    printf -v "SECS_$k" '%s' "$secs"
+    for sname in "${lnames[@]}"; do
+        k=$(gate_key "$sname")
+        local rv="RES_$k"
+        [[ -n ${!rv:-} ]] || printf -v "RES_$k" skip
+    done
+    FAIL_TEXT="gate $failed_suite failed on $LINUX_RESOLVED_LABEL (exit $rc)"
+    gate_fail "$failed_suite" "$log"
+    return "$EX_FAIL"
 }
 
 # gate_valid_rel_path <path>: returns 0 when <path> is a safe repo-relative path (no leading/trailing slash,
@@ -1653,45 +1953,67 @@ run_gates() {
         fi
     done
 
-    # 3. Execute matched local suites in order; overlap matched macos suites with the final local suite
-    # (or run macos directly when zero local suites matched). Reset $trial_wt between host suites so no
-    # earlier suite's file mutations leak into a subsequent suite or review.
-    if ((${#matched_local[@]} > 0)); then
-        last_local_idx=${matched_local[$((${#matched_local[@]} - 1))]}
+    # 3. Execute matched Linux suites — offloaded to gate.linuxHost when gate.linuxMode != off (running
+    # in parallel with gate.macHost), or locally on this host (overlapping macos with the final local suite).
+    local run_local_suites=1
+    if ((${#matched_local[@]} > 0)) && [[ $g_linux_mode != off ]]; then
+        local l_tsv="" rrc=0
+        local -a l_names=()
+        for idx in "${matched_local[@]}"; do
+            if [[ ${s_runners[$idx]} == host && ${g_require_approval:-false} == true && ${g_allow_host_runner:-false} != true ]]; then
+                gate_refuse "suite \"${s_names[$idx]}\" uses runner \"host\" in a multi-developer repository (gate.requireApproval is active); switch to runner \"container\", gate.mode \"github\", or explicitly set gate.allowHostRunner: true"
+            fi
+            l_tsv+="${s_names[$idx]}"$'\x1f'"${s_runners[$idx]}"$'\x1f'"${s_preflights[$idx]}"$'\x1f'"${s_builds[$idx]}"$'\x1f'"${s_tests[$idx]}"$'\x1f'"${s_caches[$idx]}"$'\n'
+            l_names+=("${s_names[$idx]}")
+        done
+        gate_run_linux_remote "$trusted_cfg" "$l_tsv" "${l_names[@]}" || rrc=$?
+        if ((rrc == 0)); then
+            run_local_suites=0
+        elif ((rrc == 10)); then
+            run_local_suites=1
+        else
+            return "$rrc"
+        fi
     fi
-    local host_ran=0
-    for idx in "${matched_local[@]}"; do
-        sname=${s_names[$idx]}
-        if [[ -n $failed ]]; then
-            k=$(gate_key "$sname")
-            printf -v "RES_$k" skip
-            continue
-        fi
-        if [[ $idx == "$last_local_idx" && -n $gate_mac_suites_tsv ]]; then
-            mac_start
-        fi
-        rc=0
-        case ${s_runners[$idx]} in
-            host)
-                if ((host_ran > 0)); then
-                    git -C "$trial_wt" reset -q --hard "$TRIAL_SHA" > /dev/null 2>&1 9>&- || true
-                    git -C "$trial_wt" clean -q -fdx > /dev/null 2>&1 9>&- || true
-                fi
-                gate_run_host_suite "$sname" "${s_preflights[$idx]}" "${s_builds[$idx]}" "${s_tests[$idx]}" || rc=$?
-                host_ran=$((host_ran + 1))
-                ;;
-            container) gate_run_container_suite "$sname" "${s_builds[$idx]}" "${s_tests[$idx]}" "$trusted_cfg" || rc=$? ;;
-        esac
-        if ((rc != 0)); then
-            failed=$sname
-            mac_cancel
-        fi
-    done
 
-    if [[ -n $failed ]]; then
-        FAIL_TEXT="gate $failed failed"
-        gate_fail "$failed" "$gate_state/logs/$pr/$failed.log"
-        return "$EX_FAIL"
+    local host_ran=0
+    if ((run_local_suites == 1)); then
+        if ((${#matched_local[@]} > 0)); then
+            last_local_idx=${matched_local[$((${#matched_local[@]} - 1))]}
+        fi
+        for idx in "${matched_local[@]}"; do
+            sname=${s_names[$idx]}
+            if [[ -n $failed ]]; then
+                k=$(gate_key "$sname")
+                printf -v "RES_$k" skip
+                continue
+            fi
+            if [[ $idx == "$last_local_idx" && -n $gate_mac_suites_tsv && $MAC_STATE == none ]]; then
+                mac_start
+            fi
+            rc=0
+            case ${s_runners[$idx]} in
+                host)
+                    if ((host_ran > 0)); then
+                        git -C "$trial_wt" reset -q --hard "$TRIAL_SHA" > /dev/null 2>&1 9>&- || true
+                        git -C "$trial_wt" clean -q -fdx > /dev/null 2>&1 9>&- || true
+                    fi
+                    gate_run_host_suite "$sname" "${s_preflights[$idx]}" "${s_builds[$idx]}" "${s_tests[$idx]}" || rc=$?
+                    host_ran=$((host_ran + 1))
+                    ;;
+                container) gate_run_container_suite "$sname" "${s_builds[$idx]}" "${s_tests[$idx]}" "$trusted_cfg" || rc=$? ;;
+            esac
+            if ((rc != 0)); then
+                failed=$sname
+                mac_cancel
+            fi
+        done
+
+        if [[ -n $failed ]]; then
+            FAIL_TEXT="gate $failed failed"
+            gate_fail "$failed" "$gate_state/logs/$pr/$failed.log"
+            return "$EX_FAIL"
+        fi
     fi
 
     # 4. Collect (or start, when zero local suites matched) macos suites.
@@ -2387,6 +2709,7 @@ cmd_status() {
     lock=$state/gate.lock
     printf 'codeo gate: %s\n' "mode=$g_mode ($g_src_mode)" "label=$g_label ($g_src_label)" \
         "macHost=$g_mac_host ($g_src_mac_host)" "macMode=$g_mac_mode ($g_src_mac_mode)" \
+        "linuxHost=$g_linux_host ($g_src_linux_host)" "linuxMode=$g_linux_mode ($g_src_linux_mode)" \
         "prReview=$g_pr_review ($g_src_pr_review)"
     [[ -z ${g_app_id:-} ]] || printf 'codeo gate: appId=%s (repo)\n' "$g_app_id"
     # gate.run alone cannot be trusted (a run killed with SIGKILL leaves it behind): ask the lock itself, on a

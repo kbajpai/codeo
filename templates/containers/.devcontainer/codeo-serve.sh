@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 84
+# codeo-template: 85
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -763,7 +763,36 @@ do_status() {
     echo "serve: $name missing"
 }
 
-# do_info: read-only host status for `codeo serve hosts` (never calls gh, never mutates anything).
+# host_load_metrics: set host_cores, host_load1 and host_load_norm portably across Linux and macOS (never fails).
+host_cores="-"
+host_load1="-"
+host_load_norm="-"
+host_load_metrics() {
+    local c="" l="" la_file="${CODEO_PROC_LOADAVG:-/proc/loadavg}"
+    host_cores="-" host_load1="-" host_load_norm="-"
+    case "$(uname -s 2>/dev/null || true)" in
+        Darwin)
+            c=$(sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || true)
+            l=$(sysctl -n vm.loadavg 2>/dev/null | awk '{ gsub(/[{}]/, ""); print $1 }' 2>/dev/null || true)
+            ;;
+        *)
+            c=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || grep -c '^processor' /proc/cpuinfo 2>/dev/null || true)
+            if [[ -r "$la_file" ]]; then
+                read -r l _ <"$la_file" 2>/dev/null || l=""
+            fi
+            ;;
+    esac
+    c=${c//$'\r'/}
+    l=${l//$'\r'/}
+    [[ "$c" =~ ^[1-9][0-9]*$ ]] && host_cores=$c
+    [[ "$l" =~ ^[0-9]+(\.[0-9]+)?$ ]] && host_load1=$l
+    if [[ "$host_cores" != "-" && "$host_load1" != "-" ]] && command -v awk >/dev/null 2>&1; then
+        host_load_norm=$(LC_ALL=C awk -v l="$host_load1" -v c="$host_cores" 'BEGIN { printf "%.2f", l / c }' 2>/dev/null || echo "-")
+        [[ "$host_load_norm" =~ ^[0-9]+(\.[0-9]+)?$ ]] || host_load_norm="-"
+    fi
+}
+
+# do_info: read-only host status for `codeo serve hosts` and load-aware scheduling (never calls gh, never mutates anything).
 do_info() {
     local os arch plat cver="unknown" cand v docker_st="ok" c_run="-" c_stop="-" owner ps_out counts
     apply_host_env
@@ -811,8 +840,9 @@ do_info() {
             docker_st=unavailable
         fi
     fi
-    printf 'serve: info\ndocker=%s\nrunning=%s\nstopped=%s\nplatform=%s\ncodeo=%s\n' \
-        "$docker_st" "$c_run" "$c_stop" "$plat" "$cver"
+    host_load_metrics
+    printf 'serve: info\ndocker=%s\nrunning=%s\nstopped=%s\nplatform=%s\ncodeo=%s\ncores=%s\nload1=%s\nload_norm=%s\n' \
+        "$docker_st" "$c_run" "$c_stop" "$plat" "$cver" "$host_cores" "$host_load1" "$host_load_norm"
 }
 
 # parse_start_request <verb> <N> <branch> [<project>] [--engine claude|agy] [--verbose]: validate a start or
@@ -1240,11 +1270,19 @@ write_docker_config() {
 
 # write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home (dir 0700, file 0600); the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps="" existing_allow_wt=""
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps="" existing_allow_wt="" existing_crole="" existing_prio="" existing_maxc="" existing_maxl=""
     existing_caps=$(conf_value capabilities)
     existing_caps=${existing_caps//$'\r'/}
     existing_allow_wt=$(conf_value allow_start_worktree)
     existing_allow_wt=${existing_allow_wt//$'\r'/}
+    existing_crole=$(conf_value controller_role)
+    existing_crole=${existing_crole//$'\r'/}
+    existing_prio=$(conf_value priority)
+    existing_prio=${existing_prio//$'\r'/}
+    existing_maxc=$(conf_value max_containers)
+    existing_maxc=${existing_maxc//$'\r'/}
+    existing_maxl=$(conf_value max_load)
+    existing_maxl=${existing_maxl//$'\r'/}
     [[ "$role" == controller || "$role" == worker ]] || die "no role to record"
     [[ "$role" != controller ]] || kind=installed
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
@@ -1273,6 +1311,10 @@ write_conf() {
             [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
             [[ -z "$existing_caps" ]] || printf 'capabilities=%s\n' "$existing_caps"
             [[ -z "$existing_allow_wt" ]] || printf 'allow_start_worktree=%s\n' "$existing_allow_wt"
+            [[ -z "$existing_crole" ]] || printf 'controller_role=%s\n' "$existing_crole"
+            [[ -z "$existing_prio" ]] || printf 'priority=%s\n' "$existing_prio"
+            [[ -z "$existing_maxc" ]] || printf 'max_containers=%s\n' "$existing_maxc"
+            [[ -z "$existing_maxl" ]] || printf 'max_load=%s\n' "$existing_maxl"
         } >"$home_d/serve.conf"
         chmod 600 "$home_d/serve.conf" 2>/dev/null || true
     )

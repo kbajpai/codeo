@@ -77,7 +77,7 @@ t_settings_defaults() {
     gate_setup
     gate_run settings
     assert_eq "rc" 0 "$rc"
-    assert_eq "settings" $'mode=github\nmacHost=\nmacMode=off\nprReview=off\nlabel=ready-to-merge' "$out"
+    assert_eq "settings" $'mode=github\nmacHost=\nmacMode=off\nlinuxHost=\nlinuxMode=off\nprReview=off\nlabel=ready-to-merge' "$out"
 }
 
 t_settings_mac_host_from_env_and_default_mode() {

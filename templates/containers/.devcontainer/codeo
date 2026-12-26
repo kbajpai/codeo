@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 277
+# codeo-template: 279
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1245,6 +1245,7 @@ ENVIRONMENT
                     on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
   CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive whole number; default 20, 0 and anything else is 20)
+  CODEO_POOL_CONNECT_TIMEOUT  SSH connect timeout in seconds when probing pool hosts (positive integer; default 3)
   CODEO_SERVE_HOME  where serve.conf and pool.conf live (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@; with neither variable set, another project with no serve.conf in its default home uses @CODENAME@'s default home when that holds serve.conf or pool.conf); the role of this host is read from it
   CODEO_WORKTREE_ROOT  host directory holding bare mirrors and native git-worktree issue workspaces (default $CODEO_HOME/worktrees)
   CODEO_SBX         the sbx program to run
@@ -1331,7 +1332,7 @@ SYNOPSIS
 
 DESCRIPTION
   A local, serialized merge queue. codeo gate runs the codeo plugin's scripts/gate.sh, which validates a
-  pull request against a fresh trial merge with the configured base branch on origin on this machine (optionally on a Mac over ssh)
+  pull request against a fresh trial merge with the configured base branch on origin on this machine (optionally offloading Linux suites to a fast Linux worker or pool worker and macOS suites to a Mac over ssh in parallel)
   and merges it with gh pr merge --squash, one pull request at a time. run takes one PR, next takes the
   oldest queued one, watch loops next (re-reading its settings on each cycle), queue and unqueue add or remove gate.queueLabel via the GitHub REST API, and
   status prints the effective settings (with sources), the lock holder and the queue. Pass --project <codename>
@@ -1356,7 +1357,8 @@ OPTIONS
   settings         print the effective gate.* settings, one key=value per line
   --sources        with settings: end each line in (env), (user), (repo) or (default), where the value comes from
   config set|unset|get|show  write your own settings for this repository (mode: github or local; macHost;
-                   macMode and prReview: off, advisory or required), read one, list them, or remove one to
+                   macMode and prReview: off, advisory or required; linuxHost: ssh host or "pool";
+                   linuxMode: off, optional or required), read one, list them, or remove one to
                    return to the repository's gate.*
   --dry-run        with run: validate, write nothing to GitHub, merge nothing
   --no-merge       with run: validate and comment, but never merge
@@ -1370,17 +1372,18 @@ EXIT STATUS
   3   the PR head or the base branch moved during the run (nothing merged)
   4   infrastructure failure, such as: no codeo plugin found (also with a CODEO_HOST_MODE that is neither claude
       nor agy and no CODEO_ROOT), gh or the network, a suite's failed preflight (such as shellcheck), missing
-      or unreachable Docker for a container suite, an unreachable Mac or one without bash 4.3,
+      or unreachable Docker for a container suite, an unreachable required Linux worker or Mac (or one without bash 4.3),
       a required review that did not run, a failed merge call, or (next and watch) a failed gate whose label gh could not remove
   75  another run holds the lock
   gate watch exits 0 on SIGINT or SIGTERM.
 
 ENVIRONMENT
-  CODEO_ROOT           the installed plugin's directory (it holds scripts/lock.sh and scripts/gate.sh)
-  CODEO_GATE_MAC_HOST  the Mac, over ssh, for the project's suites[] whose runner is macos; it overrides gate.macHost
-  CODEO_GATE_HEARTBEAT seconds between the plain progress lines on non-TTY stderr (a positive integer, else 30)
-  CODEO_TEST_JOBS      passed on to the suites run on this machine, not to the Mac
-  XDG_CONFIG_HOME      where the per-user settings file lives (codeo/gate.json under it when it is an absolute path; else ~/.config)
+  CODEO_ROOT             the installed plugin's directory (it holds scripts/lock.sh and scripts/gate.sh)
+  CODEO_GATE_MAC_HOST    the Mac, over ssh, for the project's suites[] whose runner is macos; it overrides gate.macHost
+  CODEO_GATE_LINUX_HOST  the Linux worker over ssh (or "pool" to pick a healthy Linux pool worker) for host/container suites; overrides gate.linuxHost
+  CODEO_GATE_HEARTBEAT   seconds between the plain progress lines on non-TTY stderr (a positive integer, else 30)
+  CODEO_TEST_JOBS        passed on to Linux suites (local or remote Linux worker), not to the Mac
+  XDG_CONFIG_HOME        where the per-user settings file lives (codeo/gate.json under it when it is an absolute path; else ~/.config)
 
 EXAMPLES
   codeo gate status
@@ -1525,7 +1528,8 @@ NAME
 
 SYNOPSIS
   codeo serve install|uninstall|check|sync
-  codeo serve add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>]
+  codeo serve add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active]
+  codeo serve set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active]
   codeo serve remove <name>
   codeo serve hosts [--plain]
 
@@ -1537,18 +1541,21 @@ DESCRIPTION
   nothing else is touched. The scripts come from $CODEO_HOME (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@), downloaded when missing. No request
   words are accepted from the command line: the service answers requests from the home container only.
   The pool is more hosts that start issue containers too. add enrols a host over your own ssh login (no prompt: the
-  login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
-  installed and codeo update run on it. add sends your GitHub login; authorize records it when the host has none and refuses when the host
+  login must work with BatchMode), and the home container's starts then pick the least-loaded healthy matching worker
+  by priority tier (defaulting local to the fallback tier behind workers unless marked --active or given a lower priority
+  number, spilling over to local with a notice when all matching primary workers are unreachable or above threshold);
+  the host needs codeo installed and codeo update run on it. add sends your GitHub login; authorize records it when the host has none and refuses when the host
   records another. add also registers the projects this controller knows on the new host, and warns when it
-  cannot. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
-  in the serve home ($CODEO_SERVE_HOME, default $CODEO_HOME), one "<name> <user> <address> <port> [caps=<c1,c2>]" line per host; codeo-pool.sh keeps it. <name> is
+  cannot. set updates scheduling options (capabilities, priority, max-containers, max-load, active/fallback tier) on a
+  worker or on local and syncs the pool. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
+  in the serve home ($CODEO_SERVE_HOME, default $CODEO_HOME), one "<name> <user> <address> <port> [key=value ...]" line per host; codeo-pool.sh keeps it. <name> is
   a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
   codeo shell, rm and done act on the host that holds the container or worktree, and codeo open on one
   that holds a worktree.
   A host has one role, controller, worker or unconfigured: a pool has one controller; every other host is a
   worker, and add, remove, hosts, home, go and done run only on the controller. check prints a role: line
   with the role it finds; uninstall on a worker with a name needs neither gh nor Docker (an unnamed worker also
-  clears the volume when gh and Docker answer). sync runs only on the controller too. authorize and deauthorize are the verbs
+  clears the volume when gh and Docker answer). set and sync run only on the controller too. authorize and deauthorize are the verbs
   add and remove use over SSH on the host being enrolled or removed; holds is what the holder lookup of
   codeo shell, rm and done asks each host; you do not run them yourself.
   The global option --project <codename> (see codeo help) names the registered project to act on. authorize,
@@ -1562,11 +1569,17 @@ OPTIONS
                serve volume (for another project than @CODENAME@, with the service's key; for @CODENAME@, also
                update the pool on the other synced projects' volumes)
   add          enrol the host <name> (<user>@<address>[:<port>], port 22 by default) in the pool
-  --caps <c1,c2,...>  (add) the capability tags the host is given
+  set          update scheduling options on <name> or local and sync the pool
+  --caps <c1,c2,...>  (add, set) the capability tags the host is given (set also takes none to clear)
+  --priority <1-999>  (add, set) scheduling priority integer, lower is preferred (set also takes default)
+  --max-containers <N>  (add, set) max live running containers before spillover (set takes 0 to clear)
+  --max-load <D>  (add, set) max normalized 1-minute CPU load per core before spillover (set takes 0 to clear)
+  --fallback   (add, set) place the host in the fallback scheduling tier (priority 100 by default)
+  --active     (add, set) place the host in the primary active scheduling tier (priority 10 by default)
   remove       take the host <name> out of the pool
   hosts        probe every configured host in parallel using the codeo-serve key and print an aligned status table
-               (HOST, TARGET, ROLE, STATUS, DOCKER, CONTAINERS, PLATFORM, CODEO), local first
-  --plain      (hosts) print plain "<name> <user>@<address>:<port>" lines, with "[<caps>]" when the host has tags,
+               (HOST, TARGET, ROLE, TIER, STATUS, DOCKER, CONTAINERS, LOAD, PLATFORM, CODEO), local first
+  --plain      (hosts) print plain "<name> <user>@<address>:<port>" lines, with "[<caps>]" and scheduling options when set,
                without probing
   authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
@@ -1589,6 +1602,8 @@ ENVIRONMENT
   CODEO_SERVE_PORT  the sshd port the home container connects to (default 22), read by serve install
   CODEO_POOL_TIMEOUT
                     seconds each pool host gets to answer hosts probes (positive integer, default 20)
+  CODEO_POOL_CONNECT_TIMEOUT
+                    SSH connect timeout in seconds when probing pool hosts (positive integer, default 3)
   CODEO_PROGRESS    0 suppresses stderr progress output; 1 prints plain progress on non-TTY stderr
   NO_COLOR          when non-empty, disables ANSI colour and cursor escapes in progress output
   CODEO_NO_GH_AUTH
@@ -1603,6 +1618,7 @@ EXAMPLES
   codeo serve check
   codeo serve uninstall
   codeo serve add buildbox me@buildbox.example:2222
+  codeo serve set local --fallback
   codeo serve hosts
   codeo serve hosts --plain
   codeo serve remove buildbox
@@ -2434,7 +2450,7 @@ HEAD
                 skip=0
             else
                 case "${COMP_WORDS[i]}" in
-                    --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval | --date) skip=1 ;;
+                    --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --priority | --max-containers | --max-load | --interval | --date) skip=1 ;;
                     -*) ;;
                     *) pos=$((pos + 1)) ;;
                 esac
@@ -2443,7 +2459,7 @@ HEAD
         i=$((i + 1))
     done
     case "$prev" in
-        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval | --date) return 0 ;;
+        --version | --override | --project | --codename | --repo | --base | --host | --caps | --priority | --max-containers | --max-load | --interval | --date) return 0 ;;
         --engine)
             _codeo_reply "claude agy" "$cur"
             return 0
@@ -2524,7 +2540,7 @@ comp_zsh() {
         '    done' \
         '    prev=$words[CURRENT-1]' \
         '    case "$prev" in' \
-        '        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval | --date) return 0 ;;' \
+        '        --version | --override | --project | --codename | --repo | --base | --host | --caps | --priority | --max-containers | --max-load | --interval | --date) return 0 ;;' \
         '        --engine) compadd claude agy; return ;;' \
         '        --runtime) compadd container worktree; return ;;' \
         '    esac' \
@@ -2533,7 +2549,7 @@ comp_zsh() {
         '            skip=0' \
         '        else' \
         '            case "$w" in' \
-        '                --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval | --date) skip=1 ;;' \
+        '                --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --priority | --max-containers | --max-load | --interval | --date) skip=1 ;;' \
         '                -*) ;;' \
         '                *) pos=$((pos + 1)) ;;' \
         '            esac' \
@@ -3354,6 +3370,13 @@ serve_valid_caps() {
     return 0
 }
 
+serve_valid_priority() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]; }
+serve_valid_max_containers() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]; }
+serve_valid_max_load() {
+    [[ "$1" =~ ^[0-9]+(\.[0-9]{1,2})?$ ]] || return 1
+    LC_ALL=C awk -v x="$1" 'BEGIN { exit !(x > 0 && x <= 99.99) }' 2>/dev/null
+}
+
 # serve_run_with_progress <verb> <cmd...>: run a serve subcommand while keeping a live spinner visible on
 # stderr, replaying stdout/stderr verbatim and returning the subcommand's exact exit code.
 serve_outf=""
@@ -3368,7 +3391,7 @@ serve_run_with_progress() {
     local verb=$1 rc=0 t0=$SECONDS ef
     shift
     case "$verb" in
-        install | uninstall | check | sync | add | remove)
+        install | uninstall | check | sync | add | set | remove)
             if prog_is_tty || [[ "${CODEO_PROGRESS:-}" == 1 ]]; then
                 serve_outf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-serve-out.XXXXXX") || serve_outf=""
                 serve_errf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-serve-err.XXXXXX") || serve_errf=""
@@ -3421,13 +3444,97 @@ cmd_serve() {
         install | uninstall | check | sync) [[ $# -eq 1 ]] || short_usage ;;
         hosts) [[ $# -eq 1 || ( $# -eq 2 && "$2" == --plain ) ]] || short_usage ;;
         add)
-            if [[ $# -eq 3 ]]; then
-                serve_valid_name "$2" && serve_valid_target "$3" || short_usage
-            elif [[ $# -eq 5 && "$4" == --caps ]]; then
-                serve_valid_name "$2" && serve_valid_target "$3" && serve_valid_caps "$5" || short_usage
-            else
-                short_usage
-            fi
+            (($# >= 3)) || short_usage
+            local sa_name="" sa_target="" sa_c=0 sa_p=0 sa_mc=0 sa_ml=0 sa_r=0 sa_i=2 sa_arg sa_val
+            local -a sa_args=("$@")
+            while ((sa_i <= $#)); do
+                sa_arg=${sa_args[sa_i - 1]}
+                case "$sa_arg" in
+                    --caps)
+                        ((sa_i + 1 <= $# && sa_c == 0)) || short_usage
+                        sa_val=${sa_args[sa_i]}
+                        serve_valid_caps "$sa_val" || short_usage
+                        sa_c=1; sa_i=$((sa_i + 2))
+                        ;;
+                    --priority)
+                        ((sa_i + 1 <= $# && sa_p == 0)) || short_usage
+                        sa_val=${sa_args[sa_i]}
+                        serve_valid_priority "$sa_val" || short_usage
+                        sa_p=1; sa_i=$((sa_i + 2))
+                        ;;
+                    --max-containers)
+                        ((sa_i + 1 <= $# && sa_mc == 0)) || short_usage
+                        sa_val=${sa_args[sa_i]}
+                        serve_valid_max_containers "$sa_val" || short_usage
+                        sa_mc=1; sa_i=$((sa_i + 2))
+                        ;;
+                    --max-load)
+                        ((sa_i + 1 <= $# && sa_ml == 0)) || short_usage
+                        sa_val=${sa_args[sa_i]}
+                        serve_valid_max_load "$sa_val" || short_usage
+                        sa_ml=1; sa_i=$((sa_i + 2))
+                        ;;
+                    --fallback | --active)
+                        ((sa_r == 0)) || short_usage
+                        sa_r=1; sa_i=$((sa_i + 1))
+                        ;;
+                    -*) short_usage ;;
+                    *)
+                        if [[ -z "$sa_name" ]]; then sa_name=$sa_arg
+                        elif [[ -z "$sa_target" ]]; then sa_target=$sa_arg
+                        else short_usage
+                        fi
+                        sa_i=$((sa_i + 1))
+                        ;;
+                esac
+            done
+            [[ -n "$sa_name" && -n "$sa_target" ]] && serve_valid_name "$sa_name" && serve_valid_target "$sa_target" || short_usage
+            ;;
+        set)
+            (($# >= 3)) || short_usage
+            local ss_name="" ss_c=0 ss_p=0 ss_mc=0 ss_ml=0 ss_r=0 ss_i=2 ss_arg ss_val
+            local -a ss_args=("$@")
+            while ((ss_i <= $#)); do
+                ss_arg=${ss_args[ss_i - 1]}
+                case "$ss_arg" in
+                    --caps)
+                        ((ss_i + 1 <= $# && ss_c == 0)) || short_usage
+                        ss_val=${ss_args[ss_i]}
+                        [[ "$ss_val" == none ]] || serve_valid_caps "$ss_val" || short_usage
+                        ss_c=1; ss_i=$((ss_i + 2))
+                        ;;
+                    --priority)
+                        ((ss_i + 1 <= $# && ss_p == 0)) || short_usage
+                        ss_val=${ss_args[ss_i]}
+                        [[ "$ss_val" == default ]] || serve_valid_priority "$ss_val" || short_usage
+                        ss_p=1; ss_i=$((ss_i + 2))
+                        ;;
+                    --max-containers)
+                        ((ss_i + 1 <= $# && ss_mc == 0)) || short_usage
+                        ss_val=${ss_args[ss_i]}
+                        [[ "$ss_val" == 0 ]] || serve_valid_max_containers "$ss_val" || short_usage
+                        ss_mc=1; ss_i=$((ss_i + 2))
+                        ;;
+                    --max-load)
+                        ((ss_i + 1 <= $# && ss_ml == 0)) || short_usage
+                        ss_val=${ss_args[ss_i]}
+                        [[ "$ss_val" == 0 || "$ss_val" == 0.0 || "$ss_val" == 0.00 ]] || serve_valid_max_load "$ss_val" || short_usage
+                        ss_ml=1; ss_i=$((ss_i + 2))
+                        ;;
+                    --fallback | --active)
+                        ((ss_r == 0)) || short_usage
+                        ss_r=1; ss_i=$((ss_i + 1))
+                        ;;
+                    -*) short_usage ;;
+                    *)
+                        [[ -z "$ss_name" ]] || short_usage
+                        ss_name=$ss_arg
+                        ss_i=$((ss_i + 1))
+                        ;;
+                esac
+            done
+            [[ -n "$ss_name" ]] && ((ss_c + ss_p + ss_mc + ss_ml + ss_r > 0)) || short_usage
+            [[ "$ss_name" == local ]] || serve_valid_name "$ss_name" || short_usage
             ;;
         remove)
             [[ $# -eq 2 ]] && serve_valid_name "$2" || short_usage
@@ -3463,7 +3570,7 @@ cmd_serve() {
         proj_path=""
         upd_codename=$proj_builtin_codename
         case "$1" in
-            add | remove | hosts)
+            add | set | remove | hosts)
                 script=codeo-pool.sh
                 ensure_home codeo-pool.sh
                 ;;
@@ -3484,7 +3591,7 @@ cmd_serve() {
         exit $?
     fi
     case "$1" in
-        add | remove | hosts)
+        add | set | remove | hosts)
             script=codeo-pool.sh
             ensure_home codeo-pool.sh
             ;;
@@ -3866,7 +3973,21 @@ cmd_issue() {
             die "issue: #$n's container is on $holder_host; enter it with codeo shell $n"
         fi
         pool_home=$(serve_home)
-        if [[ -n "$req_host" || -n "$req_caps" ]]; then
+        local ctrl_fallback=0
+        if [[ "$(serve_role)" == controller && -s "$pool_home/pool.conf" && -r "$pool_home/serve.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE ]]; then
+            local sc_k sc_v sc_cr="" sc_pr=""
+            while IFS='=' read -r sc_k sc_v || [[ -n "$sc_k" ]]; do
+                sc_k=${sc_k//$'\r'/}; sc_v=${sc_v//$'\r'/}
+                case "$sc_k" in
+                    controller_role) sc_cr=$sc_v ;;
+                    priority) sc_pr=$sc_v ;;
+                esac
+            done <"$pool_home/serve.conf"
+            if [[ "$sc_cr" == fallback ]] || { [[ "$sc_pr" =~ ^[1-9][0-9]{0,2}$ ]] && ((10#$sc_pr > 10)); }; then
+                ctrl_fallback=1
+            fi
+        fi
+        if [[ -n "$req_host" || -n "$req_caps" || "$ctrl_fallback" == 1 ]]; then
             if [[ "$req_host" == local && -z "$req_caps" ]]; then
                 picked_host=local
             else
@@ -3894,7 +4015,7 @@ cmd_issue() {
             fi
         fi
         # go's fallback passes CODEO_ISSUE_QUIET_POOL_NOTE: it has just tried the pool, so the note would mislead.
-        if [[ "$kind" == container && "$(serve_role)" == controller && -s "$pool_home/pool.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE && -z "$req_host" && -z "$req_caps" ]]; then
+        if [[ "$kind" == container && "$(serve_role)" == controller && -s "$pool_home/pool.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE && -z "$req_host" && -z "$req_caps" && "$ctrl_fallback" == 0 ]]; then
             echo "codeo: note: starting on this machine; codeo go $n or /codeo:init starts it on a pool host" >&2
         fi
         if [[ "$kind" == container ]]; then
@@ -7559,7 +7680,13 @@ base branch, what chose it, its \fBCODEO_HOME\fR and its checkout path.
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR|\fBsync\fR
 .br
 \fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR] \c
-[\fB\-\-caps\fR \fIc1,c2,...\fR]
+[\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-priority\fR \fIN\fR] \c
+[\fB\-\-max\-containers\fR \fIN\fR] [\fB\-\-max\-load\fR \fIN\fR] \c
+[\fB\-\-fallback\fR|\fB\-\-active\fR]
+.br
+\fBcodeo serve set\fR \fIname\fR|\fBlocal\fR \c
+[\fB\-\-priority\fR \fIN\fR] [\fB\-\-max\-containers\fR \fIN\fR] \c
+[\fB\-\-max\-load\fR \fIN\fR] [\fB\-\-fallback\fR|\fB\-\-active\fR]
 .br
 \fBcodeo serve remove\fR \fIname\fR
 .br
@@ -7602,10 +7729,15 @@ when the host has none and refuses when the host records another.
 It also registers on the new host the projects this controller knows,
 and warns when it cannot.
 .IP
-\fBremove\fR takes a host out and \fBhosts\fR probes every configured host in
-parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR)
+\fBremove\fR takes a host out, \fBset\fR updates scheduling metadata
+(\fB\-\-priority\fR, \fB\-\-max\-containers\fR, \fB\-\-max\-load\fR,
+\fB\-\-fallback\fR, \fB\-\-active\fR) for \fBlocal\fR or an enrolled worker
+and re\-syncs the serve volume, and \fBhosts\fR probes every configured host in
+parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR
+and \fBCODEO_POOL_CONNECT_TIMEOUT\fR)
 and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR,
-\fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR),
+\fBTIER\fR, \fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBLOAD\fR,
+\fBPLATFORM\fR, \fBCODEO\fR),
 \fBlocal\fR first; \fBSTATUS\fR is \fBup\fR, \fBtimeout\fR, \fBrefused\fR,
 \fBdown\fR or \fBunprobed\fR (when the controller cannot run the probe,
 with the reason on stderr).
@@ -7613,9 +7745,23 @@ with the reason on stderr).
 \fIuser\fR@\fIaddress\fR:\fIport\fR" line per host without probing,
 with "[\fIc1,c2\fR]" after it when the host has capability tags.
 .IP
+When a pool contains healthy workers, scheduling (\fBcodeo go\fR,
+\fBhome\-launch.sh\fR, \fBcodeo\-pool.sh pick\fR, and \fBcodeo issue\fR
+when the controller is explicitly set to \fB\-\-fallback\fR) prefers
+matching primary workers ordered by priority (lower first; workers default
+to 10) and live load (normalized 1\-minute CPU load plus running container
+count), skipping unreachable or dual\-boot offline workers quickly and
+spilling over to \fBlocal\fR (fallback tier, default priority 100 when
+workers exist) with a notice only when no matching primary worker is
+available under its configured \fBmax_containers\fR and \fBmax_load\fR
+thresholds.
+Passing \fB\-\-host\fR \fIname\fR (including \fBlocal\fR) always targets
+that host directly regardless of tier.
+.IP
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_SERVE_HOME\fR,
 see \fBENVIRONMENT\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR
-[caps=\fIc1,c2\fR]" line per host, kept by \fBcodeo\-pool.sh\fR;
+[caps=\fIc1,c2\fR] [priority=\fIN\fR] [role=\fIprimary|fallback|active\fR]
+[max_containers=\fIN\fR] [max_load=\fIN\fR]" line per host, kept by \fBcodeo\-pool.sh\fR;
 \fIname\fR is a lowercase letter, then lowercase letters, digits and \-,
 at most 24 characters, and \fBlocal\fR is the home machine's own name.
 Each capability tag matches \fB^[a\-z][a\-z0\-9_\-]{0,23}$\fR,
@@ -7671,7 +7817,9 @@ None of them is run by hand.
 .IP
 A local, serialized merge queue:
 it validates a pull request against a fresh trial merge with the configured base
-branch on origin on this machine, optionally on a Mac over ssh,
+branch on origin on this machine, or on a remote Linux worker over ssh
+(\fBgate.linuxHost\fR / \fBgate.linuxMode\fR), optionally on a Mac over ssh
+in parallel,
 and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
 It runs \fBscripts/gate.sh\fR of the installed codeo plugin
 (found through \fBCODEO_ROOT\fR, else the plugin registry)
@@ -7712,15 +7860,18 @@ Prints the effective settings, who holds the lock and what is queued.
 \fBsettings\fR
 Prints the effective \fBgate.*\fR settings, one key=value per line.
 With \fB\-\-sources\fR, each line ends with the source of its value (\fBenv\fR,
-\fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR,
-for \fBmacHost\fR only).
+\fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR
+for \fBmacHost\fR and \fBCODEO_GATE_LINUX_HOST\fR for \fBlinuxHost\fR).
 .TP
 \fBconfig set\fR \fIkey\fR \fIvalue\fR
 Write your own setting for this repository:
 \fBmode\fR (\fBgithub\fR or \fBlocal\fR),
 \fBmacHost\fR (a host that does not begin with \-),
 \fBmacMode\fR or \fBprReview\fR
-(\fBoff\fR, \fBadvisory\fR or \fBrequired\fR).
+(\fBoff\fR, \fBadvisory\fR or \fBrequired\fR),
+\fBlinuxHost\fR (a host, \fIuser\fR@\fIhost\fR[:\fIport\fR], or \fBpool\fR
+to auto\-select a healthy Linux worker from \fBpool.conf\fR),
+or \fBlinuxMode\fR (\fBoff\fR, \fBoptional\fR or \fBrequired\fR).
 .TP
 \fBconfig unset\fR \fIkey\fR
 Remove one, so the repository's \fBgate.*\fR applies again.
@@ -7940,6 +8091,10 @@ or \fB1.0.13\fR).
 End of options; an argument after it that begins with \- is a usage error
 (every command except \fBhelp\fR).
 .TP
+\fB\-\-active\fR
+Mark \fBlocal\fR or a worker as active primary scheduling tier
+(\fBserve add\fR, \fBserve set\fR).
+.TP
 \fB\-\-allow\-branch\-container\fR
 Build \fB.devcontainer/Dockerfile\fR, run \fB.devcontainer/scripts/*\fR,
 or read \fB.sbx/claude\-image\fR from the unmerged issue branch instead
@@ -7999,6 +8154,11 @@ The engine for this run (\fBhome\fR, \fBissue\fR, \fBgo\fR),
 over \fBCODEO_HOST_MODE\fR and the engine \fBcodeo engine\fR saved.
 \fB\-\-sandbox\fR is refused with \fBagy\fR.
 .TP
+\fB\-\-fallback\fR
+Mark \fBlocal\fR or a worker as fallback tier, used only when no matching
+primary worker is available under its configured thresholds
+(\fBserve add\fR, \fBserve set\fR).
+.TP
 \fB\-\-force\fR
 Remove even when the container, sandbox or worktree holds unsaved work
 (\fBrm\fR),
@@ -8013,6 +8173,15 @@ Start on that pool host (\fBlocal\fR is this machine); not for a sandbox
 \fB\-\-interval\fR \fIseconds\fR
 With \fBgate watch\fR: seconds to pause after an idle or errored cycle
 (default 60).
+.TP
+\fB\-\-max\-containers\fR \fIN\fR
+Maximum running issue containers before spillover (positive integer,
+or \fB0\fR/\fBnone\fR to clear) (\fBserve add\fR, \fBserve set\fR).
+.TP
+\fB\-\-max\-load\fR \fIN\fR
+Maximum normalized 1\-minute CPU load (load1 / cores, e.g.\& 0.85,
+or \fB0\fR/\fBnone\fR to clear) before spillover (\fBserve add\fR,
+\fBserve set\fR).
 .TP
 \fB\-\-no\-merge\fR
 With \fBgate run\fR: validate and post a comment, but never merge.
@@ -8041,6 +8210,11 @@ host terminal to approve, merge, and publish).
 \fB\-\-preview\fR
 With \fBrelease\fR: print the pending \fBchangelog.d/\fR entries, recommended
 version, and release plan without mutating git or GitHub, then exit 0.
+.TP
+\fB\-\-priority\fR \fIN\fR
+Scheduling priority (1\-999, lower is preferred; workers default to 10,
+controller fallback defaults to 100, or \fBdefault\fR to reset)
+(\fBserve add\fR, \fBserve set\fR).
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Print only errors (\fBupdate\fR); notes are silenced too.
@@ -8195,6 +8369,11 @@ Seconds between the plain progress lines \fBcodeo gate\fR prints while a phase
 runs, when stderr is not a terminal (a positive integer, else 30);
 \fBCODEO_PROGRESS=0\fR suppresses them.
 .TP
+.B CODEO_GATE_LINUX_HOST
+The remote Linux worker over ssh (or \fBpool\fR to auto\-select a healthy
+Linux worker from \fBpool.conf\fR) on which \fBcodeo gate\fR runs Linux
+\fBhost\fR and \fBcontainer\fR suites; it overrides \fBgate.linuxHost\fR.
+.TP
 .B CODEO_GATE_MAC_HOST
 The Mac, over ssh, on which \fBcodeo gate\fR runs the project's
 \fBsuites[]\fR whose runner is \fBmacos\fR;
@@ -8280,6 +8459,12 @@ and the per-owner \fBgh\fR, \fBgit\fR and \fBgemini\fR credential volumes
 (\fB@CODENAME@\-gh\-\fIowner\fR,
 \fB@CODENAME@\-git\-\fIowner\fR,
 \fB@CODENAME@\-gemini\-\fIowner\fR).
+.TP
+.B CODEO_POOL_CONNECT_TIMEOUT
+Seconds to wait for each SSH TCP connection when probing pool workers
+in \fBcodeo serve hosts\fR, \fBcodeo\-pool.sh pick\fR, and \fBhome\-launch.sh\fR
+(a positive whole number, clamped to \fBCODEO_POOL_TIMEOUT\fR; default 3),
+so offline or dual\-boot workers are skipped quickly without stalling.
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup, \fBcodeo list\fR query
@@ -8602,6 +8787,7 @@ codeo engine agy
 # Host service and pool
 codeo serve check
 codeo serve add buildbox me@buildbox.example \-\-caps gpu
+codeo serve set local \-\-fallback
 codeo serve hosts
 
 # Merge queue

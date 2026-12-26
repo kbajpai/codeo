@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 46
+# codeo-template: 50
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -7,7 +7,7 @@
 # material and host data reach docker only on stdin, to a constant script; nothing from pool.conf reaches a shell
 # unquoted (each field is checked against a strict rule on every read).
 #
-#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]
+#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active] | set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe] | list [--verbose]
 set -euo pipefail
 _pool_orig_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
 export LC_ALL=C
@@ -21,7 +21,7 @@ die() {
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] | list [--verbose]'
+        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active] | set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe] | list [--verbose]'
         echo "Try 'codeo-pool.sh --help' for more information."
     } >&2
     exit 2
@@ -34,29 +34,36 @@ NAME
   codeo-pool.sh - the pool of hosts that start an issue's dev container
 
 SYNOPSIS
-  codeo-pool.sh add <name> <user>@<address>[:<port>]
+  codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active]
+  codeo-pool.sh set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active]
   codeo-pool.sh remove <name>
   codeo-pool.sh hosts [--plain]
   codeo-pool.sh sync
   codeo-pool.sh holder <N>
   codeo-pool.sh run <host> shell|rm <N> [--force]
+  codeo-pool.sh pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe]
   codeo-pool.sh list [--verbose]
 
 DESCRIPTION
-  add and remove run only on the controller (the host where codeo serve install ran); hosts also runs
+  add, set and remove run only on the controller (the host where codeo serve install ran); hosts also runs
   on an unconfigured host.
-  The pool is pool.conf in the serve home, one "<name> <user> <address> <port>" line per host; blank
-  lines and lines starting with # are ignored. <name> is a lowercase letter, then lowercase letters,
-  digits and -, at most 24 characters; "local" is reserved for this machine.
+  The pool is pool.conf in the serve home, one "<name> <user> <address> <port> [key=value ...]" line per host;
+  blank lines and lines starting with # are ignored. <name> is a lowercase letter, then lowercase letters,
+  digits and -, at most 24 characters; "local" is reserved for this machine. Optional scheduling keys are
+  caps=<c1,c2>, priority=<1..999> (lower is preferred; workers default to 10, local defaults to 100 fallback
+  when workers exist), role=<active|fallback>, max_containers=<1..999>, and max_load=<dec> (1-minute load per core).
 
   add      authorize the home container's key on the host over the engineer's own ssh login
            (BatchMode, so the login must work without a prompt), record the host and its host key,
            and sync. The host must have codeo installed and answer "codeo serve authorize".
+  set      update scheduling options (caps, priority, max_containers, max_load, active/fallback role)
+           on a pool worker or on "local" (in serve.conf), then sync.
   remove   remove the key from the host (a host that does not answer is a warning with the line to
            run there), drop the entry and its host key, and sync.
   hosts    probe every configured host in parallel using the codeo-serve key (bounded by
-           CODEO_POOL_TIMEOUT) and print an aligned status table, "local" first; with --plain,
-           print "<name> <user>@<address>:<port>" per host without probing.
+           CODEO_POOL_TIMEOUT and CODEO_POOL_CONNECT_TIMEOUT) and print an aligned status table
+           with TIER and LOAD, "local" first; with --plain, print "<name> <user>@<address>:<port>"
+           per host without probing.
   sync     write the pool and known_hosts to the volume @CODENAME@-serve-<owner>, which the home
            container mounts read-only. "codeo-serve.sh install" runs it last.
   holder   print "local", or the name of the pool host that holds issue <N>'s container: "local" with
@@ -66,6 +73,9 @@ DESCRIPTION
            did not answer, 5 when a host did not answer and none of the others holds it.
   run      run "codeo shell|rm <N> [--force] --container" on a pool host over the engineer's own ssh login
            and exit with ssh's status (shell gets a terminal).
+  pick     select the least-loaded healthy matching pool host by priority tier (preferring primary workers
+           over local controller fallback unless --host local is passed), spilling over to local with a
+           stderr notice when all matching primary workers are unreachable or over threshold.
   list     query every worker in pool.conf for its caller-owned issue containers over the engineer's own ssh
            login (bounded by CODEO_POOL_TIMEOUT), printing "<host>\t<row>" lines on stdout; unreachable hosts
            are reported on stderr and cause exit 1 while still printing rows from responding hosts.
@@ -86,6 +96,7 @@ ENVIRONMENT
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
   CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder, list or hosts probes before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
+  CODEO_POOL_CONNECT_TIMEOUT  SSH connect timeout in seconds when probing pool hosts (positive integer; default 3, clamped to CODEO_POOL_TIMEOUT)
   CODEO_PROGRESS    0 suppresses the stderr spinner while hosts probes; 1 prints plain progress on non-TTY stderr
   NO_COLOR          when non-empty, disables ANSI colour and cursor escapes in the stderr spinner
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
@@ -94,7 +105,8 @@ ENVIRONMENT
 
 EXAMPLES
   codeo-pool.sh add b eng@192.0.2.10
-  codeo-pool.sh add mac eng@mac.example:2222
+  codeo-pool.sh add mac eng@mac.example:2222 --priority 10 --max-containers 4 --max-load 0.85
+  codeo-pool.sh set local --fallback
   codeo-pool.sh remove b
 HELP
 }
@@ -127,6 +139,13 @@ valid_user() { [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; }
 valid_login() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]; }
 valid_address() { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != -* ]]; }
 valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
+valid_priority() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]; }
+valid_sched_role() { [[ "$1" == active || "$1" == fallback ]]; }
+valid_max_containers() { [[ "$1" =~ ^[1-9][0-9]{0,2}$ ]]; }
+valid_max_load() {
+    [[ "$1" =~ ^[0-9]+(\.[0-9]{1,2})?$ ]] || return 1
+    LC_ALL=C awk -v x="$1" 'BEGIN { exit !(x > 0 && x <= 99.99) }' 2>/dev/null
+}
 valid_codename() { [[ "$1" =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]]; }
 valid_repo_slug() {
     local name=${1#*/}
@@ -323,30 +342,131 @@ pool_conf() { echo "$(serve_home)/pool.conf"; }
 pool_known_hosts() { echo "$(serve_home)/pool.known_hosts"; }
 serve_known_hosts() { echo "$(serve_home)/serve.known_hosts"; }
 
-# pool_lines: print the entries of pool.conf ("<name> <user> <address> <port>[ caps=<c1,c2>]"), each field checked, or die. Comments
+# parse_pool_opts <rest-string>: parse optional space-separated key=value tokens after <port> into
+# opt_caps, opt_prio, opt_role, opt_maxc, opt_maxl. Returns 1 on any unknown, duplicate, or invalid token.
+opt_caps="" opt_prio="" opt_role="" opt_maxc="" opt_maxl="" opt_err=""
+parse_pool_opts() {
+    local rem=$1 seen=" " tok k v
+    opt_caps="" opt_prio="" opt_role="" opt_maxc="" opt_maxl="" opt_err=""
+    while [[ -n "${rem//[[:space:]]/}" ]]; do
+        tok=""
+        # shellcheck disable=SC2162 # backslashes are rejected below
+        read tok rem <<<"$rem" || true
+        [[ -n "$tok" ]] || break
+        case "$tok" in
+            *=*)
+                k=${tok%%=*}
+                v=${tok#*=}
+                ;;
+            *)
+                opt_err="unexpected field '$tok'"
+                return 1
+                ;;
+        esac
+        case "$seen" in *" $k "*) opt_err="duplicate option '$k'"; return 1 ;; esac
+        seen="$seen$k "
+        case "$k" in
+            caps)
+                valid_caps "$v" || { opt_err="bad capabilities '$v'"; return 1; }
+                opt_caps=$v
+                ;;
+            priority)
+                valid_priority "$v" || { opt_err="bad priority '$v'"; return 1; }
+                opt_prio=$v
+                ;;
+            role)
+                valid_sched_role "$v" || { opt_err="bad role '$v'"; return 1; }
+                opt_role=$v
+                ;;
+            max_containers)
+                valid_max_containers "$v" || { opt_err="bad max_containers '$v'"; return 1; }
+                opt_maxc=$v
+                ;;
+            max_load)
+                valid_max_load "$v" || { opt_err="bad max_load '$v'"; return 1; }
+                opt_maxl=$v
+                ;;
+            *)
+                opt_err="unknown option '$k'"
+                return 1
+                ;;
+        esac
+    done
+    return 0
+}
+
+# format_pool_opts <caps> <prio> <role> <maxc> <maxl>: print canonical space-separated optional tokens (empty when all unset).
+format_pool_opts() {
+    local out=""
+    [[ -z "${1:-}" ]] || out="${out:+$out }caps=$1"
+    [[ -z "${2:-}" ]] || out="${out:+$out }priority=$2"
+    [[ -z "${3:-}" ]] || out="${out:+$out }role=$3"
+    [[ -z "${4:-}" ]] || out="${out:+$out }max_containers=$4"
+    [[ -z "${5:-}" ]] || out="${out:+$out }max_load=$5"
+    printf '%s' "$out"
+}
+
+# effective_priority <name> <prio> <role> <has_workers>: print effective scheduling priority (lower = preferred).
+# Workers default to 10; local defaults to 100 (fallback) when workers exist unless role=active or priority= is set.
+effective_priority() {
+    local hname=$1 prio=$2 srole=$3 has_w=$4
+    if [[ -n "$prio" ]]; then
+        printf '%s' "$((10#$prio))"
+    elif [[ "$srole" == fallback ]]; then
+        printf '100'
+    elif [[ "$srole" == active ]]; then
+        printf '10'
+    elif [[ "$hname" == local && "$has_w" == 1 ]]; then
+        printf '100'
+    else
+        printf '10'
+    fi
+}
+
+# tier_label <name> <prio> <role> <has_workers>: compact TIER label for `codeo serve hosts`.
+tier_label() {
+    local hname=$1 prio=$2 srole=$3 has_w=$4
+    if [[ "$srole" == fallback ]] || [[ "$hname" == local && "$has_w" == 1 && -z "$prio" && "$srole" != active ]]; then
+        if [[ -n "$prio" && "$((10#$prio))" -ne 100 ]]; then
+            printf 'fallback(p%s)' "$((10#$prio))"
+        else
+            printf 'fallback'
+        fi
+    elif [[ "$hname" == local && "$srole" == active && -z "$prio" ]]; then
+        printf 'active'
+    elif [[ "$hname" == local && "$has_w" == 0 && -z "$prio" ]]; then
+        printf 'local'
+    elif [[ -n "$prio" ]]; then
+        printf 'p%s' "$((10#$prio))"
+    else
+        printf 'primary'
+    fi
+}
+
+# pool_lines: print the entries of pool.conf ("<name> <user> <address> <port>[ key=value ...]"), each field checked, or die. Comments
 # and blank lines are skipped; a name repeated or "local" is refused.
 pool_lines() {
-    local f line name user address port caps extra seen=" "
+    local f line name user address port rest opts seen=" "
     f=$(pool_conf)
     [[ -f "$f" ]] || return 0
     while IFS= read -r line || [[ -n "$line" ]]; do
+        line=${line//$'\r'/}
         [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
-        name="" user="" address="" port="" caps="" extra=""
+        name="" user="" address="" port="" rest=""
         # shellcheck disable=SC2162 # a backslash in a line is data, and is refused below
-        read name user address port caps extra <<<"$line" || true
-        [[ -z "$extra" && -n "$port" ]] || die "pool.conf: a line does not have four fields: $line"
+        read name user address port rest <<<"$line" || true
+        [[ -n "$port" ]] || die "pool.conf: a line does not have four fields: $line"
         valid_pool_name "$name" || die "pool.conf: bad name '$name'"
         [[ "$name" != local ]] || die "pool.conf: the name local is reserved for this machine"
         valid_user "$user" || die "pool.conf: bad user for $name"
         valid_address "$address" || die "pool.conf: bad address for $name"
         valid_port "$port" || die "pool.conf: bad port for $name"
-        if [[ -n "$caps" ]]; then
-            [[ "$caps" == caps=* ]] && valid_caps "${caps#caps=}" || die "pool.conf: bad capabilities for $name"
-        fi
+        parse_pool_opts "$rest" || die "pool.conf: $name: $opt_err"
         case "$seen" in *" $name "*) die "pool.conf: the name $name is listed twice" ;; esac
         seen="$seen$name "
-        if [[ -n "$caps" ]]; then
-            printf '%s %s %s %s %s\n' "$name" "$user" "$address" "$port" "$caps"
+        opts=$(format_pool_opts "$opt_caps" "$opt_prio" "$opt_role" "$opt_maxc" "$opt_maxl")
+        if [[ -n "$opts" ]]; then
+            printf '%s %s %s %s %s\n' "$name" "$user" "$address" "$port" "$opts"
         else
             printf '%s %s %s %s\n' "$name" "$user" "$address" "$port"
         fi
@@ -428,22 +548,28 @@ need_local_key() {
 
 # cmd_sync: write the pool and known_hosts to the volume on stdin.
 cmd_sync() {
-    local entries lines="" count=0 line name user address port lu lp lcaps kh hosts_text="" hk
+    local entries lines="" count=0 line name user address port lu lp lcaps lprio lrole lmaxc lmaxl lopts kh hosts_text="" hk
     entries=$(pool_lines) || exit 1
     need_local_key
     need_docker
     lu=$(local_entry) || exit 1
-    lcaps=$(conf_value capabilities)
-    lcaps=${lcaps//$'\r'/}
-    if [[ -n "$lcaps" ]]; then
-        valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"
-    fi
+    lcaps=$(conf_value capabilities); lcaps=${lcaps//$'\r'/}
+    lprio=$(conf_value priority); lprio=${lprio//$'\r'/}
+    lrole=$(conf_value controller_role); lrole=${lrole//$'\r'/}
+    lmaxc=$(conf_value max_containers); lmaxc=${lmaxc//$'\r'/}
+    lmaxl=$(conf_value max_load); lmaxl=${lmaxl//$'\r'/}
+    [[ -z "$lcaps" ]] || valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"
+    [[ -z "$lprio" ]] || valid_priority "$lprio" || die "serve.conf has invalid priority '$lprio'"
+    [[ -z "$lrole" ]] || valid_sched_role "$lrole" || die "serve.conf has invalid controller_role '$lrole'"
+    [[ -z "$lmaxc" ]] || valid_max_containers "$lmaxc" || die "serve.conf has invalid max_containers '$lmaxc'"
+    [[ -z "$lmaxl" ]] || valid_max_load "$lmaxl" || die "serve.conf has invalid max_load '$lmaxl'"
     # A pool of this machine alone is the single-host path: local is written only beside another host.
     if [[ -n "$lu" && -n "$entries" ]]; then
         lp=${lu#* }
         lu=${lu% *}
-        if [[ -n "$lcaps" ]]; then
-            lines="local $lu host.docker.internal $lp caps=$lcaps"$'\n'
+        lopts=$(format_pool_opts "$lcaps" "$lprio" "$lrole" "$lmaxc" "$lmaxl")
+        if [[ -n "$lopts" ]]; then
+            lines="local $lu host.docker.internal $lp $lopts"$'\n'
         else
             lines="local $lu host.docker.internal $lp"$'\n'
         fi
@@ -546,17 +672,41 @@ end_newline() {
     printf '\n' >>"$1"
 }
 
-# cmd_add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>]
+# cmd_add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active]
 cmd_add() {
     need_controller add
-    local name="" target="" caps="" user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
+    local name="" target="" caps="" prio="" srole="" maxc="" maxl="" user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized="" opts=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --caps)
-                [[ $# -ge 2 ]] || usage
-                [[ -z "$caps" ]] || usage
+                [[ $# -ge 2 && -z "$caps" ]] || usage
                 caps=$2
                 shift 2
+                ;;
+            --priority)
+                [[ $# -ge 2 && -z "$prio" ]] || usage
+                prio=$2
+                shift 2
+                ;;
+            --max-containers)
+                [[ $# -ge 2 && -z "$maxc" ]] || usage
+                maxc=$2
+                shift 2
+                ;;
+            --max-load)
+                [[ $# -ge 2 && -z "$maxl" ]] || usage
+                maxl=$2
+                shift 2
+                ;;
+            --fallback)
+                [[ -z "$srole" ]] || usage
+                srole=fallback
+                shift
+                ;;
+            --active)
+                [[ -z "$srole" ]] || usage
+                srole=active
+                shift
                 ;;
             -*) usage ;;
             *)
@@ -576,6 +726,15 @@ cmd_add() {
     [[ "$name" != local ]] || die "the name local is reserved for this machine"
     if [[ -n "$caps" ]]; then
         valid_caps "$caps" || die "bad capabilities '$caps': comma-separated tags matching ^[a-z][a-z0-9_-]{0,23}$ with no duplicates"
+    fi
+    if [[ -n "$prio" ]]; then
+        valid_priority "$prio" || die "bad priority '$prio': integer 1-999 (lower is preferred)"
+    fi
+    if [[ -n "$maxc" ]]; then
+        valid_max_containers "$maxc" || die "bad max-containers '$maxc': integer 1-999"
+    fi
+    if [[ -n "$maxl" ]]; then
+        valid_max_load "$maxl" || die "bad max-load '$maxl': positive decimal up to 99.99 (e.g. 0.85)"
     fi
     [[ "$target" == *@* ]] || die "the host is <user>@<address>[:<port>]"
     user=${target%%@*}
@@ -635,10 +794,11 @@ cmd_add() {
     trap 'restore_pool "$snap" "$pc" "$pk"; exit 1' INT TERM HUP
     end_newline "$pc"
     end_newline "$pk"
+    opts=$(format_pool_opts "$caps" "$prio" "$srole" "$maxc" "$maxl")
     (
         umask 077
-        if [[ -n "$caps" ]]; then
-            printf '%s %s %s %s caps=%s\n' "$name" "$user" "$address" "$port" "$caps" >>"$pc"
+        if [[ -n "$opts" ]]; then
+            printf '%s %s %s %s %s\n' "$name" "$user" "$address" "$port" "$opts" >>"$pc"
         else
             printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
         fi
@@ -658,6 +818,134 @@ cmd_add() {
     else
         echo "pool: added $name ($platform)"
     fi
+}
+
+# set_serve_conf_keys <caps_set> <caps> <prio_set> <prio> <role_set> <role> <maxc_set> <maxc> <maxl_set> <maxl>:
+# atomically update scheduling keys in serve.conf preserving all other keys and mode 0600.
+set_serve_conf_keys() {
+    local c_set=$1 c_val=$2 p_set=$3 p_val=$4 r_set=$5 r_val=$6 mc_set=$7 mc_val=$8 ml_set=$9 ml_val=${10}
+    local conf tmp line k
+    conf="$(serve_home)/serve.conf"
+    [[ -r "$conf" && -f "$conf" ]] || die "serve.conf is missing; run codeo serve install first"
+    tmp=$(umask 077 && mktemp "$conf.XXXXXX")
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        k=${line%%=*}
+        k=${k//$'\r'/}
+        case "$k" in
+            capabilities) [[ "$c_set" == 1 ]] && continue ;;
+            priority) [[ "$p_set" == 1 ]] && continue ;;
+            controller_role) [[ "$r_set" == 1 ]] && continue ;;
+            max_containers) [[ "$mc_set" == 1 ]] && continue ;;
+            max_load) [[ "$ml_set" == 1 ]] && continue ;;
+        esac
+        printf '%s\n' "$line" >>"$tmp"
+    done <"$conf"
+    [[ "$c_set" == 1 && -n "$c_val" ]] && printf 'capabilities=%s\n' "$c_val" >>"$tmp"
+    [[ "$p_set" == 1 && -n "$p_val" ]] && printf 'priority=%s\n' "$p_val" >>"$tmp"
+    [[ "$r_set" == 1 && -n "$r_val" ]] && printf 'controller_role=%s\n' "$r_val" >>"$tmp"
+    [[ "$mc_set" == 1 && -n "$mc_val" ]] && printf 'max_containers=%s\n' "$mc_val" >>"$tmp"
+    [[ "$ml_set" == 1 && -n "$ml_val" ]] && printf 'max_load=%s\n' "$ml_val" >>"$tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv -f "$tmp" "$conf"
+}
+
+# cmd_set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active]
+cmd_set() {
+    need_controller set
+    local target="" c_set=0 c_val="" p_set=0 p_val="" r_set=0 r_val="" mc_set=0 mc_val="" ml_set=0 ml_val=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --caps)
+                [[ $# -ge 2 && "$c_set" == 0 ]] || usage
+                c_set=1
+                if [[ "$2" == none ]]; then c_val=""; else valid_caps "$2" || die "bad capabilities '$2'"; c_val=$2; fi
+                shift 2
+                ;;
+            --priority)
+                [[ $# -ge 2 && "$p_set" == 0 ]] || usage
+                p_set=1
+                if [[ "$2" == default ]]; then p_val=""; else valid_priority "$2" || die "bad priority '$2': integer 1-999 or default"; p_val=$2; fi
+                shift 2
+                ;;
+            --max-containers)
+                [[ $# -ge 2 && "$mc_set" == 0 ]] || usage
+                mc_set=1
+                if [[ "$2" == 0 || "$2" == none ]]; then mc_val=""; else valid_max_containers "$2" || die "bad max-containers '$2': integer 0-999 or none"; mc_val=$2; fi
+                shift 2
+                ;;
+            --max-load)
+                [[ $# -ge 2 && "$ml_set" == 0 ]] || usage
+                ml_set=1
+                if [[ "$2" == 0 || "$2" == 0.0 || "$2" == 0.00 || "$2" == none ]]; then ml_val=""; else valid_max_load "$2" || die "bad max-load '$2': 0, none, or positive decimal up to 99.99"; ml_val=$2; fi
+                shift 2
+                ;;
+            --fallback)
+                [[ "$r_set" == 0 ]] || usage
+                r_set=1 r_val=fallback
+                shift
+                ;;
+            --active)
+                [[ "$r_set" == 0 ]] || usage
+                r_set=1 r_val=active
+                shift
+                ;;
+            -*) usage ;;
+            *)
+                [[ -z "$target" ]] || usage
+                target=$1
+                shift
+                ;;
+        esac
+    done
+    [[ -n "$target" ]] || usage
+    ((c_set + p_set + r_set + mc_set + ml_set > 0)) || usage
+    [[ "$target" == local ]] || valid_pool_name "$target" || die "bad host name '$target'"
+    need_local_key
+    if [[ "$target" == local ]]; then
+        set_serve_conf_keys "$c_set" "$c_val" "$p_set" "$p_val" "$r_set" "$r_val" "$mc_set" "$mc_val" "$ml_set" "$ml_val"
+        cmd_sync
+        echo "pool: updated local"
+        return 0
+    fi
+    local entries found=0 pc new line n u a p rest nc np nr nmc nml nopts
+    entries=$(pool_lines) || exit 1
+    while read -r n u a p rest; do
+        [[ "$n" == "$target" ]] && { found=1; break; }
+    done <<<"$entries"
+    [[ "$found" == 1 ]] || die "$target is not in the pool"
+    pc=$(pool_conf)
+    new=$(umask 077 && mktemp "$pc.XXXXXX")
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line=${line//$'\r'/}
+        if [[ -z "${line//[[:space:]]/}" || "$line" == '#'* ]]; then
+            printf '%s\n' "$line" >>"$new"
+            continue
+        fi
+        n="" u="" a="" p="" rest=""
+        # shellcheck disable=SC2162
+        read n u a p rest <<<"$line" || true
+        if [[ "$n" == "$target" ]]; then
+            parse_pool_opts "$rest" || die "pool.conf: $n: $opt_err"
+            nc=$opt_caps np=$opt_prio nr=$opt_role nmc=$opt_maxc nml=$opt_maxl
+            [[ "$c_set" == 1 ]] && nc=$c_val
+            [[ "$p_set" == 1 ]] && np=$p_val
+            [[ "$r_set" == 1 ]] && nr=$r_val
+            [[ "$mc_set" == 1 ]] && nmc=$mc_val
+            [[ "$ml_set" == 1 ]] && nml=$ml_val
+            nopts=$(format_pool_opts "$nc" "$np" "$nr" "$nmc" "$nml")
+            if [[ -n "$nopts" ]]; then
+                printf '%s %s %s %s %s\n' "$n" "$u" "$a" "$p" "$nopts" >>"$new"
+            else
+                printf '%s %s %s %s\n' "$n" "$u" "$a" "$p" >>"$new"
+            fi
+        else
+            printf '%s\n' "$line" >>"$new"
+        fi
+    done <"$pc"
+    chmod 600 "$new" 2>/dev/null || true
+    mv -f "$new" "$pc"
+    cmd_sync
+    echo "pool: updated $target"
 }
 
 # cmd_remove <name>
@@ -820,18 +1108,21 @@ pool_spin_start() {
 }
 
 # The fixed script run inside the controller's home image (with the serve volume mounted read-only at /d) to
-# probe every configured host in parallel using the codeo-serve key. Stdin holds line 1 = timeout seconds,
+# probe every configured host in parallel using the codeo-serve key. Stdin holds line 1 = "<timeout> <connect_timeout>",
 # followed by "<name> <user> <address> <port>" lines. Emits "PROBE_ERR <reason>" when the key or known_hosts
-# is absent, else "<name>\t<status>\t<docker>\t<containers>\t<platform>\t<codeo>" lines in input order.
+# is absent, else "<name>\t<status>\t<docker>\t<containers>\t<platform>\t<codeo>\t<running_raw>\t<cores>\t<load1>\t<load_norm>" lines in input order.
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
 probe_script='set -u
 export LC_ALL=C
 if [ ! -r /d/id_ed25519 ] || [ ! -s /d/id_ed25519 ]; then printf "PROBE_ERR key missing or unreadable on serve volume\n"; exit 0; fi
 if [ ! -r /d/known_hosts ] || [ ! -s /d/known_hosts ]; then printf "PROBE_ERR known_hosts missing or unreadable on serve volume\n"; exit 0; fi
-IFS= read -r tmo || exit 0
+IFS= read -r tmo_line || exit 0
+tmo=${tmo_line%% *}
+ctmo=${tmo_line#* }
+[ "$ctmo" != "$tmo_line" ] || ctmo=3
 case "$tmo" in "" | *[!0-9]* | 0) tmo=20 ;; esac
-ctmo=$tmo
-if [ "$ctmo" -gt 10 ]; then ctmo=10; fi
+case "$ctmo" in "" | *[!0-9]* | 0) ctmo=3 ;; esac
+if [ "$ctmo" -gt "$tmo" ]; then ctmo=$tmo; fi
 td=$(mktemp -d) || { printf "PROBE_ERR cannot create temporary directory\n"; exit 0; }
 trap "rm -rf \"$td\"" EXIT
 tbin=""
@@ -840,16 +1131,16 @@ run_ssh() {
     local u=$1 a=$2 p=$3 req=$4 outf=$5 errf=$6 rc=0 pid wd fired=""
     if [ -n "$tbin" ]; then
         if [ "$p" = 22 ]; then
-            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
+            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ConnectionAttempts=1 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
         else
-            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
+            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ConnectionAttempts=1 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
         fi
         return "$rc"
     fi
     if [ "$p" = 22 ]; then
-        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
+        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ConnectionAttempts=1 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
     else
-        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
+        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ConnectionAttempts=1 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
     fi
     pid=$!
     exec 9< <(bash -c '\''sleep "$1" & sp=$!; trap "kill \$sp 2>/dev/null; exit 1" TERM; echo "$$"; wait "$sp" || exit 1; echo fired; kill "$2" 2>/dev/null; exit 0'\'' watchdog "$tmo" "$pid" 2>/dev/null)
@@ -887,7 +1178,7 @@ cr=$(printf "\r")
 probe_one() {
     local idx=$1 name=$2 u=$3 a=$4 p=$5
     local outf="$td/$idx.out" errf="$td/$idx.err" rc=0 first="" k="" v=""
-    local st="down" dck="-" run="-" stp="-" cont="-" plat="-" ver="-"
+    local st="down" dck="-" run="-" stp="-" cont="-" plat="-" ver="-" cores="-" l1="-" lnorm="-"
     run_ssh "$u" "$a" "$p" info "$outf" "$errf" || rc=$?
     IFS= read -r first <"$outf" 2>/dev/null || first=""
     first=${first%"$cr"}
@@ -901,6 +1192,9 @@ probe_one() {
                 stopped) [ -n "$v" ] && stp=$v ;;
                 platform) [ -n "$v" ] && plat=$v ;;
                 codeo) [ -n "$v" ] && ver=$v ;;
+                cores) [ -n "$v" ] && cores=$v ;;
+                load1) [ -n "$v" ] && l1=$v ;;
+                load_norm) [ -n "$v" ] && lnorm=$v ;;
             esac
         done <"$outf"
         if [ "$dck" = ok ]; then
@@ -925,7 +1219,7 @@ probe_one() {
     else
         st=$(classify_err "$rc" "$errf")
     fi
-    printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$name" "$st" "$dck" "$cont" "$plat" "$ver" >"$td/$idx.row"
+    printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$name" "$st" "$dck" "$cont" "$plat" "$ver" "$run" "$cores" "$l1" "$lnorm" >"$td/$idx.row"
 }
 n=0
 pids=""
@@ -942,12 +1236,12 @@ while [ "$i" -le "$n" ]; do
     i=$((i + 1))
 done'
 
-# format_hosts_table: read tab-separated 8-column rows on stdin and print an aligned table in the style of codeo ls.
+# format_hosts_table: read tab-separated 10-column rows on stdin and print an aligned table in the style of codeo ls.
 format_hosts_table() {
     awk -F'\t' '
         {
             nrows++
-            for (c = 1; c <= 8; c++) {
+            for (c = 1; c <= 10; c++) {
                 val = (c <= NF && $c != "" ? $c : "-")
                 cell[nrows, c] = val
                 if (length(val) > w[c]) w[c] = length(val)
@@ -956,8 +1250,8 @@ format_hosts_table() {
         END {
             for (r = 1; r <= nrows; r++) {
                 line = ""
-                for (c = 1; c <= 8; c++) {
-                    if (c < 8) {
+                for (c = 1; c <= 10; c++) {
+                    if (c < 10) {
                         line = line sprintf("%-*s  ", w[c], cell[r, c])
                     } else {
                         line = line cell[r, c]
@@ -971,18 +1265,82 @@ format_hosts_table() {
 
 # print_unprobed_hosts <host_rows_tsv> <reason>: print every configured host as unprobed and explain why on stderr.
 print_unprobed_hosts() {
-    local host_rows=$1 reason=$2 name target role
+    local host_rows=$1 reason=$2 name target role tier
     {
-        printf 'HOST\tTARGET\tROLE\tSTATUS\tDOCKER\tCONTAINERS\tPLATFORM\tCODEO\n'
-        while IFS=$'\t' read -r name target role; do
+        printf 'HOST\tTARGET\tROLE\tTIER\tSTATUS\tDOCKER\tCONTAINERS\tLOAD\tPLATFORM\tCODEO\n'
+        while IFS=$'\t' read -r name target role tier; do
             [[ -n "$name" ]] || continue
-            printf '%s\t%s\t%s\tunprobed\t-\t-\t-\t-\n' "$name" "$target" "$role"
+            printf '%s\t%s\t%s\t%s\tunprobed\t-\t-\t-\t-\t-\n' "$name" "$target" "$role" "$tier"
         done <<<"$host_rows"
     } | format_hosts_table
     echo "pool: could not probe hosts: $reason" >&2
 }
 
-# cmd_hosts [--plain]: print aligned status table of pool hosts (local first), or today's plain lines with --plain.
+# probe_ready_check: set serve_volume and home_image and return 0 when live probing via the serve key is possible;
+# otherwise set probe_ready_reason and return 1. Never calls gh.
+probe_ready_reason=""
+probe_ready_check() {
+    local lu=$1 owner="" slug="" sfx="" lslug=""
+    probe_ready_reason=""
+    if [[ -z "$lu" ]]; then
+        probe_ready_reason="host is not configured (no serve.conf)"
+        return 1
+    fi
+    owner=$(conf_value owner)
+    owner=${owner//$'\r'/}
+    if [[ -z "$owner" || "$owner" == *[[:space:]]* || "$owner" == *[[:cntrl:]]* ]]; then
+        probe_ready_reason="no usable owner recorded in serve.conf"
+        return 1
+    fi
+    if ! command -v docker >/dev/null 2>&1; then
+        probe_ready_reason="docker is not installed"
+        return 1
+    fi
+    if ! docker info >/dev/null 2>&1 </dev/null; then
+        probe_ready_reason="docker is not available"
+        return 1
+    fi
+    slug=$(owner_slug "$owner" 2>/dev/null) || slug=""
+    if [[ -z "$slug" ]]; then
+        probe_ready_reason="owner '$owner' in serve.conf is not usable"
+        return 1
+    fi
+    if ! sfx=$(serve_suffix "$(serve_home)" 2>/dev/null); then
+        probe_ready_reason="cannot name serve volume (shasum/sha256sum missing)"
+        return 1
+    fi
+    lslug=$(legacy_owner_slug "$owner" 2>/dev/null) || lslug=""
+    serve_volume="@CODENAME@-serve-$slug$sfx"
+    home_image="@CODENAME@-dev:@CODENAME@-$slug-home"
+    if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+        legacy_slug_home_image="@CODENAME@-dev:@CODENAME@-$lslug-home"
+    else
+        legacy_slug_home_image=""
+    fi
+    if ! docker volume inspect "$serve_volume" >/dev/null 2>&1 </dev/null; then
+        probe_ready_reason="serve volume $serve_volume is missing"
+        return 1
+    fi
+    if ! choose_image; then
+        probe_ready_reason="home image $home_image is missing"
+        return 1
+    fi
+    return 0
+}
+
+# run_probe_batch <probe_in>: run probe_script via docker on the given "<name> <user> <addr> <port>" lines.
+run_probe_batch() {
+    local pin=$1 tmo ctmo
+    tmo=$(pool_timeout)
+    ctmo=$(pool_connect_timeout)
+    {
+        printf '%s %s\n' "$tmo" "$ctmo"
+        printf '%s' "$pin"
+    } | docker run --rm -i --label codeo.owner= -v "$serve_volume":/d:ro --add-host=host.docker.internal:host-gateway \
+        --entrypoint bash "$home_image" -c "$probe_script" 2>/dev/null
+}
+
+# cmd_hosts [--plain]: print aligned status table of pool hosts (local first), or plain lines with --plain.
 # Refused on a worker; prints nothing on an unconfigured host with no entries; never calls gh; never mutates the pool.
 cmd_hosts() {
     local plain=0
@@ -993,99 +1351,62 @@ cmd_hosts() {
         usage
     fi
     need_controller hosts
-    local entries lu lcaps n u a p caps
+    local entries lu lcaps lprio lrole lmaxc lmaxl has_workers=0 n u a p rest meta
     entries=$(pool_lines) || exit 1
+    [[ -z "$entries" ]] || has_workers=1
     lu=$(local_entry) || exit 1
-    lcaps=$(conf_value capabilities)
-    lcaps=${lcaps//$'\r'/}
-    if [[ -n "$lcaps" ]]; then valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"; fi
+    lcaps=$(conf_value capabilities); lcaps=${lcaps//$'\r'/}
+    lprio=$(conf_value priority); lprio=${lprio//$'\r'/}
+    lrole=$(conf_value controller_role); lrole=${lrole//$'\r'/}
+    lmaxc=$(conf_value max_containers); lmaxc=${lmaxc//$'\r'/}
+    lmaxl=$(conf_value max_load); lmaxl=${lmaxl//$'\r'/}
+    [[ -z "$lcaps" ]] || valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"
+    [[ -z "$lprio" ]] || valid_priority "$lprio" || die "serve.conf has invalid priority '$lprio'"
+    [[ -z "$lrole" ]] || valid_sched_role "$lrole" || die "serve.conf has invalid controller_role '$lrole'"
+    [[ -z "$lmaxc" ]] || valid_max_containers "$lmaxc" || die "serve.conf has invalid max_containers '$lmaxc'"
+    [[ -z "$lmaxl" ]] || valid_max_load "$lmaxl" || die "serve.conf has invalid max_load '$lmaxl'"
     if ((plain == 1)); then
         if [[ -n "$lu" ]]; then
-            if [[ -n "$lcaps" ]]; then
-                echo "local ${lu% *}@host.docker.internal:${lu#* } [$lcaps]"
-            else
-                echo "local ${lu% *}@host.docker.internal:${lu#* }"
-            fi
+            meta=$(format_pool_opts "" "$lprio" "$lrole" "$lmaxc" "$lmaxl")
+            printf 'local %s@host.docker.internal:%s%s%s\n' "${lu% *}" "${lu#* }" "${lcaps:+ [$lcaps]}" "${meta:+ $meta}"
         fi
-        while read -r n u a p caps; do
+        while read -r n u a p rest; do
             [[ -z "$n" ]] && continue
-            if [[ -n "$caps" ]]; then
-                echo "$n $u@$a:$p [${caps#caps=}]"
-            else
-                echo "$n $u@$a:$p"
-            fi
+            parse_pool_opts "$rest" || die "pool.conf: $n: $opt_err"
+            meta=$(format_pool_opts "" "$opt_prio" "$opt_role" "$opt_maxc" "$opt_maxl")
+            printf '%s %s@%s:%s%s%s\n' "$n" "$u" "$a" "$p" "${opt_caps:+ [$opt_caps]}" "${meta:+ $meta}"
         done <<<"$entries"
         return 0
     fi
-    local host_rows="" probe_in="" host_count=0
+    local host_rows="" probe_in="" host_count=0 tlabel
     if [[ -n "$lu" ]]; then
-        host_rows="local"$'\t'"${lu% *}@host.docker.internal:${lu#* }"$'\t'"controller"$'\n'
+        tlabel=$(tier_label local "$lprio" "$lrole" "$has_workers")
+        host_rows="local"$'\t'"${lu% *}@host.docker.internal:${lu#* }"$'\t'"controller"$'\t'"$tlabel"$'\n'
         probe_in="local ${lu% *} host.docker.internal ${lu#* }"$'\n'
         host_count=1
     fi
-    while read -r n u a p caps; do
+    while read -r n u a p rest; do
         [[ -n "$n" ]] || continue
-        host_rows="$host_rows$n"$'\t'"$u@$a:$p"$'\t'"worker"$'\n'
+        parse_pool_opts "$rest" || die "pool.conf: $n: $opt_err"
+        tlabel=$(tier_label "$n" "$opt_prio" "$opt_role" "$has_workers")
+        host_rows="$host_rows$n"$'\t'"$u@$a:$p"$'\t'"worker"$'\t'"$tlabel"$'\n'
         probe_in="$probe_in$n $u $a $p"$'\n'
         host_count=$((host_count + 1))
     done <<<"$entries"
     [[ "$host_count" -gt 0 ]] || return 0
 
-    local reason="" owner="" slug="" sfx=""
-    if [[ -z "$lu" ]]; then
-        reason="host is not configured (no serve.conf)"
-    else
-        owner=$(conf_value owner)
-        owner=${owner//$'\r'/}
-        if [[ -z "$owner" || "$owner" == *[[:space:]]* || "$owner" == *[[:cntrl:]]* ]]; then
-            reason="no usable owner recorded in serve.conf"
-        elif ! command -v docker >/dev/null 2>&1; then
-            reason="docker is not installed"
-        elif ! docker info >/dev/null 2>&1 </dev/null; then
-            reason="docker is not available"
-        else
-            slug=$(owner_slug "$owner" 2>/dev/null) || slug=""
-            if [[ -z "$slug" ]]; then
-                reason="owner '$owner' in serve.conf is not usable"
-            elif ! sfx=$(serve_suffix "$(serve_home)" 2>/dev/null); then
-                reason="cannot name serve volume (shasum/sha256sum missing)"
-            else
-                local lslug=""
-                lslug=$(legacy_owner_slug "$owner" 2>/dev/null) || lslug=""
-                serve_volume="@CODENAME@-serve-$slug$sfx"
-                home_image="@CODENAME@-dev:@CODENAME@-$slug-home"
-                if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
-                    legacy_slug_home_image="@CODENAME@-dev:@CODENAME@-$lslug-home"
-                else
-                    legacy_slug_home_image=""
-                fi
-                if ! docker volume inspect "$serve_volume" >/dev/null 2>&1 </dev/null; then
-                    reason="serve volume $serve_volume is missing"
-                elif ! choose_image; then
-                    reason="home image $home_image is missing"
-                fi
-            fi
-        fi
-    fi
-    if [[ -n "$reason" ]]; then
-        print_unprobed_hosts "$host_rows" "$reason"
+    if ! probe_ready_check "$lu"; then
+        print_unprobed_hosts "$host_rows" "$probe_ready_reason"
         return 0
     fi
 
-    local tmo probe_out="" probe_rc=0 p_label="probing $host_count pool host"
+    local probe_out="" probe_rc=0 p_label="probing $host_count pool host"
     [[ "$host_count" -eq 1 ]] || p_label="${p_label}s"
-    tmo=$(pool_timeout)
     trap 'pool_spin_stop' EXIT
     trap 'pool_spin_stop; exit 130' INT
     trap 'pool_spin_stop; exit 143' TERM
     pool_spin_start "${p_label}..."
-    probe_out=$(
-        {
-            printf '%s\n' "$tmo"
-            printf '%s' "$probe_in"
-        } | docker run --rm -i --label codeo.owner= -v "$serve_volume":/d:ro --add-host=host.docker.internal:host-gateway \
-            --entrypoint bash "$home_image" -c "$probe_script" 2>/dev/null
-    ) || probe_rc=$?
+    probe_out=$(run_probe_batch "$probe_in") || probe_rc=$?
     pool_spin_stop
     trap - EXIT INT TERM
 
@@ -1104,23 +1425,30 @@ cmd_hosts() {
             ;;
     esac
 
-    local name target role rname rst rdck rcont rplat rver st dck cont plat ver
+    local name target role tier rname rst rdck rcont rplat rver rrun rcores rl1 rlnorm st dck cont plat ver load_disp
     {
-        printf 'HOST\tTARGET\tROLE\tSTATUS\tDOCKER\tCONTAINERS\tPLATFORM\tCODEO\n'
-        while IFS=$'\t' read -r name target role; do
+        printf 'HOST\tTARGET\tROLE\tTIER\tSTATUS\tDOCKER\tCONTAINERS\tLOAD\tPLATFORM\tCODEO\n'
+        while IFS=$'\t' read -r name target role tier; do
             [[ -n "$name" ]] || continue
-            st="down" dck="-" cont="-" plat="-" ver="-"
-            while IFS=$'\t' read -r rname rst rdck rcont rplat rver; do
+            st="down" dck="-" cont="-" load_disp="-" plat="-" ver="-"
+            while IFS=$'\t' read -r rname rst rdck rcont rplat rver rrun rcores rl1 rlnorm; do
                 if [[ "$rname" == "$name" ]]; then
                     st=${rst:-down}
                     dck=${rdck:--}
                     cont=${rcont:--}
                     plat=${rplat:--}
                     ver=${rver:--}
+                    if [[ -n "${rlnorm:-}" && "${rlnorm:-}" != "-" && -n "${rcores:-}" && "${rcores:-}" != "-" ]]; then
+                        load_disp="${rlnorm}/${rcores}c"
+                    elif [[ -n "${rl1:-}" && "${rl1:-}" != "-" ]]; then
+                        load_disp="$rl1"
+                    else
+                        load_disp="-"
+                    fi
                     break
                 fi
             done <<<"$probe_out"
-            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$target" "$role" "$st" "$dck" "$cont" "$plat" "$ver"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$target" "$role" "$tier" "$st" "$dck" "$cont" "$load_disp" "$plat" "$ver"
         done <<<"$host_rows"
     } | format_hosts_table
     return 0
@@ -1206,6 +1534,15 @@ pool_timeout() {
     local t=${CODEO_POOL_TIMEOUT:-20}
     [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20
     printf '%s' "$((10#$t))"
+}
+# pool_connect_timeout: CODEO_POOL_CONNECT_TIMEOUT when it is a positive number, else 3 (seconds), clamped to pool_timeout.
+pool_connect_timeout() {
+    local c=${CODEO_POOL_CONNECT_TIMEOUT:-3} t
+    [[ "$c" =~ ^[0-9]+$ ]] && ((10#$c > 0)) || c=3
+    c=$((10#$c))
+    t=$(pool_timeout)
+    ((c <= t)) || c=$t
+    printf '%s' "$c"
 }
 # holds_on <user> <address> <port> <N> [<codename>]: succeed when that host says it holds the container or worktree
 # (setting holds_kind to worktree or container); 2 when it did not answer, 6 when timed out.
@@ -1423,10 +1760,12 @@ caps_match() {
     return 0
 }
 
-# cmd_pick [--host <name>] [--caps <c1,c2,...>]: print the first pool host matching the requested host name and/or
-# capabilities (checking local when serve.conf exists, then pool.conf entries), or die clearly if none match.
+# cmd_pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe]:
+# select the least-loaded healthy matching pool host by priority tier (preferring primary workers over local
+# controller fallback unless --host local is passed), spilling over to local with a clear stderr notice when
+# all matching primary workers are unreachable or over threshold.
 cmd_pick() {
-    local want_host="" want_caps="" entries lcaps n u a p caps
+    local want_host="" want_caps="" linux_worker=0 out_fmt=name no_probe=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --host)
@@ -1439,32 +1778,202 @@ cmd_pick() {
                 want_caps=$2
                 shift 2
                 ;;
+            --linux-worker)
+                linux_worker=1
+                shift
+                ;;
+            --format)
+                [[ $# -ge 2 && ( "$2" == name || "$2" == target ) ]] || usage
+                out_fmt=$2
+                shift 2
+                ;;
+            --no-probe)
+                no_probe=1
+                shift
+                ;;
             *) usage ;;
         esac
     done
     [[ -z "$want_host" || "$want_host" == local ]] || valid_pool_name "$want_host" || die "bad host name '$want_host'"
     [[ -z "$want_caps" ]] || valid_caps "$want_caps" || die "bad capabilities '$want_caps'"
+    local entries lu lcaps lprio lrole lmaxc lmaxl has_workers=0 n u a p rest
+    local cname cuser caddr cport cprio cmaxc cmaxl cstat cdck cplat crun clnorm cover creason cscore
+    local ccount=0
     entries=$(pool_lines) || exit 1
-    lcaps=$(conf_value capabilities)
-    lcaps=${lcaps//$'\r'/}
-    if [[ -n "$lcaps" ]]; then valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"; fi
-    if [[ -z "$want_host" || "$want_host" == local ]]; then
+    [[ -z "$entries" ]] || has_workers=1
+    lu=$(local_entry) || exit 1
+    lcaps=$(conf_value capabilities); lcaps=${lcaps//$'\r'/}
+    lprio=$(conf_value priority); lprio=${lprio//$'\r'/}
+    lrole=$(conf_value controller_role); lrole=${lrole//$'\r'/}
+    lmaxc=$(conf_value max_containers); lmaxc=${lmaxc//$'\r'/}
+    lmaxl=$(conf_value max_load); lmaxl=${lmaxl//$'\r'/}
+    [[ -z "$lcaps" ]] || valid_caps "$lcaps" || die "serve.conf has invalid capabilities '$lcaps'"
+    [[ -z "$lprio" ]] || valid_priority "$lprio" || die "serve.conf has invalid priority '$lprio'"
+    [[ -z "$lrole" ]] || valid_sched_role "$lrole" || die "serve.conf has invalid controller_role '$lrole'"
+    [[ -z "$lmaxc" ]] || valid_max_containers "$lmaxc" || die "serve.conf has invalid max_containers '$lmaxc'"
+    [[ -z "$lmaxl" ]] || valid_max_load "$lmaxl" || die "serve.conf has invalid max_load '$lmaxl'"
+
+    if [[ "$linux_worker" == 0 ]] && [[ -z "$want_host" || "$want_host" == local ]]; then
         if caps_match "$lcaps" "$want_caps"; then
-            if [[ "$want_host" == local || -n "$lcaps" || -z "$want_caps" ]]; then
-                echo local
-                return 0
+            if [[ "$want_host" == local || -n "$lu" || -n "$lcaps" || -z "$want_caps" ]]; then
+                cname[ccount]=local
+                cuser[ccount]=${lu% *}
+                caddr[ccount]=host.docker.internal
+                cport[ccount]=${lu#* }
+                cprio[ccount]=$(effective_priority local "$lprio" "$lrole" "$has_workers")
+                cmaxc[ccount]=$lmaxc
+                cmaxl[ccount]=$lmaxl
+                ccount=$((ccount + 1))
             fi
         fi
     fi
-    while read -r n u a p caps; do
+    while read -r n u a p rest; do
         [[ -n "$n" ]] || continue
         [[ -z "$want_host" || "$n" == "$want_host" ]] || continue
-        if caps_match "${caps#caps=}" "$want_caps"; then
-            echo "$n"
-            return 0
+        parse_pool_opts "$rest" || die "pool.conf: $n: $opt_err"
+        if ! caps_match "$opt_caps" "$want_caps"; then continue; fi
+        if [[ "$linux_worker" == 1 ]] && [[ ",$opt_caps," == *",macos,"* && ",$opt_caps," != *",linux,"* ]]; then
+            continue
         fi
+        cname[ccount]=$n
+        cuser[ccount]=$u
+        caddr[ccount]=$a
+        cport[ccount]=$p
+        cprio[ccount]=$(effective_priority "$n" "$opt_prio" "$opt_role" "$has_workers")
+        cmaxc[ccount]=$opt_maxc
+        cmaxl[ccount]=$opt_maxl
+        ccount=$((ccount + 1))
     done <<<"$entries"
-    die "no pool host matches${want_host:+ host '$want_host'}${want_caps:+ capabilities [$want_caps]}"
+    if ((ccount == 0)); then
+        die "no pool host matches${want_host:+ host '$want_host'}${want_caps:+ capabilities [$want_caps]}"
+    fi
+
+    # Explicit --host <name>: always honor override directly unless live probing is requested and confirms unreachable.
+    local i probe_in="" probed=0 probe_out="" probe_rc=0
+    if [[ -n "$want_host" ]]; then
+        if [[ "$out_fmt" == target ]]; then
+            printf '%s\t%s@%s\t%s\n' "${cname[0]}" "${cuser[0]}" "${caddr[0]}" "${cport[0]}"
+        else
+            echo "${cname[0]}"
+        fi
+        return 0
+    fi
+
+    # Probe live load/health in parallel when the controller can use the serve key (and --no-probe is not set).
+    if [[ "$no_probe" == 0 ]] && probe_ready_check "$lu"; then
+        for ((i = 0; i < ccount; i++)); do
+            [[ -n "${cuser[i]}" && -n "${caddr[i]}" && -n "${cport[i]}" ]] || continue
+            probe_in="$probe_in${cname[i]} ${cuser[i]} ${caddr[i]} ${cport[i]}"$'\n'
+        done
+        if [[ -n "$probe_in" ]]; then
+            probe_out=$(run_probe_batch "$probe_in") || probe_rc=$?
+            if [[ "$probe_rc" -eq 0 && -n "$probe_out" && "$probe_out" != 'PROBE_ERR '* ]]; then
+                probed=1
+            fi
+        fi
+    fi
+
+    local rname rst rdck rcont rplat rver rrun rcores rl1 rlnorm score over reason
+    for ((i = 0; i < ccount; i++)); do
+        cstat[i]="unknown" cdck[i]="-" cplat[i]="-" crun[i]="-" clnorm[i]="-" cover[i]=0 creason[i]="" cscore[i]=50
+        if ((probed == 1)); then
+            cstat[i]="down"
+            while IFS=$'\t' read -r rname rst rdck rcont rplat rver rrun rcores rl1 rlnorm; do
+                if [[ "$rname" == "${cname[i]}" ]]; then
+                    cstat[i]=${rst:-down}
+                    cdck[i]=${rdck:--}
+                    cplat[i]=${rplat:--}
+                    crun[i]=${rrun:--}
+                    clnorm[i]=${rlnorm:--}
+                    break
+                fi
+            done <<<"$probe_out"
+            if [[ "${cstat[i]}" != up ]]; then
+                creason[i]="${cname[i]} ${cstat[i]}"
+                continue
+            fi
+            if [[ "$linux_worker" == 1 && "${cplat[i]}" != "-" && "${cplat[i]}" != linux/* ]]; then
+                cstat[i]="wrong-platform"
+                creason[i]="${cname[i]} platform ${cplat[i]}"
+                continue
+            fi
+            if [[ "$linux_worker" == 0 && "${cdck[i]}" != ok && "${cdck[i]}" != "-" ]]; then
+                cstat[i]="docker-${cdck[i]}"
+                creason[i]="${cname[i]} docker ${cdck[i]}"
+                continue
+            fi
+            over=0
+            reason=""
+            if [[ -n "${cmaxc[i]}" && "${crun[i]}" =~ ^[0-9]+$ ]]; then
+                if ((10#${crun[i]} >= 10#${cmaxc[i]})); then
+                    over=1
+                    reason="${cname[i]} ${crun[i]}/${cmaxc[i]} containers"
+                fi
+            fi
+            if [[ -n "${cmaxl[i]}" && "${clnorm[i]}" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+                if LC_ALL=C awk -v l="${clnorm[i]}" -v m="${cmaxl[i]}" 'BEGIN { exit !(l >= m) }' 2>/dev/null; then
+                    over=1
+                    reason="${reason:+$reason, }${cname[i]} load ${clnorm[i]}>=${cmaxl[i]}"
+                fi
+            fi
+            cover[i]=$over
+            creason[i]=$reason
+            score=$(LC_ALL=C awk -v ln="${clnorm[i]}" -v r="${crun[i]}" '
+                BEGIN {
+                    has_ln = (ln ~ /^[0-9]+(\.[0-9]+)?$/)
+                    has_r  = (r ~ /^[0-9]+$/)
+                    s = (has_ln ? int(ln * 100 + 0.5) : 50)
+                    if (has_r) s += (r + 0) * 25
+                    print s
+                }')
+            cscore[i]=${score:-50}
+        fi
+    done
+
+    # Pick the best eligible host: lowest priority tier with an under-threshold healthy host, then lowest load score.
+    # If all healthy hosts are over-threshold, fall back to the lowest priority tier then lowest load score among healthy hosts.
+    local best=-1 best_over=2 best_prio=99999 best_score=999999999
+    for ((i = 0; i < ccount; i++)); do
+        if ((probed == 1)) && [[ "${cstat[i]}" != up ]]; then continue; fi
+        local ov=${cover[i]} pr=${cprio[i]} sc=${cscore[i]}
+        if ((ov < best_over)) ||
+           ((ov == best_over && pr < best_prio)) ||
+           ((ov == best_over && pr == best_prio && sc < best_score)); then
+            best=$i
+            best_over=$ov
+            best_prio=$pr
+            best_score=$sc
+        fi
+    done
+
+    if ((best < 0)); then
+        local reasons=""
+        for ((i = 0; i < ccount; i++)); do
+            [[ -z "${creason[i]}" ]] || reasons="${reasons:+$reasons, }${creason[i]}"
+        done
+        die "no healthy pool host available${reasons:+ ($reasons)}"
+    fi
+
+    # If local was selected while higher-priority matching workers existed, emit a clear spillover notice on stderr.
+    if [[ "${cname[best]}" == local ]]; then
+        local skipped_reasons="" had_primary=0
+        for ((i = 0; i < ccount; i++)); do
+            [[ "$i" != "$best" ]] || continue
+            if ((${cprio[i]} < ${cprio[best]})); then
+                had_primary=1
+                [[ -z "${creason[i]}" ]] || skipped_reasons="${skipped_reasons:+$skipped_reasons, }${creason[i]}"
+            fi
+        done
+        if ((had_primary == 1)); then
+            echo "pool: spilling over to local (primary workers unavailable: ${skipped_reasons:-over threshold})" >&2
+        fi
+    fi
+
+    if [[ "$out_fmt" == target ]]; then
+        printf '%s\t%s@%s\t%s\n' "${cname[best]}" "${cuser[best]}" "${caddr[best]}" "${cport[best]}"
+    else
+        echo "${cname[best]}"
+    fi
 }
 
 # cmd_start [--project <codename>] [--runtime container|worktree] [--engine claude|agy] [--rebuild]
@@ -1704,7 +2213,7 @@ main() {
             help_text
             exit 0
             ;;
-        add | remove | hosts | sync | holder | run | start | pick | list) ;;
+        add | set | remove | hosts | sync | holder | run | start | pick | list) ;;
         *) usage ;;
     esac
     local verb=$1 a seen=0
@@ -1721,8 +2230,12 @@ main() {
     [[ "${1:-}" != -- ]] || shift
     case "$verb" in
         add)
-            [[ $# -eq 2 || $# -eq 4 ]] || usage
+            [[ $# -ge 2 && $# -le 11 ]] || usage
             cmd_add "$@"
+            ;;
+        set)
+            [[ $# -ge 2 && $# -le 10 ]] || usage
+            cmd_set "$@"
             ;;
         remove)
             [[ $# -eq 1 ]] || usage
@@ -1741,7 +2254,7 @@ main() {
             cmd_start "$@"
             ;;
         pick)
-            [[ $# -le 4 ]] || usage
+            [[ $# -le 8 ]] || usage
             cmd_pick "$@"
             ;;
         list)

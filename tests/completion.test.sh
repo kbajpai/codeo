@@ -86,7 +86,7 @@ case_bash_behaviour() {
     got=$(complete_with codeo default "")
     [[ "$got" == $'container\nsandbox' ]] || fail "codeo default <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo serve "")
-    [[ "$got" == $'add\ncheck\nhosts\ninstall\nremove\nsync\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    [[ "$got" == $'add\ncheck\nhosts\ninstall\nremove\nset\nsync\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo shell "")
     [[ "$got" == home ]] || fail "codeo shell <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo open "")
@@ -221,7 +221,7 @@ default:
 engine:
 project:--base --codename --repo --unset
 update:--cli-only --color=always --color=auto --color=never --check --dry-run --quiet -q --version
-serve:--caps --plain
+serve:--active --caps --fallback --max-containers --max-load --plain --priority
 gate:--dry-run --interval --no-merge --once --project --sources
 release:--date --dry-run --prepare-only --preview --project --skip-docs --skip-pins
 completion:

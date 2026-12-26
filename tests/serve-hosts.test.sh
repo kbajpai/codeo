@@ -146,8 +146,8 @@ mk_nodocker_path() {
 t_healthy_table_columns_alignment_and_key_only_auth() {
     reset_env
     printf 'mac eng 10.0.0.2 2222 caps=macos,xcode\nlinux2 eng 10.0.0.3 22\n' >"$home/pool.conf"
-    printf 'serve: info\ndocker=ok\nrunning=2\nstopped=1\nplatform=linux/amd64\ncodeo=1.8.0\n' >"$SH_CTL/out_host.docker.internal_info"
-    printf 'serve: info\ndocker=ok\nrunning=1\nstopped=0\nplatform=macos/arm64\ncodeo=1.8.0\n' >"$SH_CTL/out_10.0.0.2_info"
+    printf 'serve: info\ndocker=ok\nrunning=2\nstopped=1\nplatform=linux/amd64\ncodeo=1.8.0\ncores=8\nload1=2.00\nload_norm=0.25\n' >"$SH_CTL/out_host.docker.internal_info"
+    printf 'serve: info\ndocker=ok\nrunning=1\nstopped=0\nplatform=macos/arm64\ncodeo=1.8.0\ncores=12\nload1=1.20\nload_norm=0.10\n' >"$SH_CTL/out_10.0.0.2_info"
     printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.7.9\n' >"$SH_CTL/out_10.0.0.3_info"
 
     run_hosts
@@ -160,10 +160,10 @@ t_healthy_table_columns_alignment_and_key_only_auth() {
     l2=$(sed -n '2p' <<<"$out")
     l3=$(sed -n '3p' <<<"$out")
     l4=$(sed -n '4p' <<<"$out")
-    [[ "$l1" == HOST*TARGET*ROLE*STATUS*DOCKER*CONTAINERS*PLATFORM*CODEO ]] || fail "bad header: $l1"
-    [[ "$l2" == local*"eng@host.docker.internal:22"*"controller"*"up"*"ok"*"2 running, 1 stopped"*"linux/amd64"*"1.8.0" ]] || fail "bad local row: $l2"
-    [[ "$l3" == mac*"eng@10.0.0.2:2222"*"worker"*"up"*"ok"*"1 running"*"macos/arm64"*"1.8.0" ]] || fail "bad mac row: $l3"
-    [[ "$l4" == linux2*"eng@10.0.0.3:22"*"worker"*"up"*"ok"*"0"*"linux/amd64"*"1.7.9" ]] || fail "bad linux2 row: $l4"
+    [[ "$l1" == HOST*TARGET*ROLE*TIER*STATUS*DOCKER*CONTAINERS*LOAD*PLATFORM*CODEO ]] || fail "bad header: $l1"
+    [[ "$l2" == local*"eng@host.docker.internal:22"*"controller"*"fallback"*"up"*"ok"*"2 running, 1 stopped"*"0.25/8c"*"linux/amd64"*"1.8.0" ]] || fail "bad local row: $l2"
+    [[ "$l3" == mac*"eng@10.0.0.2:2222"*"worker"*"primary"*"up"*"ok"*"1 running"*"0.10/12c"*"macos/arm64"*"1.8.0" ]] || fail "bad mac row: $l3"
+    [[ "$l4" == linux2*"eng@10.0.0.3:22"*"worker"*"primary"*"up"*"ok"*"0"*"-"*"linux/amd64"*"1.7.9" ]] || fail "bad linux2 row: $l4"
 
     # No trailing spaces on any line.
     if grep -q '[[:space:]]$' <<<"$out"; then fail "trailing spaces in table:\n$out"; fi
@@ -171,6 +171,7 @@ t_healthy_table_columns_alignment_and_key_only_auth() {
     # Verify ssh used the serve key and IdentitiesOnly=yes (never engineer SSH login).
     grep -qF "[-F] [/dev/null] [-i] [$SH_VOL/id_ed25519] [-o] [UserKnownHostsFile=$SH_VOL/known_hosts] [-o] [StrictHostKeyChecking=yes] [-o] [IdentitiesOnly=yes] [-o] [BatchMode=yes]" "$SH_CTL/ssh.log" ||
         fail "ssh did not use serve key strictly: $(<"$SH_CTL/ssh.log")"
+    grep -qF "[-o] [ConnectionAttempts=1]" "$SH_CTL/ssh.log" || fail "ssh did not pass ConnectionAttempts=1: $(<"$SH_CTL/ssh.log")"
     grep -qF "[-p] [2222] [--] [eng@10.0.0.2] [info]" "$SH_CTL/ssh.log" || fail "custom port 2222 not passed: $(<"$SH_CTL/ssh.log")"
     # Defense-in-depth: probe container clears inherited codeo.owner label so it cannot self-count on local.
     grep -qF -- '--label codeo.owner=' "$SH_CTL/docker.log" || fail "probe container did not clear codeo.owner label: $(<"$SH_CTL/docker.log")"
@@ -203,14 +204,14 @@ CONF
 
     CODEO_POOL_TIMEOUT=1 run_hosts
     [[ "$rc" -eq 0 ]] || fail "rc=$rc err=$err"
-    grep -Eq '^local[[:space:]]+eng@host\.docker\.internal:22[[:space:]]+controller[[:space:]]+up[[:space:]]+ok[[:space:]]+0[[:space:]]+linux/amd64[[:space:]]+1\.8\.0$' <<<"$out" || fail "local row: $out"
-    grep -Eq '^down1[[:space:]]+eng@10\.0\.0\.2:22[[:space:]]+worker[[:space:]]+down[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "down1 row: $out"
-    grep -Eq '^slow1[[:space:]]+eng@10\.0\.0\.3:22[[:space:]]+worker[[:space:]]+timeout[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "slow1 row: $out"
-    grep -Eq '^refused1[[:space:]]+eng@10\.0\.0\.4:22[[:space:]]+worker[[:space:]]+refused[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "refused1 row: $out"
-    grep -Eq '^authref[[:space:]]+eng@10\.0\.0\.5:22[[:space:]]+worker[[:space:]]+refused[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "authref row: $out"
-    grep -Eq '^nodock[[:space:]]+eng@10\.0\.0\.6:22[[:space:]]+worker[[:space:]]+up[[:space:]]+unavailable[[:space:]]+-[[:space:]]+linux/amd64[[:space:]]+1\.8\.0$' <<<"$out" || fail "nodock row: $out"
-    grep -Eq '^oldw[[:space:]]+eng@10\.0\.0\.7:22[[:space:]]+worker[[:space:]]+up[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "oldw row: $out"
-    grep -Eq '^stoppedonly[[:space:]]+eng@10\.0\.0\.8:22[[:space:]]+worker[[:space:]]+up[[:space:]]+ok[[:space:]]+3 stopped[[:space:]]+linux/arm64[[:space:]]+1\.8\.0$' <<<"$out" || fail "stoppedonly row: $out"
+    grep -Eq '^local[[:space:]]+eng@host\.docker\.internal:22[[:space:]]+controller[[:space:]]+fallback[[:space:]]+up[[:space:]]+ok[[:space:]]+0[[:space:]]+-[[:space:]]+linux/amd64[[:space:]]+1\.8\.0$' <<<"$out" || fail "local row: $out"
+    grep -Eq '^down1[[:space:]]+eng@10\.0\.0\.2:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+down[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "down1 row: $out"
+    grep -Eq '^slow1[[:space:]]+eng@10\.0\.0\.3:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+timeout[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "slow1 row: $out"
+    grep -Eq '^refused1[[:space:]]+eng@10\.0\.0\.4:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+refused[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "refused1 row: $out"
+    grep -Eq '^authref[[:space:]]+eng@10\.0\.0\.5:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+refused[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "authref row: $out"
+    grep -Eq '^nodock[[:space:]]+eng@10\.0\.0\.6:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+up[[:space:]]+unavailable[[:space:]]+-[[:space:]]+-[[:space:]]+linux/amd64[[:space:]]+1\.8\.0$' <<<"$out" || fail "nodock row: $out"
+    grep -Eq '^oldw[[:space:]]+eng@10\.0\.0\.7:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+up[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" || fail "oldw row: $out"
+    grep -Eq '^stoppedonly[[:space:]]+eng@10\.0\.0\.8:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+up[[:space:]]+ok[[:space:]]+3 stopped[[:space:]]+-[[:space:]]+linux/arm64[[:space:]]+1\.8\.0$' <<<"$out" || fail "stoppedonly row: $out"
 }
 
 t_parallel_probing_finishes_in_one_timeout_window() {
@@ -250,7 +251,7 @@ t_unprobed_when_controller_cannot_use_key() {
         run_hosts
         [[ "$rc" -eq 0 ]] || fail "$case_name: rc=$rc err=$err"
         grep -q '^HOST' <<<"$out" || fail "$case_name: missing table header: $out"
-        grep -Eq '^w1[[:space:]]+eng@10\.0\.0\.2:22[[:space:]]+worker[[:space:]]+unprobed[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" ||
+        grep -Eq '^w1[[:space:]]+eng@10\.0\.0\.2:22[[:space:]]+worker[[:space:]]+primary[[:space:]]+unprobed[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+-$' <<<"$out" ||
             fail "$case_name: missing unprobed row: $out"
         [[ "$err" == "pool: could not probe hosts: "* ]] || fail "$case_name: expected stderr reason, got: $err"
         [[ ! -s "$SH_CTL/gh.log" ]] || fail "$case_name: called gh"
