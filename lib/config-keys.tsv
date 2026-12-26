@@ -137,6 +137,8 @@ gate
 gate.mode
 gate.macHost
 gate.macMode
+gate.linuxHost
+gate.linuxMode
 gate.prReview
 gate.queueLabel
 gate.gatekeeper

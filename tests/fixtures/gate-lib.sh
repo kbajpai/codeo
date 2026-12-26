@@ -108,7 +108,7 @@ gate_setup() {
     export GIT_CONFIG_GLOBAL="$scratch/gitconfig" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
     export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.com
     : >"$GIT_CONFIG_GLOBAL"
-    unset CODEO_GATE_MAC_HOST CODEO_PROJECT_ROOT
+    unset CODEO_GATE_MAC_HOST CODEO_GATE_LINUX_HOST CODEO_PROJECT_ROOT
     rm -rf "$scratch/work" "$scratch/origin.git" "$scratch/stubs" "$scratch/ghstate" "$scratch/root" "$scratch/xdg"
     gate_make_plugin_root
     unset REVIEW_EXIT REVIEW_READY REVIEW_FIFO

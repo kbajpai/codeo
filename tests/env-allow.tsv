@@ -12,6 +12,7 @@ CODEO_INTAKE_BACKOFF	test seam: set to 0 to disable randomized push retry backof
 CODEO_LAUNCH_CAPS	internal default for `home-launch.sh --caps`; named in `home-launch.sh --help`
 CODEO_LAUNCH_HOST	internal default for `home-launch.sh --host`; named in `home-launch.sh --help`
 CODEO_LAUNCH_RUNTIME	internal default for `home-launch.sh --runtime`; named in `home-launch.sh --help`
+CODEO_LINUX_KILL_GRACE	test seam: tenths of a second `gate-linux.sh` waits after SIGTERM before escalating to SIGKILL (default 30); tests shorten it
 CODEO_LIVE_CONFIRMED_TTL_SECONDS	tuning/test seam: seconds a `codeo-live-confirmed` entry in `lock.sh` stays valid before expiring (default 86400)
 CODEO_MAC_KILL_GRACE	test seam: tenths of a second `gate-mac.sh` waits after SIGTERM before escalating to SIGKILL (default 30); tests shorten it
 CODEO_MEMINFO	test seam: file `codeo-host.sh` reads the memory size from (default `/proc/meminfo`)
@@ -20,6 +21,7 @@ CODEO_OVERRIDE_TTL_DAYS	tuning/test seam: days a recorded owner override in `ini
 CODEO_PLUGINS_FILE	test seam: replaces `~/.claude/plugins/installed_plugins.json` in `doctor.sh`
 CODEO_PLUGIN_BASE	test seam: stands in for `https://github.com` in `lib/codename.sh`; tests point it at local bare repositories
 CODEO_PLUGIN_ROOT	set by `lib/env.sh` for the scripts; not a setting
+CODEO_PROC_LOADAVG	test seam: file `codeo-serve.sh` reads the 1-minute CPU load average from on Linux (default `/proc/loadavg`)
 CODEO_PROC_VERSION	test seam: file `codeo-serve.sh` reads to tell WSL2 from Linux (default `/proc/version`)
 CODEO_PROJECT_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROMPT_TTY	test seam: stands in for a terminal in `lib/prompt.sh`

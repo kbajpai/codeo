@@ -89,11 +89,15 @@
 #                           sent to Google; agy is not confined to it either way; default false), mapRepos (a
 #                           JSON list of further local repositories the map point exports, sent to Google; default []);
 #                           claude, the read-only headless `claude -p` reviewer (command default claude, same keys)
-#   gate{mode,macHost,macMode,prReview,queueLabel,gatekeeper,appId,requireApproval,allowHostRunner}  optional; the local merge queue (scripts/gate.sh): mode is github
+#   gate{mode,macHost,macMode,linuxHost,linuxMode,prReview,queueLabel,gatekeeper,appId,requireApproval,allowHostRunner}  optional; the local merge queue (scripts/gate.sh): mode is github
 #                           (default) or local (the gatekeeper validates and merges queued pull requests on this
 #                           machine; doctor keeps verifying rulesets when available on the repository plan), macHost an ssh host (a stateless Mac; the
 #                           environment variable CODEO_GATE_MAC_HOST overrides it), macMode off, advisory or required
-#                           (default required with a host, else off), prReview off (default), advisory or required
+#                           (default required with a host, else off), linuxHost an ssh host (or "pool" to pick a
+#                           healthy Linux worker from pool.conf; CODEO_GATE_LINUX_HOST overrides it) for offloading
+#                           Linux host/container suites in parallel with macHost, linuxMode off, optional (fall back
+#                           to local execution when unreachable) or required (default required with a linuxHost, else
+#                           off), prReview off (default), advisory or required
 #                           (either sends the trial tree to Google), queueLabel the label that queues a pull request
 #                           (default ready-to-merge), gatekeeper an optional GitHub login whose `<!-- codeo-gate -->`
 #                           comments are trusted (when unset, any repository writer/maintainer/admin is accepted),
@@ -104,7 +108,7 @@
 #                           else false), allowHostRunner an optional bool (default false) explicitly opting in to
 #                           runner: "host" suites when requireApproval is active in a multi-developer repository.
 #                           A person's own ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json (keys mode, macHost, macMode,
-#                           prReview, under their lowercase owner/name) overrides these per user; lib/gate-user.sh reads it
+#                           linuxHost, linuxMode, prReview, under their lowercase owner/name) overrides these per user; lib/gate-user.sh reads it
 #   wiki{publish}           optional; publish is a bool, default false: true lets /codeo:docs wiki publish the generated user wiki. Not the wiki entry of modules[]
 #   modules[]               optional modules the project enables
 #   plugin{repo,ref,sha,allow[]}  optional; the codeo plugin this project pins: repo (owner/name), ref (a vN.N.N tag), sha (40 hex: the commit the tag must resolve to) and allow[] (repos the default branch permits, default just its own plugin.repo); read by the dev container's plugins.sh

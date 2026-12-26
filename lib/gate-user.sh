@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The per-user layer of the gate's settings: ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json, one object per
-# lowercase "<owner>/<name>" holding any of mode, macHost, macMode, prReview. Source it (scripts/gate.sh does,
+# lowercase "<owner>/<name>" holding any of mode, macHost, macMode, linuxHost, linuxMode, prReview. Source it (scripts/gate.sh does,
 # after lib/env.sh); it defines functions only. Messages go to stderr and start "codeo gate: ".
 #
 #   gate_user_file               prints the file's path; returns 1 when XDG_CONFIG_HOME and HOME are both empty
@@ -48,6 +48,10 @@ gate_check_value() {
         [[ $v == off || $v == advisory || $v == required ]] ||
             { printf 'gate.macMode must be "off", "advisory" or "required", not "%s"\n' "$v"; return 1; }
         ;;
+    linuxMode)
+        [[ $v == off || $v == optional || $v == required ]] ||
+            { printf 'gate.linuxMode must be "off", "optional" or "required", not "%s"\n' "$v"; return 1; }
+        ;;
     prReview)
         [[ $v == off || $v == advisory || $v == required ]] ||
             { printf 'gate.prReview must be "off", "advisory" or "required", not "%s"\n' "$v"; return 1; }
@@ -55,12 +59,15 @@ gate_check_value() {
     macHost)
         [[ $v != -* ]] || { printf 'gate.macHost must not start with "-" (it is passed to ssh): %s\n' "$v"; return 1; }
         ;;
+    linuxHost)
+        [[ $v != -* ]] || { printf 'gate.linuxHost must not start with "-" (it is passed to ssh): %s\n' "$v"; return 1; }
+        ;;
     queueLabel)
         printf 'queueLabel is repository-wide; set it in .codeo/config.json\n'
         return 1
         ;;
     *)
-        printf '%s is not a per-user setting (per-user: mode, macHost, macMode, prReview)\n' "$key"
+        printf '%s is not a per-user setting (per-user: mode, macHost, macMode, linuxHost, linuxMode, prReview)\n' "$key"
         return 1
         ;;
     esac
@@ -164,7 +171,7 @@ gate_user_set() {
 gate_user_unset() {
     local gu_file gu_key key=$1 why
     case $key in
-    mode | macHost | macMode | prReview) ;;
+    mode | macHost | macMode | linuxHost | linuxMode | prReview) ;;
     *)
         why=$(gate_check_value "$key" x) || true
         echo "codeo gate: $why" >&2
@@ -191,7 +198,7 @@ gate_user_show() {
     gu_key=$(gate_user_repo_key) || { echo "codeo gate: no usable repo.owner and repo.name in .codeo/config.json" >&2; return 2; }
     _gate_user_structure || return 2
     echo "file=$gu_file"
-    for k in mode macHost macMode prReview; do
+    for k in mode macHost macMode linuxHost linuxMode prReview; do
         rc=0
         v=$(_gate_user_value "$k") || rc=$?
         case $rc in

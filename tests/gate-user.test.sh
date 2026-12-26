@@ -66,7 +66,11 @@ t_config_set_refuses_bad_values_and_unknown_keys() {
     assert_contains "queueLabel msg" 'queueLabel is repository-wide; set it in .codeo/config.json' "$err"
     user_run b config set colour red
     assert_eq "colour rc" 2 "$rc"
-    assert_contains "colour msg" "per-user: mode, macHost, macMode, prReview" "$err"
+    assert_contains "colour msg" "per-user: mode, macHost, macMode, linuxHost, linuxMode, prReview" "$err"
+    user_run b config set linuxMode maybe
+    assert_eq "linuxMode rc" 2 "$rc"
+    user_run b config set linuxHost -oProxyCommand=x
+    assert_eq "linuxHost rc" 2 "$rc"
     user_run b config set mode ""
     assert_eq "empty rc" 2 "$rc"
     [[ ! -e $(ufile b) ]] || { echo "FAIL: $case_desc — a refusal created the file"; failures=$((failures + 1)); }
@@ -246,21 +250,23 @@ t_no_user_file_changes_nothing() {
     gate_setup '{"mode":"local","macHost":"studio","macMode":"advisory"}'
     user_run n settings
     assert_eq "rc" 0 "$rc"
-    assert_eq "settings" $'mode=local\nmacHost=studio\nmacMode=advisory\nprReview=off\nlabel=ready-to-merge' "$out"
+    assert_eq "settings" $'mode=local\nmacHost=studio\nmacMode=advisory\nlinuxHost=\nlinuxMode=off\nprReview=off\nlabel=ready-to-merge' "$out"
     gate_setup
     user_run n settings
-    assert_eq "defaults" $'mode=github\nmacHost=\nmacMode=off\nprReview=off\nlabel=ready-to-merge' "$out"
+    assert_eq "defaults" $'mode=github\nmacHost=\nmacMode=off\nlinuxHost=\nlinuxMode=off\nprReview=off\nlabel=ready-to-merge' "$out"
 }
 
 t_user_layer_beats_the_repository_per_key() {
-    gate_setup '{"mode":"github","macMode":"off","prReview":"off","queueLabel":"shipit"}'
+    gate_setup '{"mode":"github","macMode":"off","linuxMode":"off","prReview":"off","queueLabel":"shipit"}'
     user_run o config set mode local
     user_run o config set macHost studio
     user_run o config set macMode advisory
+    user_run o config set linuxHost pool
+    user_run o config set linuxMode required
     user_run o config set prReview advisory
     user_run o settings
     assert_eq "rc" 0 "$rc"
-    assert_eq "settings" $'mode=local\nmacHost=studio\nmacMode=advisory\nprReview=advisory\nlabel=shipit' "$out"
+    assert_eq "settings" $'mode=local\nmacHost=studio\nmacMode=advisory\nlinuxHost=pool\nlinuxMode=required\nprReview=advisory\nlabel=shipit' "$out"
 }
 
 t_switching_back_restores_the_repository_default() {
@@ -291,10 +297,10 @@ t_sources_flag_names_where_each_value_came_from() {
     user_run r config set mode local
     user_run r settings --sources
     assert_eq "rc" 0 "$rc"
-    assert_eq "sources" $'mode=local (user)\nmacHost=studio (repo)\nmacMode=required (default)\nprReview=off (default)\nlabel=shipit (repo)' "$out"
+    assert_eq "sources" $'mode=local (user)\nmacHost=studio (repo)\nmacMode=required (default)\nlinuxHost= (default)\nlinuxMode=off (default)\nprReview=off (default)\nlabel=shipit (repo)' "$out"
     gate_setup '{"mode":"local"}'
     user_run r2 settings --sources
-    assert_eq "defaults" $'mode=local (repo)\nmacHost= (default)\nmacMode=off (default)\nprReview=off (default)\nlabel=ready-to-merge (default)' "$out"
+    assert_eq "defaults" $'mode=local (repo)\nmacHost= (default)\nmacMode=off (default)\nlinuxHost= (default)\nlinuxMode=off (default)\nprReview=off (default)\nlabel=ready-to-merge (default)' "$out"
 }
 
 t_settings_refuses_other_arguments() {

@@ -18,6 +18,7 @@
 | [The codeo/gate status and ruleset](#the-codeogate-status-and-ruleset) | The commit status, the required check, turning it on, switching modes for the repository |
 | [What runs from where](#what-runs-from-where) | Which copy of each script runs, and who may queue a pull request |
 | [The Mac](#the-mac) | What is sent, what counts as infrastructure |
+| [Remote Linux worker](#remote-linux-worker) | Offloading Linux suites (`gate.linuxHost`, `gate.linuxMode`, `pool` auto-selection) |
 | [The agy review](#the-agy-review) | The standing consent |
 | [The queue](#the-queue) | Order, head-of-line blocking |
 | [Running it under systemd](#running-it-under-systemd) | A `.service` and a `.timer` for `codeo gate next` |
@@ -61,7 +62,7 @@ The gatekeeper is a Linux machine with:
 - `git`, `gh` (logged in as someone who may merge and may write commit statuses) and `jq`,
 - `docker`, only when at least one suite uses `runner: "container"`,
 - any host suite's declared `suites[].preflight` prerequisite (for example, `bash tools/shellcheck.sh --check-host` in `kbajpai/codeo`, where a missing or mismatched tool exits 4 without touching the PR and `/codeo:doctor` reports it on the `gate` row; projects with no shellcheck preflight do not need `shellcheck` installed),
-- `tar` and `ssh`, only when `gate.macMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes only the tools required by the project's configured runners/suites. These probes, suite preflights, and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
+- `tar` and `ssh`, only when `gate.macMode` or `gate.linuxMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes only the tools required by the project's configured runners/suites. These probes, suite preflights, and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
 
 The Mac, only if you configure a `runner: "macos"` suite and `gate.macMode` is not `off`, needs `git`, `flock` (Homebrew: `brew install flock`), bash 4.3 or later (Homebrew: `brew install bash`), any toolchain your macOS suite runs (for example Xcode), and an SSH key the gatekeeper can log in with. It holds no GitHub credential and unpacks a fresh checkout for every PR; optional `suites[].cacheDirs` persist under `${XDG_CACHE_HOME:-$HOME/.cache}/codeo-gate/<repo>/<suite>/` (exported as `CODEO_GATE_CACHE_DIR`) without leaking git working-tree state between PRs. A PR whose changed files do not match any `macos` suite's `paths` skips SSH dispatch completely.
 
@@ -74,8 +75,8 @@ Put the keys in `.codeo/config.json` under `gate` (the full table is in [Configu
 ```
 
 - `gate.mode`: `github` (the default) or `local`; the repository's default, which your own setting overrides (see [Switching modes, per user](#switching-modes-per-user)). `run` (without `--dry-run`), `next` and `watch` refuse with exit 2 unless the effective mode is `local`; `--dry-run`, `queue`, `unqueue`, `status` and `settings` always work (and `queue`, `unqueue` and `status` need only `gh`, `git` and `jq`, not Linux-only `flock`/`setsid` or `tar`, so they work on macOS and in dev containers).
-- `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
-- `gate.macHost`, `gate.macMode` and `gate.prReview` are likewise defaults that your own setting overrides. `CODEO_GATE_MAC_HOST` overrides `macHost`, yours and the repository's, for one run.
+- `gate.macHost`, `gate.macMode` (`off`, `advisory`, `required`; the default is `required` when a Mac host is set and `off` otherwise), `gate.linuxHost`, `gate.linuxMode` (`off`, `optional`, `required`; the default is `optional` when a Linux host is set and `off` otherwise), `gate.prReview` (`off`, `advisory`, `required`), `gate.queueLabel`.
+- `gate.macHost`, `gate.macMode`, `gate.linuxHost`, `gate.linuxMode` and `gate.prReview` are likewise defaults that your own setting overrides. `CODEO_GATE_MAC_HOST` overrides `macHost` and `CODEO_GATE_LINUX_HOST` overrides `linuxHost`, yours and the repository's, for one run.
 
 Check the setup with `codeo gate status`, which prints the effective settings, who holds the lock and what is queued, and with `/codeo:doctor`, whose `gate` row appears when the effective mode (your own, else `gate.mode`) is `local`, and prints as `fail` for an invalid mode value (any value but `github` or `local`), an unusable user file, or a multi-developer repository (`gate.requireApproval` active) using `runner: "host"` without `gate.allowHostRunner: true`; inside a container or sandbox it prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`, because the gatekeeper's tools and the Mac belong to the host. With the committed `gate.mode` `local`, `/codeo:doctor` keeps all ruleset checks active (`ruleset` verifies `codeo/gate` and optional `gate.appId`, while `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches`, `ruleset-tags`, `ruleset-claims`, and `commit-signing` remain enforced, degrading to `unverified` only on GitHub Free private-repository HTTP 403 responses).
 
@@ -87,7 +88,7 @@ Check the setup with `codeo gate status`, which prints the effective settings, w
 { "acme/widgets": { "mode": "local", "macHost": "mini", "macMode": "advisory", "prReview": "off" } }
 ```
 
-The four per-user keys are `mode`, `macHost`, `macMode` and `prReview`, with the same allowed values as their `gate.*` namesakes. `queueLabel` stays repository-wide, because the label is a hand-over between people. The file is created with mode `0600`. The `codeo/` directory is created with mode `0700` when it does not exist, and an existing directory keeps its mode. The entry for another repository is never changed.
+The six per-user keys are `mode`, `macHost`, `macMode`, `linuxHost`, `linuxMode` and `prReview`, with the same allowed values as their `gate.*` namesakes. `queueLabel` stays repository-wide, because the label is a hand-over between people. The file is created with mode `0600`. The `codeo/` directory is created with mode `0700` when it does not exist, and an existing directory keeps its mode. The entry for another repository is never changed.
 
 | Command | What it does |
 |---|---|
@@ -101,10 +102,10 @@ To become a gatekeeper, run `codeo gate config set mode local`, and add `macHost
 
 Each setting comes from one of four sources, shown beside it by `--sources` and `status`:
 
-- `env`: `CODEO_GATE_MAC_HOST`, for `macHost` only, for one run.
+- `env`: `CODEO_GATE_MAC_HOST` (for `macHost`) or `CODEO_GATE_LINUX_HOST` (for `linuxHost`), for one run.
 - `user`: your own setting.
 - `repo`: `gate.*` in `.codeo/config.json`.
-- `default`: the built-in default. A `macMode` that is derived (`required` with a host, else `off`) has the source `default`.
+- `default`: the built-in default. A `macMode` that is derived (`required` with a host, else `off`) or a `linuxMode` that is derived (`optional` with a host, else `off`) has the source `default`.
 
 ```mermaid
 flowchart TD
@@ -284,6 +285,31 @@ Only four outcomes are infrastructure, which retries the pull request (exit 4 un
 - Set the host with `codeo gate config set macHost <host>` for yourself, or `gate.macHost` in `.codeo/config.json` for everyone (or `CODEO_GATE_MAC_HOST` for one run); `/codeo:doctor`'s `gate` row probes it with the same `ssh` check on the host (inside a container the row skips it).
 
 What runs there is the matched `macos` suites (in codeo's own repository, `tests/mac-check.sh`). With `gate.macMode` `advisory`, a Mac failure or an unreachable Mac prints one line on stderr, `codeo gate: mac (advisory): <kind> (exit <rc>); not blocking`, and the merge is not stopped, so read the output and not only the exit status.
+
+## Remote Linux worker
+
+When your gatekeeper runs on slower hardware (or a light controller host), `gate.linuxHost` and `gate.linuxMode` offload Linux `host` and `container` suites over SSH to a faster Linux worker while keeping `gate.macHost` (`macos` suites) running in parallel:
+
+```bash
+# Target a specific fast Linux host (falls back locally if offline/booted into Windows)
+codeo gate config set linuxHost eng@i9-desktop.lan
+codeo gate config set linuxMode optional
+
+# Or auto-select the least-loaded healthy Linux worker from pool.conf
+codeo gate config set linuxHost pool
+codeo gate config set linuxMode optional
+
+# Override for a single run
+CODEO_GATE_LINUX_HOST=eng@i9-desktop.lan codeo gate run 42 --dry-run
+```
+
+- **`gate.linuxHost`**: an SSH host alias, `user@host[:port]`, or `pool` (which invokes `codeo-pool.sh pick --linux-worker --format target` to select the least-loaded healthy non-local Linux worker from `pool.conf`). Values starting with `-` are refused.
+- **`gate.linuxMode`**:
+  - `off` (default when `linuxHost` is unset): run Linux suites locally on the gatekeeper.
+  - `optional` (default when `linuxHost` is set): attempt to offload Linux suites to the remote Linux worker; if `pool` finds no healthy Linux worker or SSH/worker infrastructure fails (`exit 255`, `3`, `124`, `137`), print a clear diagnostic notice on stderr and fall back seamlessly to local execution on the gatekeeper. A real PR test failure on the remote worker (`exit 1`) still fails the PR without re-running locally.
+  - `required`: require the remote Linux worker; missing `linuxHost`, an unreachable worker, timeout, or missing remote prerequisite fails closed with exit `4` (infrastructure — queue label kept, nothing merged).
+- **Security and isolation (`scripts/gate-linux.sh`)**: mirrors `scripts/gate-mac.sh`. The gatekeeper streams a single tar archive containing `repo.bundle` (both `refs/codeo-gate/base` and `refs/codeo-gate/trial`), `suites.tsv`, `trusted-config.json` (from `$main_wt`), and the gatekeeper's own `gate-linux.sh` over SSH (`-o BatchMode=yes -o ForwardAgent=no -o ClearAllForwardings=yes`). No GitHub credentials are sent. On the worker, `gate-linux.sh` unpacks into a fresh `mktemp -d` directory, acquires an exclusive per-`<repo-slug>/<suite>` `flock`, runs `host` suites under the same strict `env -i` allowlist and `container` suites with base-branch Dockerfiles (unless `--allow-pr-dockerfile` was passed) and hardened flags (`--cap-drop=ALL --security-opt=no-new-privileges --pids-limit=512`), remaps PR exit codes `3, 124, 137, 255 -> 1` so a PR cannot spoof an outage, and cleans up all temporary files and containers on exit or disconnect.
+- **`/codeo:doctor`**: when `gate.linuxMode != off`, the `gate` row probes `gate.linuxHost` (or `pool` selection) over SSH (`-o ForwardAgent=no -o ClearAllForwardings=yes --`) and reports whether the remote Linux worker is reachable (`fail` under `required`, warning note under `optional`).
 
 ## The agy review
 

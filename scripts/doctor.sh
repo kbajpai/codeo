@@ -1357,15 +1357,19 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
     else
         gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
         gate_macmode=$(sed -n 's/^macMode=//p' <<<"$gate_set")
+        gate_linuxhost=$(sed -n 's/^linuxHost=//p' <<<"$gate_set")
+        gate_linuxmode=$(sed -n 's/^linuxMode=//p' <<<"$gate_set")
         gate_has_container=0
         gate_need_mac=0
+        gate_need_linux=0
+        gate_need_tar=0
         if jq -e '[.suites[]? | select((.runner // "host") == "container")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
             gate_has_container=1
         fi
         for r in flock setsid git gh jq; do
             command -v "$r" >/dev/null 2>&1 || gate_miss+=("$r")
         done
-        if [[ $gate_has_container -eq 1 ]]; then
+        if [[ $gate_has_container -eq 1 && $gate_linuxmode != required ]]; then
             gate_found+=(docker)
             command -v docker >/dev/null 2>&1 || gate_miss+=(docker)
         fi
@@ -1374,9 +1378,20 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
             if jq -e '[.suites[]? | select((.runner // "host") == "macos")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 \
                 || ! jq -e '(.suites // []) | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
                 gate_need_mac=1
-                gate_found+=(tar)
-                command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
+                gate_need_tar=1
             fi
+        fi
+        # tar and ssh are also needed when gate.linuxMode is not off AND (a non-macos suite is configured, or no suites yet).
+        if [[ $gate_linuxmode != off ]]; then
+            if jq -e '[.suites[]? | select((.runner // "host") != "macos")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1 \
+                || ! jq -e '(.suites // []) | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+                gate_need_linux=1
+                gate_need_tar=1
+            fi
+        fi
+        if [[ $gate_need_tar -eq 1 ]]; then
+            gate_found+=(tar)
+            command -v tar >/dev/null 2>&1 || gate_miss+=(tar)
         fi
         gate_has_preflight=$(jq -r '[.suites[]? | select((.runner // "host") == "host" and (.preflight // "") != "")] | length' "$CODEO_STATE_DIR/config.json" 2>/dev/null || echo 0)
         gate_preflight_skipped=0
@@ -1385,40 +1400,96 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         elif ! setsid --wait true >/dev/null 2>&1 </dev/null; then
             # --wait (util-linux 2.24 or later), probed as gate.sh does
             report fail gate "setsid --wait is required (util-linux 2.24 or later)"
-        elif [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 1 ]] && ! gate_pre_err=$(gate_host_preflight_check); then
+        elif [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 1 && $gate_linuxmode != required ]] && ! gate_pre_err=$(gate_host_preflight_check); then
             report fail gate "$gate_pre_err"
         else
             gate_tools_str=$(printf '%s, ' "${gate_found[@]}")
             gate_tools_str="${gate_tools_str%, }"
             gate_tail=""
-            if [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 0 ]]; then
+            if [[ ${gate_has_preflight:-0} -gt 0 && $run_probes -eq 0 && $gate_linuxmode != required ]]; then
                 gate_preflight_skipped=1
                 gate_tail="; suite preflight skipped (read-only; pass --run-probes to run)"
             fi
             [[ -n $(codeo_timeout_bin) ]] || gate_tail="${gate_tail}; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
-            gate_ok_status=ok
-            [[ $gate_preflight_skipped -eq 0 ]] || gate_ok_status=unverified
-            if [[ $gate_macmode == off ]]; then
-                report "$gate_ok_status" gate "local; $gate_tools_str found; no Mac$gate_tail"
-            elif [[ $gate_need_mac -eq 0 ]]; then
-                report "$gate_ok_status" gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)$gate_tail"
-            elif ! command -v ssh >/dev/null 2>&1; then
-                gate_msg="ssh is not installed (macMode $gate_macmode)"
-                gate_mac_state=bad
-            else
-                gate_probe_bin=$(codeo_timeout_bin)
-                ui_step_start "ssh" "probing $gate_host..."
-                if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$gate_host" true >/dev/null 2>&1 </dev/null; then
-                    ui_step_done "ssh" "$gate_host reachable"
-                    report "$gate_ok_status" gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
+            gate_linux_tail=""
+            gate_linux_state=ok
+            gate_linux_msg=""
+            if [[ $gate_linuxmode != off && $gate_need_linux -eq 1 ]]; then
+                if [[ $gate_linuxhost == pool ]]; then
+                    gate_pscript=""
+                    for gate_pd in "${CODEO_SERVE_HOME:-}" "${CODEO_HOME:-}" "${HOME:-}/codeo" "${XDG_DATA_HOME:-${HOME:-}/.local/share}/codeo" "$CODEO_PLUGIN_ROOT/.devcontainer"; do
+                        [[ -n $gate_pd && -f "$gate_pd/codeo-pool.sh" ]] && { gate_pscript="$gate_pd/codeo-pool.sh"; break; }
+                    done
+                    if [[ -z $gate_pscript ]]; then
+                        gate_linux_state=bad
+                        gate_linux_msg="linuxHost is pool but codeo-pool.sh is not installed (linuxMode $gate_linuxmode)"
+                    elif gate_lp_out=$(bash "$gate_pscript" pick --linux-worker --format target 2>/dev/null </dev/null) && [[ -n $gate_lp_out ]]; then
+                        gate_linux_tail="; linux pool worker ${gate_lp_out%%$'\t'*} ready (linuxMode $gate_linuxmode)"
+                    else
+                        gate_linux_state=bad
+                        gate_linux_msg="no healthy Linux pool worker available (linuxMode $gate_linuxmode)"
+                    fi
+                elif ! command -v ssh >/dev/null 2>&1; then
+                    gate_linux_state=bad
+                    gate_linux_msg="ssh is not installed (linuxMode $gate_linuxmode)"
                 else
-                    ui_step_fail "ssh" "$gate_host did not answer"
-                    gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
-                    gate_mac_state=bad
+                    gate_lprobe_bin=$(codeo_timeout_bin)
+                    gate_ltarget=$gate_linuxhost
+                    gate_lport=22
+                    if [[ $gate_ltarget == *@*:* ]]; then
+                        gate_lrest=${gate_ltarget#*@}
+                        if [[ $gate_lrest != *:*:* ]]; then
+                            gate_lp=${gate_lrest#*:}
+                            if [[ $gate_lp =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$gate_lp <= 65535)); then
+                                gate_ltarget="${gate_ltarget%%@*}@${gate_lrest%%:*}"
+                                gate_lport=$((10#$gate_lp))
+                            fi
+                        fi
+                    fi
+                    gate_lssh_args=(-o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes)
+                    [[ $gate_lport == 22 ]] || gate_lssh_args+=(-p "$gate_lport")
+                    ui_step_start "ssh" "probing $gate_linuxhost..."
+                    if ${gate_lprobe_bin:+"$gate_lprobe_bin" 20} ssh "${gate_lssh_args[@]}" -- "$gate_ltarget" true >/dev/null 2>&1 </dev/null; then
+                        ui_step_done "ssh" "$gate_linuxhost reachable"
+                        gate_linux_tail="; $gate_linuxhost answers ssh (linuxMode $gate_linuxmode)"
+                    else
+                        ui_step_fail "ssh" "$gate_linuxhost did not answer"
+                        gate_linux_state=bad
+                        gate_linux_msg="$gate_linuxhost does not answer ssh (linuxMode $gate_linuxmode)"
+                    fi
                 fi
             fi
-            if [[ $gate_mac_state == bad ]]; then
-                if [[ $gate_macmode == required ]]; then report fail gate "$gate_msg"; else report unverified gate "$gate_msg"; fi
+            gate_ok_status=ok
+            [[ $gate_preflight_skipped -eq 0 ]] || gate_ok_status=unverified
+            if [[ $gate_linux_state == bad && $gate_linuxmode == required ]]; then
+                report fail gate "$gate_linux_msg"
+            else
+                if [[ $gate_linux_state == bad ]]; then
+                    gate_ok_status=unverified
+                    gate_linux_tail="; $gate_linux_msg (falling back to local)"
+                fi
+                if [[ $gate_macmode == off ]]; then
+                    report "$gate_ok_status" gate "local; $gate_tools_str found; no Mac${gate_linux_tail}${gate_tail}"
+                elif [[ $gate_need_mac -eq 0 ]]; then
+                    report "$gate_ok_status" gate "local; $gate_tools_str found; no macos suite configured (macHost $gate_host skipped)${gate_linux_tail}${gate_tail}"
+                elif ! command -v ssh >/dev/null 2>&1; then
+                    gate_msg="ssh is not installed (macMode $gate_macmode)"
+                    gate_mac_state=bad
+                else
+                    gate_probe_bin=$(codeo_timeout_bin)
+                    ui_step_start "ssh" "probing $gate_host..."
+                    if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$gate_host" true >/dev/null 2>&1 </dev/null; then
+                        ui_step_done "ssh" "$gate_host reachable"
+                        report "$gate_ok_status" gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)${gate_linux_tail}${gate_tail}"
+                    else
+                        ui_step_fail "ssh" "$gate_host did not answer"
+                        gate_msg="$gate_host does not answer ssh (macMode $gate_macmode)"
+                        gate_mac_state=bad
+                    fi
+                fi
+                if [[ $gate_mac_state == bad ]]; then
+                    if [[ $gate_macmode == required ]]; then report fail gate "$gate_msg"; else report unverified gate "$gate_msg"; fi
+                fi
             fi
         fi
     fi

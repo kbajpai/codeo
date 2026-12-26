@@ -1,4 +1,4 @@
-.\" codeo-template: 129
+.\" codeo-template: 130
 .TH CODEO 1 "2026-12-26" "codeo 1.10.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -486,7 +486,13 @@ base branch, what chose it, its \fBCODEO_HOME\fR and its checkout path.
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR|\fBsync\fR
 .br
 \fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR] \c
-[\fB\-\-caps\fR \fIc1,c2,...\fR]
+[\fB\-\-caps\fR \fIc1,c2,...\fR] [\fB\-\-priority\fR \fIN\fR] \c
+[\fB\-\-max\-containers\fR \fIN\fR] [\fB\-\-max\-load\fR \fIN\fR] \c
+[\fB\-\-fallback\fR|\fB\-\-active\fR]
+.br
+\fBcodeo serve set\fR \fIname\fR|\fBlocal\fR \c
+[\fB\-\-priority\fR \fIN\fR] [\fB\-\-max\-containers\fR \fIN\fR] \c
+[\fB\-\-max\-load\fR \fIN\fR] [\fB\-\-fallback\fR|\fB\-\-active\fR]
 .br
 \fBcodeo serve remove\fR \fIname\fR
 .br
@@ -529,10 +535,15 @@ when the host has none and refuses when the host records another.
 It also registers on the new host the projects this controller knows,
 and warns when it cannot.
 .IP
-\fBremove\fR takes a host out and \fBhosts\fR probes every configured host in
-parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR)
+\fBremove\fR takes a host out, \fBset\fR updates scheduling metadata
+(\fB\-\-priority\fR, \fB\-\-max\-containers\fR, \fB\-\-max\-load\fR,
+\fB\-\-fallback\fR, \fB\-\-active\fR) for \fBlocal\fR or an enrolled worker
+and re\-syncs the serve volume, and \fBhosts\fR probes every configured host in
+parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR
+and \fBCODEO_POOL_CONNECT_TIMEOUT\fR)
 and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR,
-\fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR),
+\fBTIER\fR, \fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBLOAD\fR,
+\fBPLATFORM\fR, \fBCODEO\fR),
 \fBlocal\fR first; \fBSTATUS\fR is \fBup\fR, \fBtimeout\fR, \fBrefused\fR,
 \fBdown\fR or \fBunprobed\fR (when the controller cannot run the probe,
 with the reason on stderr).
@@ -540,9 +551,23 @@ with the reason on stderr).
 \fIuser\fR@\fIaddress\fR:\fIport\fR" line per host without probing,
 with "[\fIc1,c2\fR]" after it when the host has capability tags.
 .IP
+When a pool contains healthy workers, scheduling (\fBcodeo go\fR,
+\fBhome\-launch.sh\fR, \fBcodeo\-pool.sh pick\fR, and \fBcodeo issue\fR
+when the controller is explicitly set to \fB\-\-fallback\fR) prefers
+matching primary workers ordered by priority (lower first; workers default
+to 10) and live load (normalized 1\-minute CPU load plus running container
+count), skipping unreachable or dual\-boot offline workers quickly and
+spilling over to \fBlocal\fR (fallback tier, default priority 100 when
+workers exist) with a notice only when no matching primary worker is
+available under its configured \fBmax_containers\fR and \fBmax_load\fR
+thresholds.
+Passing \fB\-\-host\fR \fIname\fR (including \fBlocal\fR) always targets
+that host directly regardless of tier.
+.IP
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_SERVE_HOME\fR,
 see \fBENVIRONMENT\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR
-[caps=\fIc1,c2\fR]" line per host, kept by \fBcodeo\-pool.sh\fR;
+[caps=\fIc1,c2\fR] [priority=\fIN\fR] [role=\fIprimary|fallback|active\fR]
+[max_containers=\fIN\fR] [max_load=\fIN\fR]" line per host, kept by \fBcodeo\-pool.sh\fR;
 \fIname\fR is a lowercase letter, then lowercase letters, digits and \-,
 at most 24 characters, and \fBlocal\fR is the home machine's own name.
 Each capability tag matches \fB^[a\-z][a\-z0\-9_\-]{0,23}$\fR,
@@ -598,7 +623,9 @@ None of them is run by hand.
 .IP
 A local, serialized merge queue:
 it validates a pull request against a fresh trial merge with the configured base
-branch on origin on this machine, optionally on a Mac over ssh,
+branch on origin on this machine, or on a remote Linux worker over ssh
+(\fBgate.linuxHost\fR / \fBgate.linuxMode\fR), optionally on a Mac over ssh
+in parallel,
 and merges it with \fBgh pr merge \-\-squash\fR, one pull request at a time.
 It runs \fBscripts/gate.sh\fR of the installed codeo plugin
 (found through \fBCODEO_ROOT\fR, else the plugin registry)
@@ -639,15 +666,18 @@ Prints the effective settings, who holds the lock and what is queued.
 \fBsettings\fR
 Prints the effective \fBgate.*\fR settings, one key=value per line.
 With \fB\-\-sources\fR, each line ends with the source of its value (\fBenv\fR,
-\fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR,
-for \fBmacHost\fR only).
+\fBuser\fR, \fBrepo\fR or \fBdefault\fR; \fBenv\fR is \fBCODEO_GATE_MAC_HOST\fR
+for \fBmacHost\fR and \fBCODEO_GATE_LINUX_HOST\fR for \fBlinuxHost\fR).
 .TP
 \fBconfig set\fR \fIkey\fR \fIvalue\fR
 Write your own setting for this repository:
 \fBmode\fR (\fBgithub\fR or \fBlocal\fR),
 \fBmacHost\fR (a host that does not begin with \-),
 \fBmacMode\fR or \fBprReview\fR
-(\fBoff\fR, \fBadvisory\fR or \fBrequired\fR).
+(\fBoff\fR, \fBadvisory\fR or \fBrequired\fR),
+\fBlinuxHost\fR (a host, \fIuser\fR@\fIhost\fR[:\fIport\fR], or \fBpool\fR
+to auto\-select a healthy Linux worker from \fBpool.conf\fR),
+or \fBlinuxMode\fR (\fBoff\fR, \fBoptional\fR or \fBrequired\fR).
 .TP
 \fBconfig unset\fR \fIkey\fR
 Remove one, so the repository's \fBgate.*\fR applies again.
@@ -867,6 +897,10 @@ or \fB1.0.13\fR).
 End of options; an argument after it that begins with \- is a usage error
 (every command except \fBhelp\fR).
 .TP
+\fB\-\-active\fR
+Mark \fBlocal\fR or a worker as active primary scheduling tier
+(\fBserve add\fR, \fBserve set\fR).
+.TP
 \fB\-\-allow\-branch\-container\fR
 Build \fB.devcontainer/Dockerfile\fR, run \fB.devcontainer/scripts/*\fR,
 or read \fB.sbx/claude\-image\fR from the unmerged issue branch instead
@@ -926,6 +960,11 @@ The engine for this run (\fBhome\fR, \fBissue\fR, \fBgo\fR),
 over \fBCODEO_HOST_MODE\fR and the engine \fBcodeo engine\fR saved.
 \fB\-\-sandbox\fR is refused with \fBagy\fR.
 .TP
+\fB\-\-fallback\fR
+Mark \fBlocal\fR or a worker as fallback tier, used only when no matching
+primary worker is available under its configured thresholds
+(\fBserve add\fR, \fBserve set\fR).
+.TP
 \fB\-\-force\fR
 Remove even when the container, sandbox or worktree holds unsaved work
 (\fBrm\fR),
@@ -940,6 +979,15 @@ Start on that pool host (\fBlocal\fR is this machine); not for a sandbox
 \fB\-\-interval\fR \fIseconds\fR
 With \fBgate watch\fR: seconds to pause after an idle or errored cycle
 (default 60).
+.TP
+\fB\-\-max\-containers\fR \fIN\fR
+Maximum running issue containers before spillover (positive integer,
+or \fB0\fR/\fBnone\fR to clear) (\fBserve add\fR, \fBserve set\fR).
+.TP
+\fB\-\-max\-load\fR \fIN\fR
+Maximum normalized 1\-minute CPU load (load1 / cores, e.g.\& 0.85,
+or \fB0\fR/\fBnone\fR to clear) before spillover (\fBserve add\fR,
+\fBserve set\fR).
 .TP
 \fB\-\-no\-merge\fR
 With \fBgate run\fR: validate and post a comment, but never merge.
@@ -968,6 +1016,11 @@ host terminal to approve, merge, and publish).
 \fB\-\-preview\fR
 With \fBrelease\fR: print the pending \fBchangelog.d/\fR entries, recommended
 version, and release plan without mutating git or GitHub, then exit 0.
+.TP
+\fB\-\-priority\fR \fIN\fR
+Scheduling priority (1\-999, lower is preferred; workers default to 10,
+controller fallback defaults to 100, or \fBdefault\fR to reset)
+(\fBserve add\fR, \fBserve set\fR).
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Print only errors (\fBupdate\fR); notes are silenced too.
@@ -1122,6 +1175,11 @@ Seconds between the plain progress lines \fBcodeo gate\fR prints while a phase
 runs, when stderr is not a terminal (a positive integer, else 30);
 \fBCODEO_PROGRESS=0\fR suppresses them.
 .TP
+.B CODEO_GATE_LINUX_HOST
+The remote Linux worker over ssh (or \fBpool\fR to auto\-select a healthy
+Linux worker from \fBpool.conf\fR) on which \fBcodeo gate\fR runs Linux
+\fBhost\fR and \fBcontainer\fR suites; it overrides \fBgate.linuxHost\fR.
+.TP
 .B CODEO_GATE_MAC_HOST
 The Mac, over ssh, on which \fBcodeo gate\fR runs the project's
 \fBsuites[]\fR whose runner is \fBmacos\fR;
@@ -1207,6 +1265,12 @@ and the per-owner \fBgh\fR, \fBgit\fR and \fBgemini\fR credential volumes
 (\fBcodeo\-gh\-\fIowner\fR,
 \fBcodeo\-git\-\fIowner\fR,
 \fBcodeo\-gemini\-\fIowner\fR).
+.TP
+.B CODEO_POOL_CONNECT_TIMEOUT
+Seconds to wait for each SSH TCP connection when probing pool workers
+in \fBcodeo serve hosts\fR, \fBcodeo\-pool.sh pick\fR, and \fBhome\-launch.sh\fR
+(a positive whole number, clamped to \fBCODEO_POOL_TIMEOUT\fR; default 3),
+so offline or dual\-boot workers are skipped quickly without stalling.
 .TP
 .B CODEO_POOL_TIMEOUT
 Seconds a pool host gets to answer a lookup, \fBcodeo list\fR query
@@ -1529,6 +1593,7 @@ codeo engine agy
 # Host service and pool
 codeo serve check
 codeo serve add buildbox me@buildbox.example \-\-caps gpu
+codeo serve set local \-\-fallback
 codeo serve hosts
 
 # Merge queue
