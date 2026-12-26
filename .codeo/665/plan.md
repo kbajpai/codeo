@@ -27,6 +27,16 @@ delete), with its header, tests and the skill's wording, or only prints one more
 **Answer:**
 (chosen at the question prompt, 2026-12-26) Report it (Recommended).
 
+### Q2 — How does #665 go on beside #677 on `changelog.d/677.md`?
+
+**Why it matters:** decides whether round 2 is implemented now, waits for #677, or drops its
+changelog change. #677 (`fix/677-gate-cannot-merge-solo-repository`, kbajpai, step qc) overlaps:
+`changelog.d/677.md`, inside the footprint's `changelog.d/**`.
+**Options:** proceed and coordinate · sequence after #677 · re-scope.
+
+**Answer:**
+(chosen at the question prompt, 2026-12-26) Proceed and coordinate.
+
 ## Notes
 
 - No other workflow is in flight (`inflight.sh --except 665`, 2026-12-26), so no overlap question.
@@ -52,7 +62,7 @@ delete), with its header, tests and the skill's wording, or only prints one more
 files:      scripts/docs-branch.sh, tests/docs-branch.test.sh, skills/docs/SKILL.md, tests/docs-skill.test.sh, tests/clock-skills.test.sh, docs/wiki.md, docs/skills.md, docs/handoff.md, docs/home-checkout.md, docs/clock.md, docs/plans/2026-12-26-close-docs-leftovers-665.md, docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md, changelog.d/**
 wiki:       none
 exclusive:  skill:docs
-sequenced:  beside #676 — docs/skills.md and glob:changelog.d/** (qc Q1); beside #677 — glob:changelog.d/** (qc Q2)
+sequenced:  beside #676 — docs/skills.md and glob:changelog.d/** (qc Q1); beside #677 — glob:changelog.d/** (qc Q2); beside #677 — changelog.d/677.md (Q2)
 ```
 
 ## Outcome
