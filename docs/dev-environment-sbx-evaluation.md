@@ -439,8 +439,8 @@ Result (2026-11-17, WSL2 bash on the engineer's host, Windows with Ubuntu-24.04,
 
 ```
 gh auth token                              -> gho_<real token, not pasted>
-sbx.exe exec codeo-t gh auth token         -> gho_sbxproxymanaged000000000000000000000
-sbx.exe exec codeo-t printenv GH_TOKEN     -> gho_sbxproxymanaged000000000000000000000
+sbx.exe exec codeo-t gh auth token         -> gho_<sbxproxymanaged... placeholder>
+sbx.exe exec codeo-t printenv GH_TOKEN     -> gho_<sbxproxymanaged... placeholder>
 sbx.exe exec codeo-t gh auth setup-git     -> (nothing)
 sbx.exe exec codeo-t git push origin HEAD:refs/heads/scratch/sbx-push-test
 To https://github.com/<owner>/codeo
