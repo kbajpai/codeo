@@ -175,10 +175,10 @@ doctor_agy_absent_prints_nothing() {
     echo "$healthy" > .codeo/config.json
     run
     ! grep -q '^[a-z]* agy:' <<<"$out" || fail "agy printed though absent and unconfigured: $out"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines: $out"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 23 ]] || fail "expected twenty-three ok lines: $out"
     run --markdown
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,commit-signing,secret-scanning,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_agy_installed_reports_ok() {
@@ -275,7 +275,7 @@ doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 23 ]] || fail "expected twenty-three ok lines"
 }
 
 board_status_options_are_checked() {
@@ -545,7 +545,7 @@ doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
     grep -q '^ok ruleset-claims: ' <<<"$out" || fail "claims row missing when no ruleset exists: $out"
     grep -qxF 'fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion' <<<"$out" || fail "base lacks wrong: $out"
     ! grep -Eqi 'unbound|syntax error|line [0-9]+:' <<<"$out" || fail "crash leaked: $out"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check: $out"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "expected one line per check: $out"
 }
 
 doctor_ruleset_branches_wants_only_cut_prefixes() {
@@ -686,7 +686,7 @@ doctor_reports_every_failure_not_only_the_first() {
     for c in gh-scopes board ruleset suites; do
         grep -q "^fail $c: " <<<"$out" || fail "missing failure for $c"
     done
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "expected one line per check"
 }
 
 doctor_survives_an_unusable_config() {
@@ -726,7 +726,7 @@ doctor_reports_an_unauthenticated_gh_without_hanging() {
     out=$(GH_AUTH_FAIL=1 timeout 20 bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 && $rc -ne 124 ]] || fail "expected a prompt non-zero exit, got $rc"
     grep -q '^fail gh-auth: ' <<<"$out" || fail "no gh-auth failure"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "expected one line per check"
 }
 
 doctor_outside_a_repository_prints_twenty_one_lines_and_fails_cleanly() {
@@ -773,6 +773,89 @@ doctor_requires_bash_4_3() {
     printf 'BASH_VERSION=4.3.0\(1\)-release\n' > "$work/old-bash-env"
     out=$(BASH_ENV="$work/old-bash-env" bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -eq 0 ]] || fail "bash 4.3 refused: $out"
+}
+
+doctor_ruleset_warns_when_hardening_parameters_are_disabled() {
+    echo "$healthy" > .codeo/config.json
+    GH_STRICT_CHECKS=false run --markdown
+    [[ $rc -eq 0 ]] || fail "disabled strict checks should warn, not fail: $out"
+    grep -qF '| ruleset | ⚠️ | main requires: tests qc-verdict from GitHub Actions; warning: strict_required_status_checks_policy is disabled |' <<<"$out" || fail "strict check warning missing: $out"
+
+    GH_DISMISS_STALE=false GH_LAST_PUSH=false GH_THREAD_RES=false run --markdown
+    [[ $rc -eq 0 ]] || fail "disabled PR hardening should warn, not fail: $out"
+    grep -qF '| ruleset-review | ⚠️ | main requires 1 approving review(s), code-owner review on; warning: disabled: dismiss_stale_reviews_on_push, require_last_push_approval, required_review_thread_resolution |' <<<"$out" || fail "PR hardening warning missing: $out"
+
+    run --markdown
+    grep -qF '| ruleset | ✅ | main requires: tests qc-verdict from GitHub Actions |' <<<"$out" || fail "hardened ruleset not ok: $out"
+    grep -qF '| ruleset-review | ✅ | main requires 1 approving review(s), code-owner review on |' <<<"$out" || fail "hardened ruleset-review not ok: $out"
+}
+
+doctor_codeowners_checks_overlays_devcontainer_and_claude_settings_when_present() {
+    echo "$healthy" > .codeo/config.json
+    mkdir -p .codeo/overlays .devcontainer .claude
+    : > .claude/settings.json
+    GH_CODEOWNERS_BODY=$'/.github/ @me\n/.codeo/config.json @me\n' run
+    [[ $rc -ne 0 ]] || fail "missing expanded CODEOWNERS paths should fail"
+    grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.codeo/overlays/, /.devcontainer/, /.claude/settings.json' <<<"$out" || fail "missing expanded paths not named: $out"
+
+    GH_CODEOWNERS_BODY=$'/.github/ @me\n/.codeo/config.json @me\n/.codeo/overlays/ @me\n/.devcontainer/ @me\n/.claude/settings.json @me\n' run
+    [[ $rc -eq 0 ]] || fail "covered expanded paths failed: $out"
+    grep -q '^ok ruleset-review: ' <<<"$out" || fail "expanded paths not ok: $out"
+    rm -rf .codeo/overlays .devcontainer .claude
+}
+
+doctor_commit_signing_and_secret_scanning_advisory_checks() {
+    echo "$healthy" > .codeo/config.json
+    # Default: required_signatures off (⚠️), secret scanning enabled (✅)
+    run --markdown
+    [[ $rc -eq 0 ]] || fail "healthy project with advisory signing failed: $out"
+    grep -qF '| commit-signing | ⚠️ | main does not require signed commits (advisory; if enabling required_signatures, exclude refs/heads/codeo-claim/** and refs/heads/codeo-live/**) |' <<<"$out" || fail "advisory commit-signing missing: $out"
+    grep -qF '| secret-scanning | ✅ | secret_scanning enabled, push_protection enabled |' <<<"$out" || fail "enabled secret-scanning missing: $out"
+
+    # Signing enabled on baseBranch -> ✅
+    GH_REQUIRED_SIGNATURES=1 run --markdown
+    [[ $rc -eq 0 ]] || fail "signing enabled failed: $out"
+    grep -qF '| commit-signing | ✅ | main requires signed commits (codeo-claim/** and codeo-live/** excluded) |' <<<"$out" || fail "enabled commit-signing not ok: $out"
+
+    # GitHub Free 403 on rules/branches and repos/$repo -> unverified (⚠️), not fail on advisory rows
+    GH_RULES_ERR="gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" \
+        GH_REPO_META_ERR="gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" \
+        run --markdown
+    grep -qF '| commit-signing | ⚠️ | not available on this repository'\''s GitHub plan (HTTP 403)' <<<"$out" || fail "Free 403 commit-signing not unverified: $out"
+    grep -qF '| secret-scanning | ⚠️ | unavailable on this repository'\''s GitHub plan or token lacks permission (HTTP 403) |' <<<"$out" || fail "Free 403 secret-scanning not unverified: $out"
+
+    # Secret scanning disabled -> advisory ⚠️
+    GH_REPO_META='{"full_name":"acme/widgets","security_and_analysis":{"secret_scanning":{"status":"disabled"},"secret_scanning_push_protection":{"status":"disabled"}}}' \
+        run --markdown
+    [[ $rc -eq 0 ]] || fail "disabled secret-scanning should not fail: $out"
+    grep -qF '| secret-scanning | ⚠️ | secret_scanning disabled, push_protection disabled (advisory: enable both in repository Settings -> Code security) |' <<<"$out" || fail "disabled secret-scanning warning missing: $out"
+
+    # Absent security_and_analysis (Free private repo / non-admin token) -> unverified ⚠️
+    GH_REPO_META='{"full_name":"acme/widgets"}' run --markdown
+    [[ $rc -eq 0 ]] || fail "absent security_and_analysis should not fail: $out"
+    grep -qF '| secret-scanning | ⚠️ | not reported by GitHub API (unavailable on this plan or token lacks security read access) |' <<<"$out" || fail "absent security_and_analysis warning missing: $out"
+}
+
+doctor_git_identity_checks_verified_github_email_alignment() {
+    echo "$healthy" > .codeo/config.json
+    # Mismatched email -> advisory warning (⚠️ in markdown, ok in plain text, exit 0)
+    GH_USER_EMAILS='[{"email":"other@example.com","verified":true,"primary":true}]' run --markdown
+    [[ $rc -eq 0 ]] || fail "email mismatch should warn, not fail: $out"
+    grep -qF '| git-identity | ⚠️ | tester <tester@example.com> (warning: user.email does not match a verified GitHub email or 12345+me@users.noreply.github.com) |' <<<"$out" || fail "email mismatch warning missing: $out"
+
+    # <id>+<login>@users.noreply.github.com matches even when user/emails fails
+    git config --global user.email "12345+me@users.noreply.github.com"
+    GH_USER_EMAILS_FAIL=1 run --markdown
+    [[ $rc -eq 0 ]] || fail "noreply match failed: $out"
+    grep -qF '| git-identity | ✅ | tester <12345+me@users.noreply.github.com> |' <<<"$out" || fail "noreply email not accepted: $out"
+
+    # Missing user:email scope + non-matching public email -> unverified (⚠️)
+    git config --global user.email "private@company.example"
+    GH_USER_EMAILS_FAIL=1 run --markdown
+    [[ $rc -eq 0 ]] || fail "missing user:email scope should not fail: $out"
+    grep -qF '| git-identity | ⚠️ | tester <private@company.example> (cannot verify email against GitHub: grant user:email scope or use 12345+me@users.noreply.github.com) |' <<<"$out" || fail "unverified email scope message missing: $out"
+
+    git config --global user.email tester@example.com
 }
 
 helpers=(
@@ -856,6 +939,10 @@ cases=(
     doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read
     doctor_ruleset_claims_fails_when_the_rulesets_cannot_be_evaluated
     doctor_suites_resolves_the_word_after_env_assignments
+    doctor_ruleset_warns_when_hardening_parameters_are_disabled
+    doctor_codeowners_checks_overlays_devcontainer_and_claude_settings_when_present
+    doctor_commit_signing_and_secret_scanning_advisory_checks
+    doctor_git_identity_checks_verified_github_email_alignment
 )
 
 for c in "${cases[@]}"; do "$c"; done

@@ -148,11 +148,28 @@ assert_eq "agy edit_file denied" "deny" "$(jq -r '.decision // ""' <<<"$out")"
 assert_contains "agy edit_file reason" "CODEO_HOME_EDITS=allow" "$(jq -r '.reason // ""' <<<"$out")"
 assert_eq "agy deny has no Claude hookSpecificOutput" "null" "$(jq -r '.hookSpecificOutput // "null"' <<<"$out")"
 
-# agy write_file inside .codeo/ -> allowed (empty stdout)
-out=$(jq -n --arg cwd "$hrepo" --arg p "$hrepo/.codeo/notes.md" \
-    '{hookEventName:"PreToolUse",cwd:$cwd,toolCall:{name:"write_file",args:{Path:$p}}}' |
+# agy write_file inside .codeo/intake/ -> allowed (empty stdout); .codeo/active & .codeo/config.json -> denied
+out=$(jq -n --arg cwd "$hrepo" --arg p "$hrepo/.codeo/intake/notes.md" \
+    '{hookEventName:"PreToolUse",cwd:$cwd,workspacePaths:[$cwd],toolCall:{name:"write_file",args:{Path:$p}}}' |
     bash "$plugin_root/hooks/home-guard.sh")
-assert_eq "agy write_file in .codeo allowed" "" "$out"
+assert_eq "agy write_file in .codeo/intake allowed" "" "$out"
+
+out=$(jq -n --arg cwd "$hrepo" --arg p "$hrepo/.codeo/active" \
+    '{hookEventName:"PreToolUse",cwd:$cwd,workspacePaths:[$cwd],toolCall:{name:"write_file",args:{Path:$p}}}' |
+    bash "$plugin_root/hooks/home-guard.sh")
+assert_eq "agy write_file to .codeo/active denied" "deny" "$(jq -r '.decision // ""' <<<"$out")"
+
+# agy multi_replace_file_content on project file -> denied
+out=$(jq -n --arg cwd "$hrepo" --arg p "$hrepo/README.md" \
+    '{hookEventName:"PreToolUse",cwd:$cwd,workspacePaths:[$cwd],toolCall:{name:"multi_replace_file_content",args:{TargetFile:$p}}}' |
+    bash "$plugin_root/hooks/home-guard.sh")
+assert_eq "agy multi_replace_file_content denied" "deny" "$(jq -r '.decision // ""' <<<"$out")"
+
+# agy run_command with gh pr merge -> denied even with CODEO_HOME_EDITS=allow
+out=$(jq -n --arg cwd "$hrepo" \
+    '{hookEventName:"PreToolUse",cwd:$cwd,workspacePaths:[$cwd],toolCall:{name:"run_command",args:{CommandLine:"gh pr merge 12"}}}' |
+    CODEO_HOME_EDITS=allow bash "$plugin_root/hooks/home-guard.sh")
+assert_eq "agy run_command gh pr merge denied" "deny" "$(jq -r '.decision // ""' <<<"$out")"
 
 # agy run_command with git push -> denied
 out=$(jq -n --arg cwd "$hrepo" \

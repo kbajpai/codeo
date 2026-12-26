@@ -47,8 +47,17 @@ fi
 case "$1 ${2:-}" in
     "api -i")
         [[ -z "${GH_AUTH_FAIL:-}" ]] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
-        [[ -z "${GH_NO_SCOPES_HEADER:-}" ]] || { printf 'HTTP/2.0 200 OK\r\n\r\n{"login":"me"}\n'; exit 0; }
-        printf 'HTTP/2.0 200 OK\r\nX-Oauth-Scopes: %s\r\n\r\n{"login":"me"}\n' "${GH_SCOPES:-repo, project}" ;;
+        _uid="${GH_USER_ID:-12345}" _ulog="${GH_USER_LOGIN:-me}" _uem="${GH_USER_EMAIL:-tester@example.com}"
+        _uj=$(jq -nc --argjson id "$_uid" --arg l "$_ulog" --arg e "$_uem" '{id:$id,login:$l} + (if $e != "" then {email:$e} else {} end)')
+        [[ -z "${GH_NO_SCOPES_HEADER:-}" ]] || { printf 'HTTP/2.0 200 OK\r\n\r\n%s\n' "$_uj"; exit 0; }
+        printf 'HTTP/2.0 200 OK\r\nX-Oauth-Scopes: %s\r\n\r\n%s\n' "${GH_SCOPES:-repo, project}" "$_uj" ;;
+    "api user/emails")
+        [[ -z "${GH_USER_EMAILS_FAIL:-}" ]] || { echo "gh: Resource not accessible (HTTP 403)" >&2; exit 1; }
+        if [[ -n "${GH_USER_EMAILS:-}" ]]; then
+            printf '%s\n' "$GH_USER_EMAILS"
+        else
+            echo '[{"email":"tester@example.com","verified":true,"primary":true}]'
+        fi ;;
     "api --paginate")
         [[ -z "${GH_LABELS_FAIL:-}" ]] || { echo "boom" >&2; exit 1; }
         if [[ -v GH_LABELS ]]; then printf '%s\n' "$GH_LABELS"
@@ -58,14 +67,18 @@ case "$1 ${2:-}" in
         # drops the named rule types; GH_APPROVALS and GH_CODE_OWNER set the pull_request rule;
         # GH_CHECKS the check contexts; GH_INTEGRATION their integration id ("none" omits it);
         # GH_INTEGRATIONS ("lint=1234 tests=none") sets it per check.
+        [[ -z "${GH_RULES_ERR:-}" ]] || { echo "$GH_RULES_ERR" >&2; exit 1; }
         [[ -z "${GH_RULES_NONE:-}" ]] || { echo '[]'; exit 0; }
         jq -n --arg c "${GH_CHECKS:-tests qc-verdict}" --arg omit "${GH_RULES_OMIT:-}" \
-            --argjson n "${GH_APPROVALS:-1}" --argjson co "${GH_CODE_OWNER:-true}" --arg i "${GH_INTEGRATION:-15368}" --arg per "${GH_INTEGRATIONS:-}" '
+            --argjson n "${GH_APPROVALS:-1}" --argjson co "${GH_CODE_OWNER:-true}" --arg i "${GH_INTEGRATION:-15368}" --arg per "${GH_INTEGRATIONS:-}" \
+            --argjson dsr "${GH_DISMISS_STALE:-true}" --argjson lpa "${GH_LAST_PUSH:-true}" --argjson rtr "${GH_THREAD_RES:-true}" \
+            --argjson strict "${GH_STRICT_CHECKS:-true}" --arg sig "${GH_REQUIRED_SIGNATURES:-}" '
             ($per | split(" ") | map(select(. != "") | split("=") | {key:.[0], value:.[1]}) | from_entries) as $m |
-            [{type:"pull_request",parameters:{required_approving_review_count:$n,require_code_owner_review:$co}},
+            [{type:"pull_request",parameters:{required_approving_review_count:$n,require_code_owner_review:$co,dismiss_stale_reviews_on_push:$dsr,require_last_push_approval:$lpa,required_review_thread_resolution:$rtr}},
              {type:"non_fast_forward"},{type:"deletion"},
-             {type:"required_status_checks",parameters:{required_status_checks:($c|split(" ")|map(. as $k | {context:.}
+             {type:"required_status_checks",parameters:{strict_required_status_checks_policy:$strict,required_status_checks:($c|split(" ")|map(. as $k | {context:.}
                 + (($m[$k] // $i) as $id | if $id == "none" then {} else {integration_id:($id|tonumber)} end)))}}]
+            + (if $sig != "" then [{type:"required_signatures"}] else [] end)
             | map(select(.type as $t | ($omit|split(" ")|index($t)) == null))' ;;
     "api repos/"*"/rulesets")
         [[ -z "${GH_RULESET_LIST_ERR:-}" ]] || { echo "$GH_RULESET_LIST_ERR" >&2; exit 1; }
@@ -87,7 +100,7 @@ case "$1 ${2:-}" in
         [[ -z "${GH_NO_CODEOWNERS:-}" && "$path" == "${GH_CODEOWNERS_AT:-.github/CODEOWNERS}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
         # GH_CODEOWNERS_BODY is the file's text; GH_CODEOWNERS_NOBODY answers a file with no readable content.
         if [[ -n "${GH_CODEOWNERS_NOBODY:-}" ]]; then echo '{"type":"file","name":"CODEOWNERS"}'; exit 0; fi
-        body=${GH_CODEOWNERS_BODY-$'/.github/ @me\n/.codeo/config.json @me\n'}
+        body=${GH_CODEOWNERS_BODY-$'/.github/ @me\n/.codeo/config.json @me\n/.codeo/overlays/ @me\n/.devcontainer/ @me\n/.claude/settings.json @me\n'}
         jq -n --arg b "$body" '{type:"file",name:"CODEOWNERS",encoding:"base64",content:($b|@base64)}' ;;
     "api repos/"*"/rulesets/"*)
         [[ -z "${GH_RULESET_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
@@ -127,7 +140,17 @@ case "$1 ${2:-}" in
             echo '{"id":99,"name":"Allow pull_request_target for qc-verdict","enforcement":"active","conditions":{"workflow_path":{"include":[".github/workflows/qc-verdict.yml"],"exclude":[]}},"rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target"]}}]}'
         fi ;;
     "api repos/"*)
-        echo '[]' ;;
+        # Exact repos/<owner>/<name> metadata request (two slashes only).
+        if [[ "$2" == repos/*/* && "$2" != repos/*/*/* ]]; then
+            [[ -z "${GH_REPO_META_ERR:-}" ]] || { echo "$GH_REPO_META_ERR" >&2; exit 1; }
+            if [[ -n "${GH_REPO_META:-}" ]]; then
+                printf '%s\n' "$GH_REPO_META"
+            else
+                echo '{"full_name":"acme/widgets","security_and_analysis":{"secret_scanning":{"status":"enabled"},"secret_scanning_push_protection":{"status":"enabled"}}}'
+            fi
+        else
+            echo '[]'
+        fi ;;
     "project view")
         [[ "$3" != "${GH_BAD_PROJECT:-}" ]] || { echo "not found" >&2; exit 1; }
         echo '{}' ;;

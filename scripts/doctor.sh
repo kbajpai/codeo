@@ -27,9 +27,13 @@
 # ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names
 # this repository), ruleset-claims (no active branch ruleset blocks codeo-claim/** or codeo-live/**; judged under
 # gate.mode local too), suites, deps, git-identity (user.name and user.email, as git
-# sees them in the project), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
+# sees them in the project, plus advisory alignment with verified GitHub emails / noreply address), overlays and superpowers (found under CLAUDE_CONFIG_DIR).
 # Printed only when they apply:
 #   priority-labels  only when issue.priority is true.
+#   commit-signing   when config is valid: advisory check for required_signatures on baseBranch (with
+#                    codeo-claim/** and codeo-live/** exclusion guidance; unverified on GitHub Free 403).
+#   secret-scanning  when config is valid: advisory check inspecting repos/<repo> security_and_analysis
+#                    for secret_scanning and secret_scanning_push_protection (unverified on Free/403).
 #   actions-policy   only when .github/workflows/qc-verdict.yml runs on pull_request_target: checks that an active
 #                    Actions policy allows pull_request_target for .github/workflows/qc-verdict.yml (unverified on an
 #                    API permission/lookup error).
@@ -59,6 +63,9 @@
 #                    directory; ok when a host answers, unverified when none does, fail on a malformed or refused
 #                    configuration.
 #   image            inside a container, whether the image was built from the Dockerfile in the clone.
+#   home-guard       only when committed settings or container files set CODEO_HOME_EDITS=allow or
+#                    CODEO_ALLOW_AGENT_MERGE=allow (keep break-glass overrides in personal environment or
+#                    untracked local settings only).
 #   workspace        only when .workspace is present in .codeo/config.json: validates workspace.runtime and
 #                    workspace.capabilities[].
 #   qc-config        only when .qc is present in .codeo/config.json: validates qc.requireDossier,
@@ -115,6 +122,8 @@ doctor_t0=$SECONDS
 doctor_probe_label() {
     case "$1" in
         user) printf 'GitHub auth' ;;
+        user-emails) printf 'GitHub emails' ;;
+        repo-meta) printf 'repository security' ;;
         rulesets* | ruleset-* | rules) printf 'branch rulesets' ;;
         board* | view-* | fields-*) printf 'project board' ;;
         hostservice) printf 'host service SSH' ;;
@@ -133,7 +142,7 @@ doctor_probe_ok() {
     [[ "$rc" == 0 ]] && return 0
     case "$name" in
         hostservice) [[ "$rc" == 3 ]] && return 0 ;;
-        contents-*) return 0 ;;
+        contents-* | user-emails | repo-meta) return 0 ;;
     esac
     return 1
 }
@@ -297,6 +306,7 @@ doctor_matches_base() {
 fetch_gh=0
 command -v gh >/dev/null 2>&1 && fetch_gh=1
 [[ $fetch_gh -eq 0 ]] || fetch_start user gh api -i user
+[[ $fetch_gh -eq 0 ]] || fetch_start -q user-emails gh api user/emails
 
 board_owner="" projects="" gate="" gate_mode="" gate_repo_mode="" gate_user_err="" has_board=0
 repo="" base="" base_enc=""
@@ -347,6 +357,7 @@ if [[ $config_ok -eq 1 ]]; then
         # local keeps no ruleset on the base branch, so the base branch's effective rules are not read there.
         [[ $gate_repo_mode == local ]] || fetch_start rules gh api "repos/$repo/rules/branches/$base_enc"
         fetch_start rulesets gh api --paginate "repos/$repo/rulesets"
+        fetch_start repo-meta gh api "repos/$repo"
         # actions-policy: only when .github/workflows/qc-verdict.yml uses pull_request_target.
         qc_wf_file="$CODEO_PROJECT_ROOT/.github/workflows/qc-verdict.yml"
         if [[ -f $qc_wf_file ]] && grep -v '^[[:space:]]*#' "$qc_wf_file" | grep -qE '^[[:space:]]*pull_request_target([[:space:]:]|$)'; then
@@ -531,12 +542,17 @@ else
 fi
 
 # codename: the project's own key, used by projects that derive their tooling names from it. Absent is
-# fine (codeo itself does not need one); present, it must be a string of lower-case letters and digits
+# fine when .devcontainer/scripts/role.sh is absent, but required whenever role.sh is present (role.sh
+# fails closed to stray without codename); present, it must be a string of lower-case letters and digits
 # with single hyphens between them, starting with a letter, 2 to 30 characters.
 if [[ $config_ok -eq 0 ]]; then
     report fail codename "skipped: config is unusable"
 elif [[ $(cfg 'has("codename")') != true ]]; then
-    report ok codename "not set"
+    if [[ -f "$CODEO_PROJECT_ROOT/.devcontainer/scripts/role.sh" ]]; then
+        report fail codename "not set, but .devcontainer/scripts/role.sh is present (role.sh returns stray without codename); set codename in .codeo/config.json"
+    else
+        report ok codename "not set"
+    fi
 elif [[ $(cfg '.codename | type') != string ]]; then
     report fail codename "must be a string, found $(cfg '.codename | type')"
 else
@@ -579,12 +595,11 @@ codeowners_pattern_regex() {
     printf '%s' "$re"
 }
 
-# codeowners_covers <path> <text>: succeeds when <path> (/.github/ or /.codeo/config.json) is owned by
-# CODEOWNERS <text> as GitHub reads it. /.codeo/config.json is tested through the one file .codeo/config.json;
-# /.github/ through three sample files, .github/CODEOWNERS, .github/codeo-probe (a file directly in the
-# directory) and .github/workflows/codeo-probe.yml (a file below it), and it is owned only when every sample
-# file is. For each sample file the last non-comment line whose pattern matches it decides, and that line must
-# name an owner (a field with an @); a last matching line with no owner leaves the file un-owned. Patterns
+# codeowners_covers <path> <text>: succeeds when <path> (/.github/, /.codeo/config.json, /.codeo/overlays/,
+# /.devcontainer/ or /.claude/settings.json) is owned by CODEOWNERS <text> as GitHub reads it. Single files are
+# tested directly; directories are tested through direct and nested sample files, and are owned only when every
+# sample file is. For each sample file the last non-comment line whose pattern matches it decides, and that line
+# must name an owner (a field with an @); a last matching line with no owner leaves the file un-owned. Patterns
 # are turned into regexes and never glob-expanded.
 codeowners_covers() {
     local want=$1 text=$2 line pat rest file re o have verdict=0
@@ -592,6 +607,9 @@ codeowners_covers() {
     case $want in
         /.github/) files=(.github/CODEOWNERS .github/codeo-probe .github/workflows/codeo-probe.yml) ;;
         /.codeo/config.json) files=(.codeo/config.json) ;;
+        /.codeo/overlays/) files=(.codeo/overlays/codeo-probe.md .codeo/overlays/sub/codeo-probe.md) ;;
+        /.devcontainer/) files=(.devcontainer/devcontainer.json .devcontainer/Dockerfile .devcontainer/scripts/codeo-probe.sh) ;;
+        /.claude/settings.json) files=(.claude/settings.json) ;;
         *) return 1 ;;
     esac
     set -f
@@ -904,6 +922,7 @@ label_types_invalid() {
     return 1
 }
 
+rules="" rules_read_ok=0 rs_err="" rs_all='[]'
 if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
     report fail ruleset "skipped: baseBranch is not set"
     ruleset_skip "skipped: baseBranch is not set"
@@ -938,6 +957,7 @@ else
     fetch_get rules
     rules=$fetch_out
     if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rules"; then
+        rules_read_ok=1
         have=$(jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' <<<"$rules")
         missing=() wrongid=()
         while IFS= read -r c; do
@@ -965,9 +985,14 @@ else
         if [[ -z "$detail" ]]; then
             list=$(tr '\n' ' ' <<<"$required" | sed 's/ $//')
             if [[ "$(jq -r --argjson want "$actions_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id != $want)] | length' <<<"$rules")" -eq 0 ]]; then
-                report ok ruleset "$base requires: $list from GitHub Actions"
+                rs_ok_msg="$base requires: $list from GitHub Actions"
             else
-                report ok ruleset "$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
+                rs_ok_msg="$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
+            fi
+            if [[ $(jq '[.[] | select(.type == "required_status_checks" and .parameters.strict_required_status_checks_policy == true)] | length' <<<"$rules") -gt 0 ]]; then
+                report ok ruleset "$rs_ok_msg"
+            else
+                report unverified ruleset "$rs_ok_msg; warning: strict_required_status_checks_policy is disabled"
             fi
         else
             report fail ruleset "$detail"
@@ -1012,15 +1037,30 @@ else
             elif ! text=$(jq -er 'select(.encoding == "base64") | .content | gsub("\\n"; "") | @base64d' <<<"$cbody" 2>/dev/null); then
                 report fail ruleset-review "cannot read the content of $codeowners of $repo@$base"
             else
-                # The minimum every project using the config pin needs; tools/rulesets.sh check keeps the longer list.
+                # Every project must own /.github/ and /.codeo/config.json, plus overlays, devcontainer, and
+                # Claude settings when those paths exist in the repository; tools/rulesets.sh keeps codeo-home's longer list.
+                co_req=(/.github/ /.codeo/config.json)
+                [[ ! -d "$CODEO_PROJECT_ROOT/.codeo/overlays" ]] || co_req+=(/.codeo/overlays/)
+                [[ ! -d "$CODEO_PROJECT_ROOT/.devcontainer" ]] || co_req+=(/.devcontainer/)
+                [[ ! -f "$CODEO_PROJECT_ROOT/.claude/settings.json" ]] || co_req+=(/.claude/settings.json)
                 lackp=()
-                for cp in /.github/ /.codeo/config.json; do
+                for cp in "${co_req[@]}"; do
                     codeowners_covers "$cp" "$text" || lackp+=("$cp")
                 done
                 if [[ ${#lackp[@]} -gt 0 ]]; then
                     report fail ruleset-review "CODEOWNERS lacks an entry for $(printf '%s, ' "${lackp[@]}" | sed 's/, $//')"
                 else
-                    report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+                    pr_warn=()
+                    for pflag in dismiss_stale_reviews_on_push require_last_push_approval required_review_thread_resolution; do
+                        if [[ $(jq --arg f "$pflag" '[.[] | select(.type == "pull_request" and .parameters[$f] == true)] | length' <<<"$rules") -eq 0 ]]; then
+                            pr_warn+=("$pflag")
+                        fi
+                    done
+                    if [[ ${#pr_warn[@]} -eq 0 ]]; then
+                        report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+                    else
+                        report unverified ruleset-review "$base requires $approvals approving review(s), code-owner review on; warning: disabled: $(printf '%s, ' "${pr_warn[@]}" | sed 's/, $//')"
+                    fi
                 fi
             fi
         else
@@ -1102,6 +1142,67 @@ else
         fi
 
         judge_claims
+    fi
+fi
+
+# commit-signing: advisory check for required_signatures on baseBranch (and codeo-claim/**, codeo-live/** exclusions).
+# Always unverified (never fail) when disabled or unavailable on GitHub Free plans.
+if [[ $config_ok -eq 1 ]]; then
+    if [[ $gate_repo_mode == local ]]; then
+        report ok commit-signing "not checked, gate.mode is local"
+    elif ! command -v gh >/dev/null 2>&1; then
+        report unverified commit-signing "cannot verify, gh is not installed"
+    elif [[ $rules_read_ok -eq 0 ]]; then
+        if [[ $rules == *"HTTP 403"* && $rules == *"Upgrade to GitHub Pro or make this repository public"* ]]; then
+            report unverified commit-signing "not available on this repository's GitHub plan (HTTP 403); upgrade plan or make public to verify required_signatures"
+        else
+            report unverified commit-signing "cannot verify commit signing on $repo@$base"
+        fi
+    elif [[ $(jq '[.[] | select(.type == "required_signatures")] | length' <<<"$rules") -gt 0 ]]; then
+        sig_claim_conflict=""
+        if [[ -z $rs_err ]]; then
+            sig_claim_conflict=$(jq -r -L "$CODEO_PLUGIN_ROOT/lib" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+                and ([.rules[]?.type] | index("required_signatures") != null))
+                | select(rs_applies(.; "refs/heads/codeo-claim/1"; $base) or rs_applies(.; "refs/heads/codeo-live/1/a/b"; $base))
+                | .name] | join(", ")' <<<"$rs_all" 2>/dev/null || true)
+        fi
+        if [[ -n $sig_claim_conflict ]]; then
+            report unverified commit-signing "$base requires signed commits, but signing ruleset ($sig_claim_conflict) also covers codeo-claim/** or codeo-live/** (exclude both refs)"
+        else
+            report ok commit-signing "$base requires signed commits (codeo-claim/** and codeo-live/** excluded)"
+        fi
+    else
+        report unverified commit-signing "$base does not require signed commits (advisory; if enabling required_signatures, exclude refs/heads/codeo-claim/** and refs/heads/codeo-live/**)"
+    fi
+fi
+
+# secret-scanning: advisory check inspecting repos/<repo> security_and_analysis for secret scanning and push protection.
+# Clearly distinguishes GitHub Free 403 / absent security_and_analysis (unverified) from enabled/disabled status.
+if [[ $config_ok -eq 1 ]]; then
+    if ! command -v gh >/dev/null 2>&1; then
+        report unverified secret-scanning "cannot verify, gh is not installed"
+    else
+        fetch_get repo-meta
+        rm_out=$fetch_out
+        if [[ $fetch_rc -ne 0 ]]; then
+            if [[ $rm_out == *"HTTP 403"* && ( $rm_out == *"Upgrade to GitHub Pro"* || $rm_out == *"make this repository public"* || $rm_out == *"Resource not accessible"* ) ]]; then
+                report unverified secret-scanning "unavailable on this repository's GitHub plan or token lacks permission (HTTP 403)"
+            else
+                report unverified secret-scanning "cannot verify secret scanning for $repo: $(printf '%s' "$rm_out" | head -n 1)"
+            fi
+        elif ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$rm_out"; then
+            report unverified secret-scanning "cannot verify secret scanning for $repo (unreadable repository metadata)"
+        else
+            ss_scan=$(jq -r '.security_and_analysis.secret_scanning.status // empty' <<<"$rm_out" 2>/dev/null || true)
+            ss_push=$(jq -r '.security_and_analysis.secret_scanning_push_protection.status // empty' <<<"$rm_out" 2>/dev/null || true)
+            if [[ -z $ss_scan && -z $ss_push ]]; then
+                report unverified secret-scanning "not reported by GitHub API (unavailable on this plan or token lacks security read access)"
+            elif [[ $ss_scan == enabled && $ss_push == enabled ]]; then
+                report ok secret-scanning "secret_scanning enabled, push_protection enabled"
+            else
+                report unverified secret-scanning "secret_scanning ${ss_scan:-unknown}, push_protection ${ss_push:-unknown} (advisory: enable both in repository Settings -> Code security)"
+            fi
+        fi
     fi
 fi
 
@@ -1394,7 +1495,8 @@ else
 fi
 
 # git-identity: every dossier commit needs user.name and user.email; read where the project's commits are made.
-# Independent of the config, so it prints even when the config is unusable.
+# Independent of the config, so it prints even when the config is unusable. When gh api user answered, also
+# checks (advisory) that user.email matches a verified GitHub email or <id>+<login>@users.noreply.github.com.
 if ! command -v git >/dev/null 2>&1; then
     report fail git-identity "git is not installed"
 else
@@ -1406,7 +1508,44 @@ else
     [[ -n $gi_name ]] || gi_missing+=('user.name is not set; run: git config --global user.name "Your Name"')
     [[ -n $gi_email ]] || gi_missing+=('user.email is not set; run: git config --global user.email "you@example.com"')
     if [[ ${#gi_missing[@]} -eq 0 ]]; then
-        report ok git-identity "$gi_name <$gi_email>"
+        gi_user_json=""
+        if [[ -n $response ]]; then
+            gi_user_json=$(printf '%s\n' "$response" | tr -d '\r' | awk 'body { print } /^[[:space:]]*$/ && !body { body = 1 }')
+        fi
+        gi_gh_login="" gi_gh_uid="" gi_gh_pub=""
+        if [[ -n $gi_user_json ]] && jq -e 'type == "object" and (.login | type) == "string" and (.login | length) > 0' >/dev/null 2>&1 <<<"$gi_user_json"; then
+            gi_gh_login=$(jq -r '.login' <<<"$gi_user_json")
+            gi_gh_uid=$(jq -r '.id // empty' <<<"$gi_user_json")
+            gi_gh_pub=$(jq -r '.email // empty' <<<"$gi_user_json")
+        fi
+        if [[ -z $gi_gh_login ]]; then
+            report ok git-identity "$gi_name <$gi_email>"
+        else
+            gi_email_lc=$(printf '%s' "$gi_email" | tr '[:upper:]' '[:lower:]')
+            gi_noreply=""
+            [[ -z $gi_gh_uid ]] || gi_noreply="${gi_gh_uid}+${gi_gh_login}@users.noreply.github.com"
+            gi_noreply_lc=$(printf '%s' "$gi_noreply" | tr '[:upper:]' '[:lower:]')
+            if [[ -n $gi_noreply_lc && $gi_email_lc == "$gi_noreply_lc" ]]; then
+                report ok git-identity "$gi_name <$gi_email>"
+            else
+                fetch_get user-emails
+                gi_emails_out=$fetch_out
+                if [[ $fetch_rc -eq 0 ]] && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$gi_emails_out"; then
+                    if jq -e --arg e "$gi_email_lc" '[.[] | select(.verified == true and (.email | type) == "string") | (.email | ascii_downcase)] | index($e) != null' >/dev/null 2>&1 <<<"$gi_emails_out"; then
+                        report ok git-identity "$gi_name <$gi_email>"
+                    else
+                        report unverified git-identity "$gi_name <$gi_email> (warning: user.email does not match a verified GitHub email${gi_noreply:+ or $gi_noreply})"
+                    fi
+                else
+                    gi_pub_lc=$(printf '%s' "$gi_gh_pub" | tr '[:upper:]' '[:lower:]')
+                    if [[ -n $gi_pub_lc && $gi_email_lc == "$gi_pub_lc" ]]; then
+                        report ok git-identity "$gi_name <$gi_email>"
+                    else
+                        report unverified git-identity "$gi_name <$gi_email> (cannot verify email against GitHub: grant user:email scope or use ${gi_noreply:-your GitHub noreply email})"
+                    fi
+                fi
+            fi
+        fi
     else
         gi_detail=$(printf '%s; ' "${gi_missing[@]}")
         report fail git-identity "${gi_detail%; }"
@@ -1724,6 +1863,43 @@ if [[ $config_ok -eq 1 ]]; then
         report ok workspace "$ws_out"
     elif [[ $ws_rc -eq 1 ]]; then
         report fail workspace "$ws_out"
+    fi
+fi
+
+# home-guard: flag committed settings or container files that set CODEO_HOME_EDITS=allow or
+# CODEO_ALLOW_AGENT_MERGE=allow (bypassing hooks/home-guard.sh for every contributor).
+if [[ -n ${CODEO_PROJECT_ROOT:-} && -d $CODEO_PROJECT_ROOT ]]; then
+    hg_bad_files=()
+    hg_bad_vars=()
+    hg_json_files=(.claude/settings.json .gemini/settings.json .agents/settings.json
+        .devcontainer/devcontainer.json templates/containers/.devcontainer/devcontainer.json)
+    if git -C "$CODEO_PROJECT_ROOT" ls-files --error-unmatch .claude/settings.local.json >/dev/null 2>&1; then
+        hg_json_files+=(.claude/settings.local.json)
+    fi
+    hg_sh_files=(.devcontainer/Dockerfile templates/containers/.devcontainer/Dockerfile
+        .devcontainer/scripts/devcontainer-start.sh .sbx/codeo-sandbox.sh)
+    for hg_var in CODEO_HOME_EDITS CODEO_ALLOW_AGENT_MERGE; do
+        hg_json_re="\"$hg_var\"[[:space:]]*:[[:space:]]*\"allow\"|(^|[^A-Za-z0-9_])$hg_var=allow([^A-Za-z0-9_]|$)"
+        hg_sh_re="(^|[^A-Za-z0-9_])$hg_var([[:space:]]*=[[:space:]]*[\"']?allow[\"']?|[[:space:]]+[\"']?allow[\"']?)([^A-Za-z0-9_]|$)"
+        hg_var_hit=0
+        for hg_f in "${hg_json_files[@]}"; do
+            [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
+            if grep -v '^[[:space:]]*//' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_json_re"; then
+                hg_var_hit=1
+                [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
+            fi
+        done
+        for hg_f in "${hg_sh_files[@]}"; do
+            [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
+            if grep -v '^[[:space:]]*#' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_sh_re"; then
+                hg_var_hit=1
+                [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
+            fi
+        done
+        ((hg_var_hit == 0)) || hg_bad_vars+=("$hg_var=allow")
+    done
+    if [[ ${#hg_bad_files[@]} -gt 0 ]]; then
+        report fail home-guard "$(printf '%s, ' "${hg_bad_vars[@]}" | sed 's/, $//') is set in ${hg_bad_files[*]}; remove it from committed settings/container files (keep break-glass overrides in your personal environment or untracked .claude/settings.local.json only)"
     fi
 fi
 

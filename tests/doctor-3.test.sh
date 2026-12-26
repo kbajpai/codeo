@@ -133,10 +133,10 @@ doctor_markdown_prints_one_row_per_check() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
     [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
-    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok rows: $out"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$out") -eq 23 ]] || fail "expected twenty-three ok rows: $out"
     [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,commit-signing,secret-scanning,suites,deps,git-identity,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_markdown_marks_an_unverified_row() {
@@ -167,7 +167,7 @@ doctor_markdown_marks_a_failing_check() {
     out=$md_out
     grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
     [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
-    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$md_out") -eq 20 ]] || fail "other rows not ok"
+    [[ $(grep -c '^| .* | \(✅\|⚠️\) |' <<<"$md_out") -eq 22 ]] || fail "other rows not ok"
     GH_CHECKS="tests" run
     [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
 }
@@ -187,7 +187,7 @@ doctor_without_the_flag_is_unchanged() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     ! grep -q '^|' <<<"$out" || fail "a table line in plain output"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 21 ]] || fail "expected twenty-one ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 23 ]] || fail "expected twenty-three ok lines"
 }
 
 doctor_git_identity_names_missing_git() {
@@ -339,7 +339,7 @@ doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     run
     line=$(keys_line)
     [[ $line == 'fail config-keys: unknown key environment.hooks.preflght (misspelt, or written for a newer codeo); did you mean environment.hooks.preflight?' ]] || fail "hooks: $line"
-    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "other checks did not print: $out"
+    [[ $(wc -l <<<"$out") -eq 23 ]] || fail "other checks did not print: $out"
 }
 
 doctor_config_keys_reaches_into_arrays_of_objects() {
