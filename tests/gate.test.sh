@@ -2457,6 +2457,153 @@ exit 0"
     assert_contains "active status shows phase and counts" "busy: PR #7, phase: tests (1/4), pid " "$out"
 }
 
+t_next_status_and_busy_report_picked_pr_across_phases() {
+    gate_setup '{"mode":"local"}'
+    local st hold="$scratch/next-phase.hold" ready="$scratch/next-phase.ready"
+    local list_block="$scratch/next-list.block" list_ready="$scratch/next-list.ready" list_release="$scratch/next-list.release"
+    st=$(state_dir)
+    gate_pr 7 "tests/run.sh=#!/usr/bin/env bash
+echo '[1/4] one.test.sh ok (1s)'
+: >'$ready'
+for _ in \$(seq 200); do [[ -e '$hold' ]] && break; read -r -t 0.1 _ <> <(:) || true; done
+echo '[4/4] four.test.sh ok (1s)'
+exit 0"
+    gh_queue "7:2026-01-01T00:00:00Z"
+
+    # Pause only the first `gh pr list` call (gate next's queue check) so `gate status`'s own `gh pr list` does not block.
+    mv "$stubs/gh" "$stubs/gh.real"
+    cat >"$stubs/gh" <<WRAP
+#!/usr/bin/env bash
+if [[ \${1:-} == pr && \${2:-} == list ]] && mv "$list_block" "$list_ready" 2>/dev/null; then
+    for _ in \$(seq 200); do
+        [[ -e "$list_release" ]] && break
+        read -r -t 0.1 _ <> <(:) || true
+    done
+fi
+exec "$stubs/gh.real" "\$@"
+WRAP
+    chmod +x "$stubs/gh"
+    : >"$list_block"
+
+    (cd "$work" && PATH="$gate_path" CODEO_PROGRESS=0 bash "$gate_bin" next >/dev/null 2>&1) &
+    local rpid=$!
+    for _ in $(seq 100); do
+        [[ -e $list_ready ]] && break
+        sleep 0.05
+    done
+    assert_eq "paused before picking PR" yes "$([[ -e $list_ready ]] && echo yes || echo no)"
+
+    # Before a PR is picked: neither status nor a busy second command should look like a PR number.
+    gate_run status
+    assert_eq "before pick status rc" 0 "$rc"
+    local lock_line
+    lock_line=$(grep '^codeo gate: lock:' <<<"$out" || true)
+    assert_contains "before pick status shows checking queue" "codeo gate: lock: busy: phase: checking queue, pid " "$lock_line"
+    assert_lacks "before pick status lock line has no PR #" "PR #" "$lock_line"
+
+    gate_run run 8 --dry-run
+    assert_eq "before pick busy run rc" 75 "$rc"
+    assert_contains "before pick busy run message" "codeo gate: busy: another run holds the lock (pid " "$out"
+    assert_lacks "before pick busy run has no PR #" "PR #" "$out"
+
+    gate_run next
+    assert_eq "before pick busy next rc" 75 "$rc"
+    assert_lacks "before pick busy next has no PR #" "PR #" "$out"
+
+    # Release the queue read so `gate next` picks PR #7 and advances through phases into `tests (1/4)`.
+    : >"$list_release"
+    for _ in $(seq 200); do
+        [[ -e $ready ]] && grep -q '^phase=tests (1/4)' "$st/gate.run" 2>/dev/null && break
+        sleep 0.05
+    done
+    assert_eq "reached tests (1/4)" yes "$(grep -q '^phase=tests (1/4)' "$st/gate.run" 2>/dev/null && echo yes || echo no)"
+
+    # After phase updates: status and busy commands must still name PR #7 (never PR #-).
+    gate_run status
+    assert_eq "after pick status rc" 0 "$rc"
+    assert_contains "after pick status shows PR #7 and phase" "codeo gate: lock: busy: PR #7, phase: tests (1/4), pid " "$out"
+    assert_lacks "after pick status has no PR #-" "PR #-" "$out"
+
+    gate_run run 8 --dry-run
+    assert_eq "after pick busy run rc" 75 "$rc"
+    assert_contains "after pick busy run names PR #7" "codeo gate: busy: PR #7 by pid " "$out"
+    assert_lacks "after pick busy run has no PR #-" "PR #-" "$out"
+
+    gate_run next
+    assert_eq "after pick busy next rc" 75 "$rc"
+    assert_contains "after pick busy next names PR #7" "codeo gate: busy: PR #7 by pid " "$out"
+    assert_lacks "after pick busy next has no PR #-" "PR #-" "$out"
+
+    : >"$hold"
+    local wrc=0
+    wait "$rpid" || wrc=$?
+    assert_eq "next completed cleanly" 0 "$wrc"
+    assert_contains "PR #7 merged" "pr merge 7 --squash" "$(gh_calls)"
+}
+
+t_watch_once_status_and_busy_report_picked_pr_after_phase_update() {
+    gate_setup '{"mode":"local"}'
+    local st hold="$scratch/watch-phase.hold" ready="$scratch/watch-phase.ready"
+    st=$(state_dir)
+    gate_pr 7 "tests/run.sh=#!/usr/bin/env bash
+echo '[1/4] one.test.sh ok (1s)'
+: >'$ready'
+for _ in \$(seq 200); do [[ -e '$hold' ]] && break; read -r -t 0.1 _ <> <(:) || true; done
+echo '[4/4] four.test.sh ok (1s)'
+exit 0"
+    gh_queue "7:2026-01-01T00:00:00Z"
+
+    (cd "$work" && PATH="$gate_path" CODEO_PROGRESS=0 bash "$gate_bin" watch --once >/dev/null 2>&1) &
+    local rpid=$!
+    for _ in $(seq 200); do
+        [[ -e $ready ]] && grep -q '^phase=tests (1/4)' "$st/gate.run" 2>/dev/null && break
+        sleep 0.05
+    done
+    assert_eq "watch reached tests (1/4)" yes "$(grep -q '^phase=tests (1/4)' "$st/gate.run" 2>/dev/null && echo yes || echo no)"
+
+    gate_run status
+    assert_eq "watch status rc" 0 "$rc"
+    assert_contains "watch status shows PR #7 and phase" "codeo gate: lock: busy: PR #7, phase: tests (1/4), pid " "$out"
+    assert_lacks "watch status has no PR #-" "PR #-" "$out"
+
+    gate_run run 8 --dry-run
+    assert_eq "watch busy run rc" 75 "$rc"
+    assert_contains "watch busy run names PR #7" "codeo gate: busy: PR #7 by pid " "$out"
+    assert_lacks "watch busy run has no PR #-" "PR #-" "$out"
+
+    : >"$hold"
+    local wrc=0
+    wait "$rpid" || wrc=$?
+    assert_eq "watch --once completed cleanly" 0 "$wrc"
+    assert_contains "PR #7 merged" "pr merge 7 --squash" "$(gh_calls)"
+}
+
+t_legacy_dash_pr_in_gate_run_does_not_look_like_a_pr_number() {
+    gate_setup '{"mode":"local"}'
+    local st lock_line
+    st=$(state_dir)
+    start_holder
+    printf 'pid=4242\npr=-\nstarted=1\n' >"$st/gate.run"
+    gate_run status
+    assert_eq "legacy dash status rc" 0 "$rc"
+    lock_line=$(grep '^codeo gate: lock:' <<<"$out" || true)
+    assert_contains "legacy dash status omits PR #" "codeo gate: lock: busy: pid 4242, since 1970-01-01T00:00:01Z" "$lock_line"
+    assert_lacks "legacy dash status has no PR #" "PR #" "$lock_line"
+
+    gate_run run 7 --dry-run
+    assert_eq "legacy dash busy rc" 75 "$rc"
+    assert_contains "legacy dash busy message" "codeo gate: busy: another run holds the lock (pid 4242)" "$out"
+    assert_lacks "legacy dash busy has no PR #" "PR #" "$out"
+
+    printf 'pid=4242\npr=-\nstarted=1\nphase=starting\n' >"$st/gate.run"
+    gate_run status
+    assert_eq "legacy dash with phase status rc" 0 "$rc"
+    lock_line=$(grep '^codeo gate: lock:' <<<"$out" || true)
+    assert_contains "legacy dash with phase status" "codeo gate: lock: busy: phase: starting, pid 4242, since 1970-01-01T00:00:01Z" "$lock_line"
+    assert_lacks "legacy dash with phase has no PR #" "PR #" "$lock_line"
+    stop_holder
+}
+
 t_pending_phase_descriptions_never_after_success_and_dry_run_quiet() {
     gate_setup '{"mode":"local"}'
     gate_pr 7
@@ -2630,6 +2777,9 @@ cases=(
     t_non_tty_heartbeat_plain_and_progress_off_silent
     t_older_run_sh_without_progress_passes_gate
     t_status_shows_active_phase_and_handles_older_gate_run
+    t_next_status_and_busy_report_picked_pr_across_phases
+    t_watch_once_status_and_busy_report_picked_pr_after_phase_update
+    t_legacy_dash_pr_in_gate_run_does_not_look_like_a_pr_number
     t_pending_phase_descriptions_never_after_success_and_dry_run_quiet
 )
 ran=0
