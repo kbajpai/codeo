@@ -488,9 +488,15 @@ t_portable_qc_verdict_workflow_template() {
     local body
     body=$(cat "$wf")
     assert_contains "uses pull_request_target" "pull_request_target:" "$body"
+    assert_contains "SHA-pins actions/checkout" "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" "$body"
+    assert_lacks "no mutable actions/checkout@v7" "uses: actions/checkout@v7" "$body"
     assert_contains "reads plugin.repo" ".plugin.repo" "$body"
     assert_contains "reads plugin.ref" ".plugin.ref" "$body"
-    assert_contains "checks plugin.sha" ".plugin.sha" "$body"
+    assert_contains "enforces semver plugin.ref" '^v[0-9]+\.[0-9]+\.[0-9]+$' "$body"
+    assert_contains "requires plugin.sha" "jq -er '.plugin.sha // empty'" "$body"
+    assert_contains "validates 40-char plugin.sha" '^[0-9a-f]{40}$' "$body"
+    assert_contains "fetches explicit tag ref" 'origin "refs/tags/$ref"' "$body"
+    assert_contains "supports optional CODEO_PLUGIN_TOKEN via env" 'CODEO_PLUGIN_TOKEN: ${{ secrets.CODEO_PLUGIN_TOKEN }}' "$body"
     assert_contains "peels annotated tags" 'rev-parse "FETCH_HEAD^{commit}"' "$body"
     assert_contains "fetches PR head by SHA" 'fetch --no-tags origin "$HEAD_SHA"' "$body"
     assert_contains "passes GIT_CONFIG_COUNT=1" 'GIT_CONFIG_COUNT=1' "$body"

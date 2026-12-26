@@ -89,10 +89,12 @@ usage_text() {
     cat <<'USAGE'
 usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD]
        release.sh publish vX.Y.Z [--commit <sha>] [--verified-tree <tree-sha>] [--dry-run] [--yes]
+       release.sh pin-sha vX.Y.Z
        release.sh -h | --help
 
   prepare   on branch release/vX.Y.Z, check the refusals and prepare the release commit
   publish   verify, confirm, tag, publish and verify the merged release (--dry-run proves it without pushing)
+  pin-sha   record the published tag's commit SHA in .codeo/config.json plugin.sha
 
 Environment:
   CODEO_RELEASE_TEST_CMD   suite command publish runs in the clean clone (default: bash tests/run.sh)
@@ -118,7 +120,7 @@ die() {
 
 usage_error() {
     echo "release: $*" >&2
-    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--verified-tree <tree-sha>] [--dry-run] [--yes]" >&2
+    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--verified-tree <tree-sha>] [--dry-run] [--yes] | release.sh pin-sha vX.Y.Z" >&2
     exit 2
 }
 
@@ -605,7 +607,34 @@ cmd_publish() {
     ui_step_done "[7/7] verify" "every published file matches SHA256SUMS"
     cleanup_release_worktree "$tag"
     echo "release: published $tag; SHA256SUMS and every covered file match the published copies"
+    echo "release: pin plugin.sha on $base_branch to $sha with: bash tools/release.sh pin-sha $tag"
     ui_done_summary "$((SECONDS - pub_t0))"
+}
+
+# pin-sha <tag>: resolves the published tag's target commit SHA (locally, else from origin) and writes it
+# to .codeo/config.json .plugin.sha (separate from prepare because a release commit cannot contain its own SHA).
+cmd_pin_sha() {
+    local tag=$1 cur_ref sha="" out line peeled="" plain=""
+    cd "$root"
+    read_config
+    check_single_key "$config" ref .plugin.ref
+    cur_ref=$(jq -r '.plugin.ref // ""' "$config") || die "cannot read $config"
+    [[ $cur_ref == "$tag" ]] || die "$config plugin.ref is $cur_ref, expected $tag"
+    sha=$(git rev-parse --verify -q "refs/tags/$tag^{commit}" 2>/dev/null || true)
+    if [[ -z $sha ]]; then
+        out=$(GIT_TERMINAL_PROMPT=0 git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" 2>/dev/null) ||
+            die "cannot reach origin to resolve tag $tag"
+        while IFS= read -r line; do
+            case ${line#*[[:space:]]} in
+                "refs/tags/$tag^{}") peeled=${line%%[[:space:]]*} ;;
+                "refs/tags/$tag") plain=${line%%[[:space:]]*} ;;
+            esac
+        done <<<"$out"
+        sha=${peeled:-$plain}
+    fi
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || die "tag $tag not found locally or on origin"
+    set_key "$config" .plugin.sha "$sha"
+    echo "release: pinned plugin.sha for $tag to $sha in $config"
 }
 
 main() {
@@ -615,7 +644,7 @@ main() {
         usage_text
         exit 0
         ;;
-    prepare | publish) shift ;;
+    prepare | publish | pin-sha) shift ;;
     '') usage_error "missing subcommand" ;;
     *) usage_error "unknown subcommand: $cmd" ;;
     esac
@@ -666,6 +695,7 @@ main() {
     case $cmd in
     prepare) cmd_prepare "$tag" "$date" ;;
     publish) cmd_publish "$tag" "$commit" "$dry_run" "$assume_yes" "$verified_tree" ;;
+    pin-sha) cmd_pin_sha "$tag" ;;
     esac
 }
 

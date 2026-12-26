@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 272
+# codeo-template: 274
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -2176,9 +2176,10 @@ DESCRIPTION
   or the one --version names, never from main; in any other project they come from its base branch
   (@BASE_BRANCH@), which has no releases, and --version is a usage error there. Each file is checked
   against the SHA256SUMS published beside it: a hash that does not match, or a file the sums leave out,
-  is refused. Only a 404 means none is published (one note, then the update goes on unverified; none for
-  a project that downloads from its base branch); any other status, a timeout or any other failure to
-  fetch SHA256SUMS is refused. With CODEO_RAW_URL set, SHA256SUMS is not checked (one note). Every
+  is refused. For releases v1.0.12 and later, a 404 for SHA256SUMS is also refused (exit 1, nothing
+  changed); an adopted project downloading from its base branch has no SHA256SUMS and stays silent on
+  404. Any other status, a timeout or any other failure to fetch SHA256SUMS is refused. With
+  CODEO_RAW_URL set, SHA256SUMS is not checked (one note). Every
   download waits at most 10 s to connect and 60 s in all.
   Host helper scripts are release-bundled and shared across all registered projects; codeo never downloads
   or executes per-project host scripts from external project repositories.
@@ -2251,7 +2252,7 @@ ENVIRONMENT
                   @REPO_SLUG@ at that tag (default https://github.com/@REPO_SLUG@.git)
   CODEO_NO_GH_AUTH  set (not empty or 0), codeo takes no token from GH_TOKEN, GITHUB_TOKEN or `gh auth token`
                   for downloads and git (gh itself keeps using its own credentials), so the public URLs are used
-                  and a release that publishes no SHA256SUMS gives a note instead of a refusal
+                  (releases v1.0.12 and later still require SHA256SUMS; pre-v1.0.12 releases give a note)
   GH_TOKEN, GITHUB_TOKEN
                   a GitHub token (else `gh auth token --hostname github.com`): the files are fetched through the GitHub
                   API and git runs under a scoped credential helper, so a private repository works;
@@ -5252,19 +5253,38 @@ upd_sync_plugin() {
         fi
         return 0
     fi
-    if [[ -n "$upd_have_sums" && -n "${upd_sums[install.sh]-}" ]]; then
-        want_hash=${upd_sums[install.sh]}
+    if [[ -n "$upd_have_sums" ]]; then
+        want_hash=${upd_sums[install.sh]-}
+        if [[ -z "$want_hash" ]]; then
+            prog_transient_clear
+            if [[ $both_engines -eq 1 ]]; then
+                echo "codeo: install.sh is not listed in SHA256SUMS; host plugins were not updated" >&2 || true
+            else
+                echo "codeo: install.sh is not listed in SHA256SUMS; host plugin was not updated" >&2 || true
+            fi
+            upd_plugin_failed=1
+            return 0
+        fi
         got=$(upd_hash "$inst" 2>/dev/null || true)
         if [[ "$got" != "$want_hash" ]]; then
             prog_transient_clear
             if [[ $both_engines -eq 1 ]]; then
                 echo "codeo: install.sh does not match SHA256SUMS; host plugins were not updated" >&2 || true
-                upd_plugin_failed=1
             else
-                upd_note "install.sh does not match SHA256SUMS; host plugin was not updated"
+                echo "codeo: install.sh does not match SHA256SUMS; host plugin was not updated" >&2 || true
             fi
+            upd_plugin_failed=1
             return 0
         fi
+    elif [[ -z "${CODEO_RAW_URL:-}" ]] && upd_tag_requires_sums "$tag"; then
+        prog_transient_clear
+        if [[ $both_engines -eq 1 ]]; then
+            echo "codeo: SHA256SUMS is required to verify install.sh for $tag; host plugins were not updated" >&2 || true
+        else
+            echo "codeo: SHA256SUMS is required to verify install.sh for $tag; host plugin was not updated" >&2 || true
+        fi
+        upd_plugin_failed=1
+        return 0
     fi
     if [[ $both_engines -eq 1 ]]; then
         if [[ -n "$cur" ]]; then
@@ -5497,9 +5517,19 @@ upd_fetch_opt() {
     esac
 }
 
+# upd_tag_requires_sums <tag>: succeed when <tag> is >= v1.0.12 (or not a pre-v1.0.12 semver tag).
+upd_tag_requires_sums() {
+    local re='^v([0-9]+)\.([0-9]+)\.([0-9]+)$' maj min pat
+    [[ $1 =~ $re ]] || return 0
+    maj=$((10#${BASH_REMATCH[1]}))
+    min=$((10#${BASH_REMATCH[2]}))
+    pat=$((10#${BASH_REMATCH[3]}))
+    ! [[ $maj -eq 0 || ( $maj -eq 1 && $min -eq 0 && $pat -lt 12 ) ]]
+}
+
 # upd_fetch_sums: download $upd_base/SHA256SUMS to $upd_tmp/SHA256SUMS. Returns 0 when it was loaded (HTTP 200) and
-# 1 when the release publishes none (HTTP 404; any body is removed). Any other status, a timeout or any other
-# curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
+# 1 when an adopted project's base branch or a pre-v1.0.12 release publishes none (HTTP 404; any body is removed).
+# Releases >= v1.0.12 fail closed on HTTP 404; any other status, a timeout or any other curl failure is a refusal.
 upd_fetch_sums() {
     local code rc=0 hint rrc rcode
     # Loaded here, in this shell, not inside the $( ) below, so the 404 check sees whether a token is held.
@@ -5526,6 +5556,9 @@ upd_fetch_sums() {
             # publishes no SHA256SUMS, so its 404 stays silent.
             if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" != branch ]]; then
                 die "could not fetch SHA256SUMS: HTTP 404 (a token without access to $proj_repo_slug also gives 404; set CODEO_NO_GH_AUTH=1 to use the public URL); nothing changed"
+            fi
+            if [[ -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" != branch ]] && upd_tag_requires_sums "${upd_tag:-}"; then
+                die "could not fetch SHA256SUMS: HTTP 404 (${upd_tag:-release} requires SHA256SUMS); nothing changed"
             fi
             return 1
             ;;
@@ -7500,10 +7533,11 @@ With \fB\-\-version\fR, a release without \fBcodeo\-serve.sh\fR,
 .IP
 Each download is checked against the \fBSHA256SUMS\fR published beside it:
 a hash that does not match, or a file the sums leave out, is refused.
-Only a 404 means that none is published:
-a release that publishes no \fBSHA256SUMS\fR prints one note
-and goes on unverified
-(a project that downloads from its base branch prints no note);
+For releases v1.0.12 and later, a 404 for \fBSHA256SUMS\fR is also refused with
+exit 1 and \fBnothing changed\fR
+(an adopted project downloading from its base branch has no \fBSHA256SUMS\fR
+and stays silent on 404; an explicit pre\-v1.0.12 release prints one note and
+goes on unverified);
 any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is
 refused,
 \fB\-\-check\fR included, with exit 1.
@@ -7521,8 +7555,8 @@ and \fBnothing changed\fR,
 because a token without access to the repository also gets 404;
 a base branch's 404 stays silent.
 With \fBCODEO_NO_GH_AUTH=1\fR set,
-that refusal gives way to the note that the release publishes no
-\fBSHA256SUMS\fR.
+the public URLs are used (releases v1.0.12 and later still require
+\fBSHA256SUMS\fR).
 A token GitHub rejects (HTTP 401 or 403) is skipped for that file
 and the public URL is tried once;
 a private repository then still fails, with a hint at the token.
@@ -7979,9 +8013,9 @@ take no token from \fBGH_TOKEN\fR, \fBGITHUB_TOKEN\fR
 or \fBgh auth token\fR for downloads and git
 (\fBgh\fR itself, which \fBcodeo gate\fR and the login lookup run,
 keeps using its own credentials),
-so the public URLs are used and a release that publishes no \fBSHA256SUMS\fR
-prints the unverified note instead of a refusal.
-Use it to install or update to a release older than v1.1.0 while signed in to
+so the public URLs are used (releases v1.0.12 and later still require
+\fBSHA256SUMS\fR; pre\-v1.0.12 releases print the unverified note).
+Use it to reach public URLs while signed in to
 \fBgh\fR; a private repository then fails, since no token is sent.
 An environment variable only; there is no \fB.codeo/config.json\fR key.
 .TP

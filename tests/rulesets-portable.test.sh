@@ -221,12 +221,19 @@ rulesets_usage_and_placeholder_guards() {
 }
 
 template_ci_workflow_passes_untrusted_values_through_env() {
-    local wf="$plugin_root/templates/workflows/ci.yml" hits
+    local wf="$plugin_root/templates/workflows/ci.yml" hits body
     hits=$(awk '
         /^[[:space:]]*(- )?run:/ { match($0, /^[[:space:]]*/); ind = RLENGTH; inrun = 1; if ($0 ~ /\$\{\{/) print; next }
         inrun { match($0, /^[[:space:]]*/); if ($0 !~ /^[[:space:]]*$/ && RLENGTH <= ind) inrun = 0; else if ($0 ~ /\$\{\{/) print }
     ' "$wf")
     [[ -z "$hits" ]] || fail "expression inside run block of templates/workflows/ci.yml: $hits"
+    body=$(cat "$wf")
+    [[ "$body" == *"uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"* ]] || fail "ci.yml does not SHA-pin actions/checkout"
+    [[ "$body" != *"uses: actions/checkout@v7"* ]] || fail "ci.yml still uses mutable actions/checkout@v7"
+    [[ "$body" == *"jq -er '.plugin.sha // empty'"* ]] || fail "ci.yml does not require plugin.sha"
+    [[ "$body" == *'^v[0-9]+\.[0-9]+\.[0-9]+$'* ]] || fail "ci.yml does not enforce semver plugin.ref"
+    [[ "$body" == *'origin "refs/tags/$ref"'* ]] || fail "ci.yml does not fetch explicit refs/tags/\$ref"
+    [[ "$body" == *'CODEO_PLUGIN_TOKEN: ${{ secrets.CODEO_PLUGIN_TOKEN }}'* ]] || fail "ci.yml lacks optional CODEO_PLUGIN_TOKEN env"
 }
 
 for c in setup_github_installs_all_templates_and_passes_rulesets_check \

@@ -484,7 +484,7 @@ else
             # agy's plugin folder is shared by every project of one owner, so either direction is a reinstall here.
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; another project's container may have installed it, because agy's plugin folder is shared: run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh"
         elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running; when plugin.sha is set, set it to the commit v$running points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running and set plugin.sha to the commit v$running points at (not to the tag); set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
         else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             pin_repo=${pin_repo:-kbajpai/codeo}
@@ -528,16 +528,16 @@ else
         report fail plugin-allow "plugin.repo $allow_repo is not in the allow-list on origin/$allow_base"
     elif [[ ! $allow_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report fail plugin-allow "plugin.ref $allow_ref is not a vN.N.N tag"
-    elif [[ $allow_has_sha == true && ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
+    elif [[ $allow_has_sha != true ]]; then
+        report fail plugin-allow "plugin.sha is required when plugin.ref is set; set plugin.sha to the 40-char commit SHA of $allow_ref"
+    elif [[ ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
         report fail plugin-allow "plugin.sha is not 40 hex characters"
-    elif [[ $allow_has_sha == true ]] && { fetch_get pinsha; tag_sha=$fetch_out; [[ $fetch_rc -ne 0 ]]; }; then
+    elif fetch_get pinsha; tag_sha=$fetch_out; [[ $fetch_rc -ne 0 ]]; then
         report unverified plugin-allow "$allow_repo@$allow_ref, cannot verify plugin.sha (the tag could not be looked up)"
-    elif [[ $allow_has_sha == true && $allow_sha != "$tag_sha" ]]; then
-        report fail plugin-allow "plugin.sha does not match the tag $allow_ref (it resolves to $tag_sha); set plugin.sha to it or remove plugin.sha"
-    elif [[ $allow_has_sha == true ]]; then
-        report ok plugin-allow "$allow_repo@$allow_ref, plugin.sha set"
+    elif [[ $allow_sha != "$tag_sha" ]]; then
+        report fail plugin-allow "plugin.sha does not match the tag $allow_ref (it resolves to $tag_sha); set plugin.sha to it"
     else
-        report ok plugin-allow "$allow_repo@$allow_ref"
+        report ok plugin-allow "$allow_repo@$allow_ref, plugin.sha set"
     fi
 fi
 
