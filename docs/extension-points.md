@@ -697,3 +697,25 @@ instead, and the commands that rebuild the copies, run inside the docs worktree.
 
 `man/widget.1` is generated from `man/widget.1.in`: edit the source, then run `make man`.
 ```
+
+### release/role-guard
+
+**Where.** `/codeo:release`, the first paragraph of its workflow, "Check the role first, before
+anything else", ahead of every other step.
+
+**May rely on.** The project root as the working directory and nothing else: nothing has been
+fetched, read or written yet.
+
+**Expected back.** Text that runs the project's role check for this skill and tells the skill to
+stop on its refusal.
+
+**Default when absent.** None; the skill runs wherever it is invoked.
+
+**Example.**
+
+```markdown
+## role-guard
+
+Run `bash scripts/role-check.sh release` from the project root. Exit 0: go on. Exit 1: print its one
+line to the engineer and stop; nothing in this session lifts it.
+```

@@ -9,14 +9,15 @@
 #       higher than the current version. Writes nothing when it refuses.
 #       Otherwise bumps the versions, assembles the changelog, refreshes the man page embedded in the template
 #       codeo (tools/man-embed.sh), then stamps and regenerates the container files and SHA256SUMS.
-#   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run] [--yes]
+#   release.sh publish vX.Y.Z [--commit <sha>] [--verified-tree <tree-sha>] [--dry-run] [--yes]
 #       From a clean clone of origin at its tip, which must be the release commit (or --commit, an ancestor of
 #       origin/<base>; publish refuses naming --commit when other commits have merged after the release commit):
-#       checks agreement, SHA256SUMS and the suite, prints the release summary (commit SHA, tag, covered files and
-#       checksums), prompts once ([y/N]) on an interactive terminal (unless --yes is given), then tags, pushes,
-#       creates the GitHub Release, verifies the tag, release view and published files, and removes any clean
-#       linked release/vX.Y.Z worktree. --dry-run runs every check and prints what it would run without prompting.
-#       Never moves the tag.
+#       checks agreement, SHA256SUMS and the suite (or verifies HEAD^{tree} equals --verified-tree when an
+#       upstream gate run already validated that exact tree), prints the release summary (commit SHA, tag,
+#       covered files and checksums), prompts once ([y/N]) on an interactive terminal (unless --yes is given),
+#       then tags, pushes, creates the GitHub Release, verifies the tag, release view and published files, and
+#       removes any clean linked release/vX.Y.Z worktree. --dry-run runs every check and prints what it would
+#       run without prompting. Never moves the tag.
 #       The release pull request reaches origin/<base> as one commit (a squash merge or a merge commit): publish takes
 #       the first commit of the release version as the release commit, so a rebase merge that lands several commits
 #       needs --commit <the last of them>.
@@ -87,7 +88,7 @@ rel_fail_passthrough() {
 usage_text() {
     cat <<'USAGE'
 usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD]
-       release.sh publish vX.Y.Z [--commit <sha>] [--dry-run] [--yes]
+       release.sh publish vX.Y.Z [--commit <sha>] [--verified-tree <tree-sha>] [--dry-run] [--yes]
        release.sh -h | --help
 
   prepare   on branch release/vX.Y.Z, check the refusals and prepare the release commit
@@ -117,7 +118,7 @@ die() {
 
 usage_error() {
     echo "release: $*" >&2
-    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--dry-run] [--yes]" >&2
+    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--verified-tree <tree-sha>] [--dry-run] [--yes]" >&2
     exit 2
 }
 
@@ -452,9 +453,9 @@ print_publish_summary() {
     done < "$sums"
 }
 
-# publish <tag> <commit-or-empty> <dry-run 0|1> <yes 0|1>
+# publish <tag> <commit-or-empty> <dry-run 0|1> <yes 0|1> <verified-tree-or-empty>
 cmd_publish() {
-    local tag=$1 commit=$2 dry_run=$3 assume_yes=${4:-0} sha clone notes dl reply pub_t0=$SECONDS pub_tot=7
+    local tag=$1 commit=$2 dry_run=$3 assume_yes=${4:-0} verified_tree=${5:-} sha clone notes dl reply pub_t0=$SECONDS pub_tot=7
     ((!dry_run)) || pub_tot=5
     tmp='' keep=0 # global: the EXIT trap reads them
     cd "$root"
@@ -496,13 +497,22 @@ cmd_publish() {
     check_sums "$clone"
     ui_step_done "[2/$pub_tot] clone" "versions and SHA256SUMS match"
 
-    local suite_log=$tmp/suite.log
-    [[ -z ${CODEO_RELEASE_TEST_CMD:-} ]] ||
-        echo "release: warning: CODEO_RELEASE_TEST_CMD is set ($CODEO_RELEASE_TEST_CMD); it replaces bash tests/run.sh as the suite command" >&2
-    ui_step_start "[3/$pub_tot] tests" "running test suite in clean clone..."
-    (cd "$clone" && bash -c "${CODEO_RELEASE_TEST_CMD:-bash tests/run.sh}") >"$suite_log" 2>&1 ||
-        die "the test suite failed in the clean clone of $sha: $(tail -n 5 "$suite_log" | tr '\n' ' ')"
-    ui_step_done "[3/$pub_tot] tests" "suite passed"
+    local suite_log=$tmp/suite.log got_tree
+    if [[ -n $verified_tree ]]; then
+        ui_step_start "[3/$pub_tot] tests" "verifying merged tree matches gated tree..."
+        got_tree=$(git -C "$clone" rev-parse "HEAD^{tree}" 2>/dev/null) ||
+            die "cannot read tree SHA of $sha"
+        [[ $got_tree == "$verified_tree" ]] ||
+            die "tree of $sha ($got_tree) does not match --verified-tree ($verified_tree); refusing to skip tests"
+        ui_step_done "[3/$pub_tot] tests" "verified tree ${got_tree:0:12} (matches gated run)"
+    else
+        [[ -z ${CODEO_RELEASE_TEST_CMD:-} ]] ||
+            echo "release: warning: CODEO_RELEASE_TEST_CMD is set ($CODEO_RELEASE_TEST_CMD); it replaces bash tests/run.sh as the suite command" >&2
+        ui_step_start "[3/$pub_tot] tests" "running test suite in clean clone..."
+        (cd "$clone" && bash -c "${CODEO_RELEASE_TEST_CMD:-bash tests/run.sh}") >"$suite_log" 2>&1 ||
+            die "the test suite failed in the clean clone of $sha: $(tail -n 5 "$suite_log" | tr '\n' ' ')"
+        ui_step_done "[3/$pub_tot] tests" "suite passed"
+    fi
 
     ui_step_start "[4/$pub_tot] notes" "extracting release notes from CHANGELOG.md..."
     notes=$tmp/notes.md
@@ -615,7 +625,7 @@ main() {
     shift
     [[ $tag =~ $version_re ]] || usage_error "version must look like vX.Y.Z, got: $tag"
 
-    local date commit= dry_run=0 assume_yes=0
+    local date commit= verified_tree= dry_run=0 assume_yes=0
     date=$(date -u +%F)
     while (($# > 0)); do
         case $1 in
@@ -630,6 +640,13 @@ main() {
             [[ $cmd == publish ]] || usage_error "--commit is for publish"
             (($# >= 2)) || usage_error "--commit needs a value"
             commit=$2
+            shift 2
+            ;;
+        --verified-tree)
+            [[ $cmd == publish ]] || usage_error "--verified-tree is for publish"
+            (($# >= 2)) || usage_error "--verified-tree needs a value"
+            [[ $2 =~ ^[0-9a-f]{40}$ ]] || usage_error "--verified-tree must be a 40-char hex tree SHA, got: $2"
+            verified_tree=$2
             shift 2
             ;;
         --dry-run)
@@ -648,7 +665,7 @@ main() {
 
     case $cmd in
     prepare) cmd_prepare "$tag" "$date" ;;
-    publish) cmd_publish "$tag" "$commit" "$dry_run" "$assume_yes" ;;
+    publish) cmd_publish "$tag" "$commit" "$dry_run" "$assume_yes" "$verified_tree" ;;
     esac
 }
 

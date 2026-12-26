@@ -51,7 +51,7 @@ grep -qF -- 'cause `declined by the engineer`' "$plugin_root/skills/qc/SKILL.md"
 
 # Skills with no review point refuse the cue in one line; the precedence sentence stays first.
 precedence='Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.'
-for name in cleanup setup meta doctor; do
+for name in cleanup setup meta doctor release; do
     file="$plugin_root/skills/$name/SKILL.md"
     want='**Engine cue.** This skill has no review point, so it never runs on agy. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:'"$name"' has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
     grep -qxF -- "$want" "$file" || fail "$name — no no-review-point Engine cue paragraph"

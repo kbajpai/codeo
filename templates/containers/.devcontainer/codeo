@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 253
+# codeo-template: 256
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1136,6 +1136,7 @@ DESCRIPTION
     update      update codeo and its scripts
     serve       let the home container start issue containers (Linux, macOS or WSL2 host)
     gate        validate and merge pull requests on this machine
+    release     cut and publish a release of codeo
     completion  print the bash or zsh completion script
     help        show help for codeo or one of its commands
 
@@ -1304,6 +1305,52 @@ EXAMPLES
   codeo gate queue 12
   codeo gate unqueue 12
   codeo gate run 12 --dry-run
+HELP
+            ;;
+        release)
+            cat <<'HELP'
+NAME
+  codeo release - cut and publish a release of codeo
+
+SYNOPSIS
+  codeo release [<vX.Y.Z>] [--dry-run] [--date <date>] [--skip-pins] [--skip-docs] [--preview]
+
+DESCRIPTION
+  Run the end-to-end codeo plugin release workflow from the home checkout of the codeo repository:
+  inspect changelog.d/, confirm the version bump, refresh pins, check docs and man pages, prepare the
+  release branch and pull request, run codeo gate against it, and — after a single interactive final
+  approval — merge the release pull request, publish the tag and GitHub Release, clean up, and offer
+  to refresh the GitHub Wiki.
+  codeo release runs the codeo plugin's scripts/release.sh (found through CODEO_ROOT, else the plugin
+  registry) and exits with its status. Inside a dev container it refuses to publish and prints the
+  release preview (same as --preview) with the host command to run. There is no --yes flag: a live
+  release always requires interactive confirmation on a terminal.
+
+OPTIONS
+  --dry-run             run prepare and gate checks only, without merging or publishing
+  --date <date>         override the release date (YYYY-MM-DD) stamped into CHANGELOG.md and the man page (default today)
+  --skip-pins           skip refreshing pinned tool/image digests before prepare
+  --skip-docs           skip pre-prepare docs/man checks and post-publish wiki refresh
+  --preview             print the changelog entries, recommended version, and release plan, then exit 0
+  -h, --help            print this help and exit
+  --                    end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  release published, dry-run checks passed, or preview printed
+  1  a refusal, wrong repository, missing changelog entries, non-interactive terminal without --dry-run/--preview, failed check/gate/merge/publish, or declined approval
+  2  usage error or missing recorded checkout
+  3  origin base branch or release pull request moved during validation (nothing merged)
+  4  infrastructure failure, such as no codeo plugin found (or CODEO_HOST_MODE is neither claude nor agy with no CODEO_ROOT)
+
+ENVIRONMENT
+  CODEO_ROOT       the installed plugin's directory (it holds scripts/lock.sh and scripts/release.sh)
+  CODEO_HOST_MODE  claude or agy, used when looking up the installed plugin when CODEO_ROOT is unset
+
+EXAMPLES
+  codeo release
+  codeo release --preview
+  codeo release --dry-run
+  codeo release v1.10.0 --skip-docs
 HELP
             ;;
         help)
@@ -2296,7 +2343,7 @@ HEAD
                 skip=0
             else
                 case "${COMP_WORDS[i]}" in
-                    --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval) skip=1 ;;
+                    --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval | --date) skip=1 ;;
                     -*) ;;
                     *) pos=$((pos + 1)) ;;
                 esac
@@ -2305,7 +2352,7 @@ HEAD
         i=$((i + 1))
     done
     case "$prev" in
-        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval) return 0 ;;
+        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval | --date) return 0 ;;
         --engine)
             _codeo_reply "claude agy" "$cur"
             return 0
@@ -2386,7 +2433,7 @@ comp_zsh() {
         '    done' \
         '    prev=$words[CURRENT-1]' \
         '    case "$prev" in' \
-        '        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval) return 0 ;;' \
+        '        --version | --override | --project | --codename | --repo | --base | --host | --caps | --interval | --date) return 0 ;;' \
         '        --engine) compadd claude agy; return ;;' \
         '        --runtime) compadd container worktree; return ;;' \
         '    esac' \
@@ -2395,7 +2442,7 @@ comp_zsh() {
         '            skip=0' \
         '        else' \
         '            case "$w" in' \
-        '                --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval) skip=1 ;;' \
+        '                --version | --override | --engine | --project | --codename | --repo | --base | --runtime | --host | --caps | --interval | --date) skip=1 ;;' \
         '                -*) ;;' \
         '                *) pos=$((pos + 1)) ;;' \
         '            esac' \
@@ -3242,6 +3289,36 @@ cmd_gate() {
         exit 4
     fi
     exec bash "$root/scripts/gate.sh" "$@"
+}
+
+# cmd_release <args>: run the plugin's scripts/release.sh with the arguments unchanged and pass its exit status
+# through. It finds the plugin with upd_plugin_root; with none, or one without scripts/release.sh, it exits 4.
+cmd_release() {
+    local root cwd_cn=""
+    # When targeting a registered project outside its checkout, switch to its recorded path first.
+    if [[ -n "$proj_path" && "$proj_source" != cwd ]]; then
+        [[ -d "$proj_path" && -f "$proj_path/.codeo/config.json" ]] || {
+            echo "codeo: release: recorded checkout path for project '$proj_codename' is missing ($proj_path); update it with: codeo project add <path>" >&2
+            exit 2
+        }
+        cd "$proj_path" || { echo "codeo: release: cannot enter $proj_path" >&2; exit 2; }
+    elif [[ -n "$proj_flag" && -z "$proj_path" ]]; then
+        if [[ -f "$PWD/.codeo/config.json" ]] && command -v jq >/dev/null 2>&1; then
+            cwd_cn=$(jq -r '(.codename // "") | tostring' "$PWD/.codeo/config.json" 2>/dev/null) || cwd_cn=""
+        fi
+        if [[ "$cwd_cn" != "$proj_codename" ]]; then
+            echo "codeo: release: project '$proj_codename' has no recorded checkout path; run 'codeo project add <path>' or run 'codeo release' inside its checkout" >&2
+            exit 2
+        fi
+    fi
+    # A set CODEO_HOST_MODE is left to upd_plugin_root, which finds nothing for any value but claude and agy.
+    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
+    root=$(upd_plugin_root)
+    if [[ -z "$root" || ! -f "$root/scripts/release.sh" ]]; then
+        echo "codeo: release: cannot find the codeo plugin; install it, or set CODEO_ROOT to its directory" >&2
+        exit 4
+    fi
+    exec bash "$root/scripts/release.sh" "$@"
 }
 
 # saved_default: print the saved default kind, container when the file is absent or holds anything
@@ -7194,6 +7271,28 @@ a missing or differing completion, a host plugin or home checkout update,
 or (in codeo's own repository) a host ahead of the latest release,
 which \fBupdate\fR moves back.
 .TP
+\fBcodeo release\fR [\fIvX.Y.Z\fR] [\fB\-\-dry\-run\fR] \c
+[\fB\-\-date\fR \fIYYYY\-MM\-DD\fR] [\fB\-\-skip\-pins\fR] \c
+[\fB\-\-skip\-docs\fR] [\fB\-\-preview\fR]
+Cut and publish a release of the codeo plugin from its home checkout:
+inspect \fBchangelog.d/\fR, recommend and confirm the version bump,
+refresh pins, check docs and man pages, prepare the release branch and
+pull request, run \fBcodeo gate\fR against it, and \- after one interactive
+final approval \- merge the pull request, publish the tag and GitHub Release,
+clean up, and offer to refresh the GitHub Wiki.
+.IP
+It runs \fBscripts/release.sh\fR of the installed codeo plugin
+(found through \fBCODEO_ROOT\fR, else the plugin registry)
+with the arguments unchanged and exits with its status;
+with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
+When the project it targets did not come from the current directory,
+it first changes to that project's recorded checkout,
+and exits 2 when the checkout is missing.
+Inside a dev container it refuses to publish and prints the release preview
+(same as \fB\-\-preview\fR) along with the host command to run.
+There is no \fB\-\-yes\fR flag: a live publish always requires interactive
+confirmation on a terminal.
+.TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
@@ -7270,6 +7369,10 @@ Choose the dev container kind (\fBissue\fR, \fBgo\fR),
 or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR,
 \fBdone\fR; for a workspace on a pool host, see \fBcodeo shell\fR).
 .TP
+\fB\-\-date\fR \fIYYYY\-MM\-DD\fR
+With \fBrelease\fR: override the release date stamped into \fBCHANGELOG.md\fR
+and this man page (default today).
+.TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
 List what \fBupdate\fR would change, host plugin or home checkout included
 (a missing or differing completion only when no file differs),
@@ -7277,6 +7380,8 @@ and write nothing; exit 100
 when it would change something, 0 when nothing differs.
 With \fBgate run\fR, \fB\-\-dry\-run\fR validates without writing to GitHub
 or merging.
+With \fBrelease\fR, \fB\-\-dry\-run\fR runs prepare and gate checks without
+merging or publishing.
 .TP
 \fB\-\-engine\fR \fBclaude\fR|\fBagy\fR
 The engine for this run (\fBhome\fR, \fBissue\fR, \fBgo\fR),
@@ -7315,6 +7420,10 @@ the words are recorded on the issue before anything changes
 Print plain "<name> <user>@<address>:<port>" lines, with "[caps]"
 when the host has tags, without probing (\fBserve hosts\fR).
 .TP
+\fB\-\-preview\fR
+With \fBrelease\fR: print the pending \fBchangelog.d/\fR entries, recommended
+version, and release plan without mutating git or GitHub, then exit 0.
+.TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Print only errors (\fBupdate\fR); notes are silenced too.
 .TP
@@ -7332,6 +7441,14 @@ The same choice as \fB\-\-container\fR or \fB\-\-worktree\fR (\fBissue\fR,
 \fB\-\-sandbox\fR
 Choose the sbx sandbox kind (\fBissue\fR, \fBgo\fR),
 or look for the issue's sandbox (\fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
+.TP
+\fB\-\-skip\-docs\fR
+With \fBrelease\fR: skip the pre\-prepare docs/man checks and the post\-publish
+GitHub Wiki refresh.
+.TP
+\fB\-\-skip\-pins\fR
+With \fBrelease\fR: skip refreshing pinned tool and container image digests
+before prepare.
 .TP
 \fB\-\-sources\fR
 With \fBgate settings\fR: end each line with where its value comes from.
@@ -7572,8 +7689,9 @@ When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
 .TP
 .B CODEO_ROOT
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR);
-\fBcodeo update\fR reads it for the plugin version
-and \fBcodeo gate\fR runs its \fBscripts/gate.sh\fR.
+\fBcodeo update\fR reads it for the plugin version,
+\fBcodeo gate\fR runs its \fBscripts/gate.sh\fR,
+and \fBcodeo release\fR runs its \fBscripts/release.sh\fR.
 .TP
 .B CODEO_SBX
 The sbx program to run.
@@ -7926,7 +8044,7 @@ main() {
                 *) project_resolve ;;
             esac
             ;;
-        home | issue | shell | open | list | ls | rm | go | done | default | engine | update | gate)
+        home | issue | shell | open | list | ls | rm | go | done | default | engine | update | gate | release)
             project_resolve
             ;;
     esac
@@ -7945,6 +8063,7 @@ main() {
         project) cmd_project ${ARGS[@]+"${ARGS[@]}"} ;;
         update) cmd_update ${ARGS[@]+"${ARGS[@]}"} ;;
         gate) cmd_gate ${ARGS[@]+"${ARGS[@]}"} ;;
+        release) cmd_release ${ARGS[@]+"${ARGS[@]}"} ;;
         completion) cmd_completion ${ARGS[@]+"${ARGS[@]}"} ;;
         help) cmd_help "$@" ;;
         -h | --help)

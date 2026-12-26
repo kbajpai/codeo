@@ -195,6 +195,7 @@ project:--base --codename --repo --unset
 update:--cli-only --color=always --color=auto --color=never --check --dry-run --quiet -q --version
 serve:--caps --plain
 gate:--dry-run --interval --no-merge --once --project --sources
+release:--date --dry-run --preview --skip-docs --skip-pins
 completion:
 help:
 TABLE

@@ -73,6 +73,7 @@ More: [`docs/skills.md`](docs/skills.md) (each skill), [`docs/extension-points.m
 | [`/codeo:cleanup`](docs/skills.md#cleanup) | Print the commands that remove finished issues' containers; it proves each one first and runs nothing; tell it which removals you did and it stops listing them |
 | [`/codeo:meta`](docs/skills.md#meta) | Show the live facts of this container, sandbox or checkout (runtime, memory, checkout, workflow lock, codeo pin and, in a container or sandbox, image freshness), then the record of the host that created it (machine, OS, CPUs, memory, engine and network; on a host checkout the host's own facts read live), with `--verbose` for developer context; it stores nothing |
 | [`/codeo:docs`](docs/skills.md#docs) | Refresh the docs, man pages and GitHub wiki: docs and man changes arrive as a pull request, wiki pages are written from the docs with agy, and nothing is pushed before your yes to the diff; the wiki needs `wiki.publish` ([the generated wiki](docs/wiki.md)) |
+| [`/codeo:release`](docs/skills.md#release) | Cut and publish a release of `codeo` without a release issue: refreshes docs/man and pins, prepares and gates the release PR, pauses once for final approval, then merges, publishes, cleans up, and refreshes the GitHub wiki (same runner as `codeo release`) |
 
 [`/codeo:setup`](docs/skills.md#setup) writes `.codeo/` with a starter `config.json` and creates `docs/plans/`; [`/codeo:doctor`](docs/skills.md#doctor) checks the whole set-up and reports every failure.
 
