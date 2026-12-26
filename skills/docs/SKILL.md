@@ -149,7 +149,8 @@ So when R5 pushed a branch in this run (published, or exit 22), run step 0 and n
 When step 0 stops the surface (publishing off, or its own failure), its line is the whole wiki result.
 Otherwise run none of steps 1 to 9, print
 `codeo: wiki not published — the docs pull request is not merged yet; run /codeo:docs wiki after it merges`
-and stop the surface; no directory was made, so nothing is cleaned.
+and stop the surface. In this case none of the directories below are made, so nothing is cleaned, and
+step 0's "go to step 9" does not apply.
 
 The scripts' own `codeo:` and `wiki:` lines pass through as printed; the skill adds only the retry
 suffix. Any non-zero exit of a `wiki.sh` or `review.sh` call that is not handled by its own step
@@ -280,7 +281,9 @@ first of these that applies.
 - **A failure**: the goal is a refresh that finishes, step 1 is the retry the failure line named
   (`/codeo:docs`, after the one action it asked for), or, for a kept worktree, the path it is at. After exit 22 the branch is pushed: step 1 is opening the pull
   request from the printed URL, step 2 merging it, step 3 `/codeo:docs wiki`
-  only when this run printed the wiki not published line.
+  only when this run printed the wiki not published line. But when a `docs: left on origin:` line was printed, step 1 is instead
+  checking that no pull request uses that branch and then
+  running the delete command the line gave, and the pull-request steps do not apply.
 - **A pull request was opened**: the next goal is the refresh merged,
   and then in the wiki when this run printed the wiki not published line.
   Step 1 is merging the pull request, through the project's gate where it has one. Step 2 is

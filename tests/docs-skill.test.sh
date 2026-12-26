@@ -235,6 +235,10 @@ p_zero=$(grep -nF -- '0. **Is publishing on?**' "$skill" | head -1 | cut -d: -f1
 skip_part=$(awk '/^<!-- rule: docs-07 -->/{getline; f=1; next} f && /^$/{exit} f' "$skill")
 need "$skip_part" "the skip paragraph" 'run step 0 and nothing after it' 'run none of steps 1 to 9' 'its line is the whole wiki result'
 need "$closing" "the closing block" 'only when this run printed the wiki not published line' 'and then in the wiki when this run printed the wiki not published line' 'docs: left on origin:'
+need "$skip_part" "the skip paragraph" 'none of the directories below are made' 'step 0'"'"'s "go to step 9" does not apply'
+# The exit-22-then-revert case takes "A failure" first, so that bullet alone must carry the branch step.
+failure=$(awk '/^- \*\*A failure\*\*/{f=1; print; next} /^- \*\*/{f=0} f' <<<"$closing")
+need "$failure" "the A failure case" 'when a `docs: left on origin:` line was printed, step 1 is instead' 'checking that no pull request uses that branch' 'running the delete command the line gave' 'the pull-request steps do not apply'
 need "$text" "the skill" 'with none named, all three are' '`--fresh` affects `wiki` only' 'unknown word' 'Step 1 is merging the pull request'
 ! grep -qF '/codeo:close' "$skill" || check_fail "the skill still names /codeo:close"
 ! grep -qF '/codeo:wiki' "$skill" || check_fail "the skill still names /codeo:wiki"
