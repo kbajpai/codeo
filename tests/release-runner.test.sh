@@ -326,11 +326,13 @@ set -euo pipefail
 echo "gate $*" >>"${STUB_LOGDIR:?}/gate.log"
 if [[ "${1:-}" == "settings" ]]; then
     mode=${STUB_GATE_MODE:-local}
-    if [[ -n ${STUB_GATE_MODE_LATER:-} ]] && (($(grep -c '^gate settings' "$STUB_LOGDIR/gate.log") > 1)); then
-        mode=$STUB_GATE_MODE_LATER
+    settings_rc=0
+    if (($(grep -c '^gate settings' "$STUB_LOGDIR/gate.log") > 1)); then
+        mode=${STUB_GATE_MODE_LATER:-$mode}
+        settings_rc=${STUB_GATE_SETTINGS_LATER_RC:-0}
     fi
     echo "mode=$mode"
-    exit 0
+    exit "$settings_rc"
 fi
 echo "codeo gate: all 167 linux tests and 29 macOS tests passed"
 [[ -z ${STUB_GATE_OPEN_THREAD:-} ]] || : >"${STUB_LOGDIR:?}/open-thread"
@@ -788,6 +790,15 @@ make_fixture c30 1.9.0 "- Fixed bug (#608)." false
 STUB_NO_GATE_RULE=1 STUB_GATE_MODE=local STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
 assert_eq "local rc" 1 "$rc"
 assert_contains "local msg" "codeo/gate" "$err"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+# a mode= line from a failed settings call is not used: the mode is unreadable, so codeo/gate stays required
+case_name="failed_second_mode_read_keeps_the_gate_requirement"
+make_fixture c31 1.9.0 "- Fixed bug (#608)." false
+STUB_NO_GATE_RULE=1 STUB_GATE_MODE=github STUB_GATE_SETTINGS_LATER_RC=1 STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "refused after approval" "will be bypassed" "$out"
+assert_contains "msg" "codeo/gate" "$err"
 assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
 
 case_name="prepare_only_skips_guard"

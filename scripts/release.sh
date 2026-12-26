@@ -303,10 +303,12 @@ warn_override() {
 
 # read_gate_mode <root>: the effective gate mode, or nothing when it cannot be read.
 read_gate_mode() {
-    local root=$1
+    local root=$1 out=""
     local cmd=(bash "$plugin_root/scripts/gate.sh")
     [[ -z ${CODEO_RELEASE_GATE_CMD:-} ]] || cmd=("$CODEO_RELEASE_GATE_CMD")
-    (cd "$root" && "${cmd[@]}" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || true
+    # A failed command's output is discarded: a mode it printed must not be used.
+    out=$(cd "$root" && "${cmd[@]}" settings 2>/dev/null) || return 0
+    sed -n 's/^mode=//p' <<<"$out" | head -n 1
 }
 
 # check_bypass <root> <owner/repo> <base> <pr> <head_sha> <gate_mode>: GitHub applies an admin's bypass to the
