@@ -232,6 +232,27 @@ assert_eq "other file: exit" 0 "$status"
 assert_eq "other file: stdout" "" "$out"
 
 setup
+case_desc="fenced Graded base lines are ignored"
+commit_in "$origin" a.txt main-a "main a"
+latest=$(git -C "$origin" rev-parse main)
+cat > "$clone/.codeo/7/qc.md" <<MD
+# Issue #7 — qc
+
+## Outcome
+
+### Round 1
+
+Graded base: $graded
+
+\`\`\`markdown
+Graded base: $latest
+\`\`\`
+MD
+run_moved 7
+assert_eq "fenced latest sha ignored: exit" 3 "$status"
+assert_eq "fenced latest sha ignored: stdout" "a.txt" "$out"
+
+setup
 case_desc="usage errors"
 run_moved
 assert_eq "no args: exit" 1 "$status"

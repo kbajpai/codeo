@@ -134,12 +134,20 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/identity.sh"
 
 die() { echo "claim: $*" >&2; exit 1; }
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # need_number <issue>: the issue number is part of a ref name (and --release deletes that ref), so it must
 # be digits before any git command sees it.
 need_number() { [[ $1 =~ ^[0-9]+$ ]] || die "<issue> must be a number, got '$1'"; }
+
+# need_login <login>: validate a GitHub login before writing it to a claim commit or init.md resume line.
+need_login() {
+    local who=${1:-}
+    [[ $who =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || die "<login> must be a valid GitHub login (letters, digits, hyphens), got '$who'"
+}
 
 # The markers the park predicate counts (the dashes are em dashes, U+2014). Lines are trimmed
 # of trailing whitespace (CR included) first. A stash heading has "stashed" right after an "— ",
@@ -154,15 +162,31 @@ resume_re='^- .* — resumed: by .* after the (stash|abandon) of '
 # [[:space:]] includes CR, so one POSIX expression trims both.
 trim='s/[[:space:]]*$//'
 
-# count_lines <dir> <ref> <path> <regex>: matching lines of the file at that ref in the repo at <dir>;
-# 0 when it is absent.
-count_lines() { git -C "$1" show "$2:$3" 2>/dev/null | sed "$trim" | grep -cE "$4" || true; }
+# section_of <dir> <ref> <path> <section>: non-fenced lines of <section> (or all non-fenced lines when
+# <section> is absent) at that ref in <dir>; empty when the file is absent.
+section_of() {
+    local text
+    text=$(git -C "$1" show "$2:$3" 2>/dev/null) || return 0
+    codeo_md_section_or_all "$4" <<<"$text"
+}
 
-# last_resume <dir> <ref> <path>: the last resume line, without its leading "- ".
-last_resume() { git -C "$1" show "$2:$3" 2>/dev/null | sed "$trim" | grep -E "$resume_re" | tail -n1 | sed 's/^- //' || true; }
+# count_lines <dir> <ref> <path> <regex> [section]: matching non-fenced lines of the file at that ref
+# in <dir>; 0 when it is absent.
+count_lines() {
+    local sec=${5:-} text
+    text=$(git -C "$1" show "$2:$3" 2>/dev/null) || { echo 0; return 0; }
+    if [[ -n $sec ]]; then
+        codeo_md_section_or_all "$sec" <<<"$text" | sed "$trim" | grep -cE "$4" || true
+    else
+        codeo_md_strip_fences <<<"$text" | sed "$trim" | grep -cE "$4" || true
+    fi
+}
 
-# last_park <dir> <ref> <path>: the last park heading of the file at that ref, trimmed; empty when none.
-last_park() { git -C "$1" show "$2:$3" 2>/dev/null | sed "$trim" | grep -E "$park_re" | tail -n1 || true; }
+# last_resume <dir> <ref> <path>: the last resume line (under ## Log, ignoring fences), without "- ".
+last_resume() { section_of "$1" "$2" "$3" Log | sed "$trim" | grep -E "$resume_re" | tail -n1 | sed 's/^- //' || true; }
+
+# last_park <dir> <ref> <path>: the last park heading (under ## Outcome, ignoring fences), trimmed.
+last_park() { section_of "$1" "$2" "$3" Outcome | sed "$trim" | grep -E "$park_re" | tail -n1 || true; }
 
 # park_kind <dir> <ref> <path>: sets park_last (the last park heading, as last_park prints it), kind
 # (abandon when it matches abandon_re, else stash) and kind_re (that kind's regex), so the callers
@@ -172,18 +196,20 @@ park_kind() {
     if [[ $park_last =~ $abandon_re ]]; then kind=abandon kind_re=$abandon_re; else kind=stash kind_re=$stash_re; fi
 }
 
-# park_date <dir> <ref> <path> <re>: %cs of the newest commit on <ref> that ADDED a heading matching <re> to
-# <path> — not of the newest commit touching it, which a later close.md edit (a log line) would
-# make the wrong day. When no commit's added lines match (a heading that arrived by a rename or
-# merge, say), the newest commit touching the path is the best answer left.
+# park_date <dir> <ref> <path> <re>: %cs of the newest commit on <ref> that increased the fence-aware
+# count of headings matching <re> in <path> — not of the newest commit touching it, which a later
+# close.md edit (a log line or fenced example) would make the wrong day. When no commit's count
+# increased (a heading that arrived by a rename or merge, say), the newest commit touching the path is
+# the best answer left.
 park_date() {
-    local dir=$1 ref=$2 path=$3 re=$4 sha added
+    local dir=$1 ref=$2 path=$3 re=$4 sha now_cnt prev_cnt
     while read -r sha; do
-        # Captured, not piped into grep -q: -q quits at the first match and an upstream stage still
-        # writing would take SIGPIPE, which pipefail reads as "no match".
-        added=$(git -C "$dir" show --format= -p "$sha" -- "$path" | grep -E '^\+' | grep -Ev '^\+\+\+' |
-            sed 's/^+//' | sed "$trim" || true)
-        if grep -qE "$re" <<<"$added"; then
+        now_cnt=$(count_lines "$dir" "$sha" "$path" "$re" Outcome)
+        prev_cnt=0
+        if git -C "$dir" rev-parse -q --verify "$sha^" >/dev/null 2>&1; then
+            prev_cnt=$(count_lines "$dir" "$sha^" "$path" "$re" Outcome)
+        fi
+        if ((now_cnt > prev_cnt)); then
             git -C "$dir" log -1 --format=%cs "$sha"
             return 0
         fi
@@ -200,7 +226,7 @@ carries() {
     added=$(git -C "$dir" diff --name-only --diff-filter=A "origin/$base...$ref" -- .codeo/ || true)
     what="no dossier" other="" other_line=""
     if grep -qx ".codeo/$n/init.md" <<<"$added"; then
-        issue_line=$(git -C "$dir" show "$ref:.codeo/$n/init.md" | grep -m1 '^| Issue |' || true)
+        issue_line=$(git -C "$dir" show "$ref:.codeo/$n/init.md" | codeo_md_preamble | grep -m1 '^| Issue |' || true)
         what="#$n's init.md"
         [[ -z $issue_line ]] || what="$what ($issue_line)"
     else
@@ -208,7 +234,7 @@ carries() {
         other=$(sed -nE 's#^\.codeo/(done/)?([0-9]+)/.*#\2#p' <<<"$other_path")
         [[ -z $other ]] || what="#$other's dossier"
         if [[ -n $other ]]; then
-            other_line=$(git -C "$dir" show "$ref:${other_path%/*}/init.md" 2>/dev/null | grep -m1 '^| Issue |' || true)
+            other_line=$(git -C "$dir" show "$ref:${other_path%/*}/init.md" 2>/dev/null | codeo_md_preamble | grep -m1 '^| Issue |' || true)
         fi
     fi
 }
@@ -318,8 +344,8 @@ if [[ $mode == stash-live ]]; then
     repo=${3:?usage: claim.sh --stash-live <issue> <branch> <repo>}
     ref="origin/$branch"
     git -C "$repo" rev-parse -q --verify "$ref^{commit}" >/dev/null || die "$ref does not exist in $repo"
-    parks=$(count_lines "$repo" "$ref" ".codeo/$n/close.md" "$park_re")
-    resumes=$(count_lines "$repo" "$ref" ".codeo/$n/init.md" "$resume_re")
+    parks=$(count_lines "$repo" "$ref" ".codeo/$n/close.md" "$park_re" Outcome)
+    resumes=$(count_lines "$repo" "$ref" ".codeo/$n/init.md" "$resume_re" Log)
     if ((parks == 0)); then
         echo "claim: #$n has no stash"
         exit 3
@@ -344,10 +370,11 @@ if [[ $mode == resume-line ]]; then
     repo=${3:?usage: claim.sh --resume-line <issue> <branch> <repo> <login>}
     login=${4:-}
     [[ -n $login ]] || die '--resume-line needs the acting login (a resume line never says "no login")'
+    need_login "$login"
     ref="origin/$branch"
     git -C "$repo" rev-parse -q --verify "$ref^{commit}" >/dev/null || die "$ref does not exist in $repo"
-    parks=$(count_lines "$repo" "$ref" ".codeo/$n/close.md" "$park_re")
-    resumes=$(count_lines "$repo" "$ref" ".codeo/$n/init.md" "$resume_re")
+    parks=$(count_lines "$repo" "$ref" ".codeo/$n/close.md" "$park_re" Outcome)
+    resumes=$(count_lines "$repo" "$ref" ".codeo/$n/init.md" "$resume_re" Log)
     if ((parks > resumes)); then
         park_kind "$repo" "$ref" ".codeo/$n/close.md"
         after="the $kind of $(park_date "$repo" "$ref" ".codeo/$n/close.md" "$kind_re")"
@@ -359,9 +386,17 @@ if [[ $mode == resume-line ]]; then
 fi
 
 if [[ $mode == release ]]; then
-    usage='usage: claim.sh --release <issue> <repo> <branch>'
-    n=${1:-} repo=${2:-} rbranch=${3:-}
-    if [[ -z $n || -z $repo || -z $rbranch ]]; then
+    usage='usage: claim.sh --release <issue> <repo> <branch> [--force]'
+    force=0
+    pos=()
+    while (($# > 0)); do
+        case $1 in
+            --force) force=1; shift ;;
+            *) pos+=("$1"); shift ;;
+        esac
+    done
+    n=${pos[0]:-} repo=${pos[1]:-} rbranch=${pos[2]:-}
+    if ((${#pos[@]} != 3)) || [[ -z $n || -z $repo || -z $rbranch ]]; then
         echo "$usage" >&2
         exit 2
     fi
@@ -385,6 +420,25 @@ if [[ $mode == release ]]; then
     if [[ $claim_branch != "$rbranch" ]]; then
         echo "claim: #$n is claimed on $claim_branch, not $rbranch; left in place"
         exit 0
+    fi
+    # Verify claimant ownership unless --force was given or the branch's PR is verified merged.
+    if ((!force)); then
+        who_row=$(codeo_whoami 2>/dev/null) || who_row=
+        who_login=${who_row%%$'\t'*}
+        if [[ -z $who_login || $(lc "$who_login") != "$(lc "$claim_claimant")" ]]; then
+            pr_merged=
+            if pr_json=$(bash "$(dirname "${BASH_SOURCE[0]}")/github.sh" pr list-for-branch "$rbranch" 2>/dev/null); then
+                pr_merged=$(jq -r '.merged_at // empty' <<<"$pr_json" 2>/dev/null || true)
+            fi
+            if [[ -z $pr_merged ]]; then
+                if [[ -n $who_login ]]; then
+                    echo "claim: #$n is claimed by $claim_claimant, not $who_login; pass --force to release another developer's claim" >&2
+                else
+                    echo "claim: cannot verify who you are to release #$n (claimed by $claim_claimant); pass --force to release" >&2
+                fi
+                exit 1
+            fi
+        fi
     fi
     if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
         echo "claim: a hosted session cannot delete branches — delete codeo-claim/$n on origin by hand"
@@ -412,6 +466,7 @@ if [[ $mode == resume ]]; then
     seen=${4:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> <login>}
     login=${5:-}
     [[ -n $login ]] || die '<login> is required for --resume (a claim never says "unknown")'
+    need_login "$login"
     expect=$seen
 else
     n=${1:?usage: claim.sh <issue> <branch> <worktree> <login>}
@@ -419,6 +474,7 @@ else
     worktree=${3:?usage: claim.sh <issue> <branch> <worktree> <login>}
     login=${4:-}
     [[ -n $login ]] || die '<login> is required (a claim never says "unknown")'
+    need_login "$login"
     expect=
 fi
 
@@ -441,25 +497,33 @@ refuse_claimed() {
 
 claim_ref="refs/heads/codeo-claim/$n"
 lease_branch="--force-with-lease=refs/heads/$branch:"
+lease_claim="--force-with-lease=$claim_ref:"
 atomic=1
 if [[ $mode == resume ]]; then
     lease_branch="--force-with-lease=refs/heads/$branch:$expect"
     listed=$(git -C "$worktree" ls-remote --heads origin "$claim_ref" 2>"$errfile") || { cat "$errfile" >&2; exit 1; }
     if [[ -n $listed ]]; then
-        # A claim ref that names this branch is the usual resume; anything else is another's claim.
+        # A claim ref that names this branch is the usual resume; if ownership changed (handoff),
+        # atomically update Claimant: on the claim ref alongside the branch push.
         fetch_claim || die "origin has $claim_ref, and fetching it failed"
         if read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n" && [[ $claim_branch == "$branch" ]]; then
-            atomic=0
+            if [[ $(lc "$claim_claimant") == "$(lc "$login")" ]]; then
+                atomic=0
+            else
+                read -r claim_seen_sha _ <<<"$listed"
+                lease_claim="--force-with-lease=$claim_ref:$claim_seen_sha"
+                atomic=1
+            fi
         else
             refuse_claimed
         fi
     fi
 fi
 
-# Create-only expects nothing at the ref; a resume expects the tip it read.
+# Create-only expects nothing at the ref; a resume expects the tip it read (and on handoff, the claim sha it read).
 if ((atomic)); then
     claim_sha=$(claim_commit "$worktree" "$n" "$branch" "$login") || die "cannot build the claim commit for $branch"
-    push=(git -C "$worktree" push -q --atomic "$lease_branch" --force-with-lease="$claim_ref:" \
+    push=(git -C "$worktree" push -q --atomic "$lease_branch" "$lease_claim" \
         -u origin "$branch" "$claim_sha:$claim_ref")
 else
     push=(git -C "$worktree" push -q "$lease_branch" -u origin "$branch")
@@ -504,7 +568,7 @@ pusher=$(git -C "$worktree" log -1 --format='%an <%ae>, %cs' "origin/$branch")
 if [[ $mode == resume ]]; then
     short=$(git -C "$worktree" rev-parse --short "$seen")
     init_path=".codeo/$n/init.md"
-    if (($(count_lines "$worktree" "origin/$branch" "$init_path" "$resume_re") > $(count_lines "$worktree" "$seen" "$init_path" "$resume_re"))); then
+    if (($(count_lines "$worktree" "origin/$branch" "$init_path" "$resume_re" Log) > $(count_lines "$worktree" "$seen" "$init_path" "$resume_re" Log))); then
         echo "claim: $branch was resumed since $short — $(last_resume "$worktree" "origin/$branch" "$init_path")" >&2
     else
         echo "claim: $branch moved since $short — pushed by $pusher" >&2

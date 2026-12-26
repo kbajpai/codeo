@@ -190,8 +190,8 @@ steal_world terraform 7
 printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
 intake=$stub_intake LOCK_VERIFY_RC=1 LEASE_LOGIN=alice CHECKOUT=box-b run_full "$c" lease steal terraform 7 "not verified"
 intake=$real_intake
-assert_eq "unverified owner is bound by age" 1 "$status"
-assert_contains "age line" "not stale until" "$err"
+assert_eq "non-owner steal refused unconditionally" 1 "$status"
+assert_contains "not yours line" "is not yours to change" "$err"
 
 case_desc="steal_respects_queue"
 steal_world terraform 7
@@ -224,7 +224,7 @@ intake=$real_intake
 assert_eq "owner exit" 0 "$status"
 assert_contains "stolen-from" "stolen-from: #7 by alice in box-a" "$(lease_on terraform)"
 
-case_desc="steal_by_same_issue_non_owner_meets_the_queue"
+case_desc="steal_by_same_issue_non_owner_is_refused"
 steal_world terraform 7
 printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
 age_lease "$o" terraform "$old"
@@ -233,7 +233,7 @@ sleep 3
 intake=$stub_intake LOCK_VERIFY_RC=1 CODEO_LEASE_GRACE_SECONDS=1 LEASE_LOGIN=alice CHECKOUT=box-b run_full "$c" lease steal terraform 7 "not verified"
 intake=$real_intake
 assert_eq "non-owner exit" 1 "$status"
-assert_contains "names the head" "#5's turn" "$err"
+assert_contains "not yours line" "is not yours to change" "$err"
 
 case_desc="steal_drops_callers_wait"
 steal_world terraform 7
@@ -277,8 +277,11 @@ for round in 1 2 3 4 5; do
     LEASE_LOGIN=alice CHECKOUT=box-a run_full "$c1" lease take terraform 7 deploy
     age_lease "$o" terraform "$old"
     rm -f "$scratch_root"/sim.*
-    (cd "$c1" && LEASE_LOGIN=bob CODEO_MACHINE=box-b PATH="$stub_bin:$PATH" bash "$intake" lease steal terraform 8 "first" >"$scratch_root/sim.o1" 2>"$scratch_root/sim.e1" || rc=$?; echo ${rc:-0} >"$scratch_root/sim.r1") &
-    (cd "$c2" && LEASE_LOGIN=carol CODEO_MACHINE=box-c PATH="$stub_bin:$PATH" bash "$intake" lease steal terraform 9 "second" >"$scratch_root/sim.o2" 2>"$scratch_root/sim.e2" || rc=$?; echo ${rc:-0} >"$scratch_root/sim.r2") &
+    mkdir -p "$c1/.codeo" "$c2/.codeo"
+    printf 'issue: 8\n' > "$c1/.codeo/active"
+    printf 'issue: 9\n' > "$c2/.codeo/active"
+    (cd "$c1" && LEASE_LOGIN=bob LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 CODEO_MACHINE=box-b PATH="$stub_bin:$PATH" bash "$stub_intake" lease steal terraform 8 "first" >"$scratch_root/sim.o1" 2>"$scratch_root/sim.e1" || rc=$?; echo ${rc:-0} >"$scratch_root/sim.r1") &
+    (cd "$c2" && LEASE_LOGIN=carol LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 CODEO_MACHINE=box-c PATH="$stub_bin:$PATH" bash "$stub_intake" lease steal terraform 9 "second" >"$scratch_root/sim.o2" 2>"$scratch_root/sim.e2" || rc=$?; echo ${rc:-0} >"$scratch_root/sim.r2") &
     wait
     r1=$(cat "$scratch_root/sim.r1"); r2=$(cat "$scratch_root/sim.r2")
     assert_eq "round $round exactly one wins" "0 1" "$( (( r1 < r2 )) && echo "$r1 $r2" || echo "$r2 $r1")"
@@ -361,7 +364,7 @@ o=$(origin_with); c=$(clone_of "$o"); HOOK_ORIGIN=$o
 git -C "$c" checkout -q -b feat/x
 printf 'issue: 7\nbranch: feat/x\nhost: local\n' > "$c/.codeo/active"
 web_env=(env -u CODEO_MACHINE LEASE_LOGIN=alice CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789 PATH="$stub_bin:$PATH")
-(cd "$c" && "${web_env[@]}" bash "$intake" lease take terraform 7 deploy >/dev/null 2>&1)
+(cd "$c" && "${web_env[@]}" LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 bash "$stub_intake" lease take terraform 7 deploy >/dev/null 2>&1)
 assert_matches "lease recorded the web label" "checkout: web-abcdef01" "$(lease_on terraform)"
 (cd "$c" && "${web_env[@]}" bash "$plugin_root/scripts/live.sh" beat --force >/dev/null 2>&1) || true
 age_lease "$o" terraform "$old"
@@ -410,11 +413,14 @@ for variant in ok fail same_second; do
     # The loser's first push is preceded by a winner with the very same login and checkout, taking
     # the same issue with a slow activate: it publishes, then is still inside its hooks when the
     # loser's push is refused and the loser reads the holder again.
+    mkdir -p "$c/.codeo" "$c2/.codeo"
+    printf 'issue: 7\n' > "$c/.codeo/active"
+    printf 'issue: 7\n' > "$c2/.codeo/active"
     cat > "$race_dir/bin/git" <<STUB
 #!/usr/bin/env bash
 if [[ "\$1" == push && ! -e "$race_dir/raced" ]]; then
     touch "$race_dir/raced"; $sleep_pre
-    ( cd "$c" && PATH="$extra_path$stub_bin:$PATH" HOOK_SLEEP_AT=activate HOOK_SLEEP=2 CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/w.out" 2>"$race_dir/w.err"; echo \$? > "$race_dir/w.rc" ) &
+    ( cd "$c" && PATH="$extra_path$stub_bin:$PATH" LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 HOOK_SLEEP_AT=activate HOOK_SLEEP=2 CODEO_MACHINE=box-a bash "$stub_intake" lease take dev 7 deploy >"$race_dir/w.out" 2>"$race_dir/w.err"; echo \$? > "$race_dir/w.rc" ) &
     for _ in \$(seq 100); do
         $real_git -C "$o" cat-file -e codeo/intake:.codeo/intake/leases/dev.md 2>/dev/null && break
         sleep 0.1
@@ -426,7 +432,7 @@ STUB
     : > "$HOOK_LOG"
     status=0
     if [[ $variant == fail ]]; then export HOOK_FAIL=activate; fi
-    (cd "$c2" && PATH="$race_dir/bin:$extra_path$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/l.out" 2>"$race_dir/l.err") || status=$?
+    (cd "$c2" && PATH="$race_dir/bin:$extra_path$stub_bin:$PATH" LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 CODEO_MACHINE=box-a bash "$stub_intake" lease take dev 7 deploy >"$race_dir/l.out" 2>"$race_dir/l.err") || status=$?
     for _ in $(seq 100); do [[ -e $race_dir/w.rc ]] && break; sleep 0.1; done
     unset HOOK_FAIL GIT_AUTHOR_DATE GIT_COMMITTER_DATE
     winner_rc=$(cat "$race_dir/w.rc" 2>/dev/null || echo none)
@@ -556,11 +562,13 @@ printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
 race_dir=$scratch_root/steal-unrelated
 rm -rf "$race_dir"; mkdir -p "$race_dir/bin"
 # Before the steal's first push, another issue records a wait for another resource: the push is refused, the lease unchanged.
+mkdir -p "$c3/.codeo"
+printf 'issue: 9\n' > "$c3/.codeo/active"
 cat > "$race_dir/bin/git" <<STUB
 #!/usr/bin/env bash
 if [[ "\$1" == push && ! -e "$race_dir/raced" ]]; then
     touch "$race_dir/raced"
-    ( cd "$c3" && PATH="$stub_bin:\${PATH#$race_dir/bin:}" LEASE_LOGIN=carol CODEO_MACHINE=box-d bash "$intake" lease wait terraform 9 >/dev/null 2>&1 )
+    ( cd "$c3" && PATH="$stub_bin:\${PATH#$race_dir/bin:}" LOCK_VERIFY_RC=0 CODEO_INTAKE_BACKOFF=0 LEASE_LOGIN=carol CODEO_MACHINE=box-d bash "$stub_intake" lease wait terraform 9 >/dev/null 2>&1 )
 fi
 exec $real_git "\$@"
 STUB
@@ -896,6 +904,59 @@ steal 9 "the old holder is gone"
 bsd_off
 assert_eq "exit" 0 "$status"
 assert_contains "holder now #9" "issue:   #9" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md)"
+
+case_desc="steal_that_loses_lease_during_hooks_fails_and_revokes"
+steal_world dev 7
+age_lease "$o" dev "$old"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease wait dev 9
+HOOK_REWRITE_AT=activate LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease steal dev 9 "gone quiet"
+assert_eq "exit" 1 "$status"
+assert_contains "lost during hooks" "lost the lease while its hooks ran" "$err"
+assert_not_contains "no stole stdout" "stole" "$out"
+assert_contains "new holder stays" "checkout: box-z" "$(lease_text)"
+assert_eq "revoked" "revoke #9 dev" "$(tail -n 1 "$HOOK_LOG" | cut -d' ' -f1-3)"
+
+case_desc="steal_cleans_up_local_wait_and_writes_take_nonce_and_recovers_lost_push"
+steal_world dev 7
+age_lease "$o" dev "$old"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease wait dev 9
+assert_eq "local wait exists before steal" yes "$([[ -f $c/.codeo/intake/leases/waiting/dev-9.md ]] && echo yes || echo no)"
+landed=$scratch_root/steal-landed; : > "$landed"
+PATH="$lands_bin:$PATH" LEASE_PUSH_LANDS=$landed LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease steal dev 9 "gone quiet"
+assert_eq "exit" 0 "$status"
+assert_contains "stole output" "#9 stole dev" "$out"
+assert_eq "hooks ran once" "start preflight activate" "$(hooks_run)"
+assert_matches "stolen lease carries take nonce" "(^|"$'\n'")take: +[0-9]+-[0-9]+-[0-9]+("$'\n'"|$)" "$(lease_text)"
+assert_eq "local wait cleaned up" no "$([[ -f $c/.codeo/intake/leases/waiting/dev-9.md ]] && echo yes || echo no)"
+
+case_desc="sign_of_life_uses_private_ref_and_ignores_clobbered_fetch_head"
+steal_world terraform 7
+git -C "$c" push -q origin feat/x
+age_lease "$o" terraform "$old"
+life_bin="$scratch_root/life-bin"
+life_log="$scratch_root/life-fetch.log"
+rm -rf "$life_bin"; mkdir -p "$life_bin"; : > "$life_log"
+cat > "$life_bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == fetch && \$* == *"refs/heads/feat/x"* ]]; then
+    printf '%s\n' "\$*" >> "$life_log"
+    "$real_git" "\$@" || exit \$?
+    # Clobber FETCH_HEAD right after the fetch: sign_of_life must read its private ref, not FETCH_HEAD.
+    printf '0000000000000000000000000000000000000000\tnot-for-merge\tclobbered\n' > "\$("$real_git" rev-parse --git-path FETCH_HEAD)"
+    exit 0
+fi
+exec "$real_git" "\$@"
+STUB
+chmod +x "$life_bin/git"
+saved_path=$PATH
+PATH="$life_bin:$PATH"
+steal 9 "check sign of life"
+PATH=$saved_path
+assert_eq "refused because origin/feat/x is fresh despite clobbered FETCH_HEAD" 1 "$status"
+assert_contains "branch evidence" "the tip of feat/x on origin" "$err"
+assert_contains "fetched into private ref" "+refs/heads/feat/x:refs/codeo/intake-life/" "$(cat "$life_log")"
+assert_contains "used --no-write-fetch-head" "--no-write-fetch-head" "$(cat "$life_log")"
+assert_eq "no leftover private intake-life refs" "" "$(git -C "$c" for-each-ref refs/codeo/intake-life/)"
 
 if ((failures)); then
     echo "$failures case(s) failed"

@@ -231,7 +231,7 @@ plant_signal() {
     tree=$(git -C "$origin" hash-object -t tree -w /dev/null)
     sha=$(printf 'codeo live signal\n\nissue: %s\nuser: %s\nmachine: %s\nhost: container\nbeat: %s\n' \
         "$issue" "$user" "$machine" "$(($(date +%s) - age))" | git -C "$origin" commit-tree "$tree" -F -)
-    git -C "$origin" update-ref "refs/codeo/live/$issue/$machine" "$sha"
+    git -C "$origin" update-ref "refs/codeo/live/$issue/$user/$machine" "$sha"
 }
 clear_signals() {
     local ref
@@ -268,7 +268,7 @@ plant_signal "$origin" 7 codeo-7 bob 35
 web_tree=$(git -C "$origin" hash-object -t tree -w /dev/null)
 web_sha=$(printf 'codeo live signal\n\nissue: 7\nuser: dana\nmachine: codeo-7\nhost: web\nbeat: %s\n' "$(($(date +%s) - 20))" |
     git -C "$origin" commit-tree "$web_tree" -F -)
-git -C "$origin" update-ref refs/heads/codeo-live/7/codeo-7 "$web_sha"
+git -C "$origin" update-ref refs/heads/codeo-live/7/dana/codeo-7 "$web_sha"
 live_rc=0
 out=$(cd "$clone" && PATH="$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" --live 2>"$scratch_root/err") || live_rc=$?
 assert_eq "--live exit" 0 "$live_rc"
@@ -277,7 +277,7 @@ assert_eq "two rows" 2 "$(printf '%s\n' "$out" | grep -c .)"
 assert_contains "container row" "7${tab}bob${tab}codeo-7${tab}container" "$out"
 assert_contains "web row" "7${tab}dana${tab}codeo-7${tab}web" "$out"
 assert_eq "no live: line" 0 "$(grep -c 'live:' "$scratch_root/err" || true)"
-git -C "$origin" update-ref -d refs/heads/codeo-live/7/codeo-7
+git -C "$origin" update-ref -d refs/heads/codeo-live/7/dana/codeo-7
 
 case_desc="a_failed_fetch_prints_unknown_not_stale_refs"
 clear_signals "$origin"
@@ -311,8 +311,8 @@ plant_raw_signal() { # plant_raw_signal <ref> <issue> <beat>
     git -C "$origin" update-ref "$1" "$sha"
 }
 plant_signal "$origin" 5 laptop carol 30
-plant_raw_signal refs/codeo/live/6/badbeat 6 "0$(date +%s)"
-plant_raw_signal refs/codeo/live/6/badissue 0104 "$(date +%s)"
+plant_raw_signal refs/codeo/live/6/eve/bad 6 "0$(date +%s)"
+plant_raw_signal refs/codeo/live/0104/eve/bad 0104 "$(date +%s)"
 plant_signal "$origin" 7 codeo-7 bob 35
 live_rc=0
 out=$(run_inflight "$clone" --live) || live_rc=$?
@@ -1264,6 +1264,41 @@ assert_eq "no sed error" 0 "$(grep -c 'sed:' "$b_err" || true)"
 case_desc="bsd_tools_impossible_date_is_skipped"
 assert_contains "falls back to the tip" "  touched:   2026-11-10 (branch tip), 7 days ago" "$(b_block 73)"
 assert_eq "no date error" 0 "$(grep -c 'date:' "$b_err" || true)"
+
+case_desc="changed includes .codeo/config.json and .codeo/overlays/* and verdict ignores fenced code blocks"
+cfg_origin=$(fresh_repo)
+mkdir -p "$cfg_origin/.codeo/overlays"
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main"}\n' > "$cfg_origin/.codeo/config.json"
+printf 'base\n' > "$cfg_origin/.codeo/overlays/qc.md"
+git -C "$cfg_origin" add .codeo/config.json .codeo/overlays/qc.md
+git -C "$cfg_origin" commit -q -m "add config and overlay"
+git -C "$cfg_origin" checkout -q -b feat/cfg-ov
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","docsDir":"docs"}\n' > "$cfg_origin/.codeo/config.json"
+printf 'edited\n' > "$cfg_origin/.codeo/overlays/qc.md"
+mkdir -p "$cfg_origin/.codeo/88"
+cat > "$cfg_origin/.codeo/88/qc.md" <<'QC'
+# Issue #88 — qc
+
+## Outcome
+
+### Round 1
+
+Example quoted verdict in a fence:
+
+```markdown
+**Verdict: clear — forward to /codeo:close.**
+```
+
+**Verdict: back to `/codeo:implement`.**
+QC
+git -C "$cfg_origin" add .codeo/config.json .codeo/overlays/qc.md .codeo/88/qc.md
+git -C "$cfg_origin" commit -q -m "edit config, overlay, qc"
+git -C "$cfg_origin" checkout -q main
+cfg_clone=$(clone_of "$cfg_origin")
+cfg_out=$(run_inflight "$cfg_clone")
+assert_contains "changed includes config.json" ".codeo/config.json" "$cfg_out"
+assert_contains "changed includes overlay" ".codeo/overlays/qc.md" "$cfg_out"
+assert_contains "verdict ignores fenced clear" "  verdict:   round 1 — back to /codeo:implement." "$cfg_out"
 
 if ((failures)); then
     echo "$failures case(s) failed"

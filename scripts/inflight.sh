@@ -60,6 +60,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/markdown.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/time.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 
@@ -88,6 +89,8 @@ fi
 base=$(codeo_base_branch)
 # The state directory as git sees it (relative to the repo root, where this runs).
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
+state_re=${state_rel//./\\.}
+dossier_re="^${state_re}/([0-9]+(/|\$)|done(/|\$)|intake(/|\$)|active\$)"
 # An origin that cannot be read is an error, never "nothing in flight": the stale read would pass for a clean one.
 fetch_rc=0
 fetch_err=$(git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' 2>&1 >/dev/null) || fetch_rc=$?
@@ -199,10 +202,7 @@ open_questions_in() {
 # number of its last `### Round <k>` heading, else 1.
 verdict_of() {
     local outcome round k span
-    outcome=$({ git show "$1:$2/qc.md" 2>/dev/null || true; } | tr -d "\r" | awk '
-        /^## Outcome[[:space:]]*$/ { o = 1; next }
-        /^## / { o = 0 }
-        o')
+    outcome=$({ git show "$1:$2/qc.md" 2>/dev/null || true; } | codeo_md_section Outcome)
     k=$(printf '%s\n' "$outcome" | sed -nE 's/^### Round ([0-9]+).*/\1/p' | tail -n1)
     round=$(printf '%s\n' "$outcome" | awk '/^### Round [0-9]+/ { r = "" } { r = r $0 "\n" } END { printf "%s", r }')
     span=$(printf '%s\n' "$round" | tr '\n' ' ' | { grep -o -i -E '\*\*(verdict|routing)( then)?:[^*]*\*\*' || true; } | tail -n1)
@@ -381,7 +381,7 @@ while IFS= read -r ref; do
             /^### Footprint/ { f = 1; next }
             /^##/ { f = 0 }
             f && /^ *(files|wiki|exclusive|sequenced):/ { sub(/^ */, ""); print "  " $0 }'
-        changed=$(git diff --name-only "$base_sha...$sha" -- . ":!$state_rel" 2>/dev/null | paste -sd, - | sed 's/,/, /g')
+        changed=$(git diff --name-only "$base_sha...$sha" 2>/dev/null | { grep -vE "$dossier_re" || true; } | paste -sd, - | sed 's/,/, /g')
         echo "  changed:    ${changed:-none}"
         IFS=$'\t' read -r t_date t_source <<< "$(touched_of "$sha" "$dir")"
         [[ -z $t_date ]] || echo "  touched:   $t_date ($t_source), $(days_since "$t_date") days ago"

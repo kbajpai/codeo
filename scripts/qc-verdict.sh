@@ -22,6 +22,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/markdown.sh"
 # state_rel is a git pathspec relative to the repo root; from a subdirectory it would match nothing.
 [[ -n $CODEO_PROJECT_ROOT ]] || codeo_die "not inside a git repository"
 cd "$CODEO_PROJECT_ROOT"
@@ -74,14 +75,9 @@ while IFS= read -r path; do
     [[ -n $path ]] || continue
     content=$(git show "$head_ref:$path")
 
-    # The '## Outcome' section, up to (not including) the next top-level '## ' heading. A line
-    # starting '### ' (three '#') does not match '^## ' (two '#' then a space), so the round
-    # headings inside stay in scope.
-    outcome=$(awk '
-        /^## Outcome[[:space:]]*$/ { in_outcome = 1; next }
-        in_outcome && /^## / { exit }
-        in_outcome { print }
-    ' <<<"$content")
+    # The '## Outcome' section, up to (not including) the next top-level '# ' or '## ' heading,
+    # ignoring fenced code blocks so quoted examples cannot spoof headings or verdicts.
+    outcome=$(codeo_md_section Outcome <<<"$content")
 
     round_headings=$(grep -nE '^### Round [0-9]+' <<<"$outcome" || true)
     if [[ -z $round_headings ]]; then
@@ -146,12 +142,10 @@ for n in $touched; do
     # have a footprint that still covers every path the branch changes: a later round's block is
     # the union, so a path outside every `files` glob was never planned for.
     if grep -qxF "$n" <<<"$delivered" && plan=$(git show "$head_ref:$state_rel/done/$n/plan.md" 2>/dev/null); then
-        plan_round=$(awk '
-            /^## Outcome[[:space:]]*$/ { o = 1; next }
-            o && /^## / { exit }
-            o && /^### Round [0-9]+/ { k = $3 + 0; if (k > max) max = k }
+        plan_round=$(codeo_md_section Outcome <<<"$plan" | awk '
+            /^### Round [0-9]+/ { k = $3 + 0; if (k > max) max = k }
             END { print max + 0 }
-        ' <<<"$plan")
+        ')
         if ((plan_round >= 2)); then
             # A failing overlap.sh is a failure of its own, named and collected, not an abort.
             if ! omitted=$(bash "$(dirname "${BASH_SOURCE[0]}")/overlap.sh" --outside "$n" --base "$base" --head "$head_ref"); then

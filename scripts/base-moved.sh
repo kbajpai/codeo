@@ -18,6 +18,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/markdown.sh"
 
 if (($# != 1)) || [[ ! $1 =~ ^[0-9]+$ ]]; then
     echo "usage: base-moved.sh <N>" >&2
@@ -33,7 +34,7 @@ file=$CODEO_STATE_DIR/$n/qc.md
 [[ -f $file ]] || file=$CODEO_STATE_DIR/done/$n/qc.md
 [[ -f $file ]] || fail "no qc.md for issue $n"
 
-sha=$(grep -E '^[[:space:]]*(- )?Graded base:' "$file" | tail -n 1 | sed -n 's/^[^:]*:[[:space:]]*\([^[:space:]]*\).*$/\1/p' | tr -d '`' || true)
+sha=$(codeo_md_section_or_all Outcome < "$file" | grep -E '^[[:space:]]*(- )?Graded base:' | tail -n 1 | sed -n 's/^[^:]*:[[:space:]]*\([^[:space:]]*\).*$/\1/p' | tr -d '`' || true)
 if [[ -z $sha ]]; then
     echo "base-moved: no Graded base line in $file" >&2
     exit 4

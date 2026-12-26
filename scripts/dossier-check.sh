@@ -83,6 +83,8 @@
 # of its input (none stops early), so no writer upstream of it dies of SIGPIPE under pipefail.
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/markdown.sh"
+
 steps=(issue init plan implement qc close)
 
 # ---------------------------------------------------------------------------------------------
@@ -488,11 +490,7 @@ decision_of() {
 # with no regard to fences), so the two cannot disagree; the test holds them to it.
 last_round_clear() {
     local outcome headings last_line round decision
-    outcome=$(awk '
-        /^## Outcome[[:space:]]*$/ { in_outcome = 1; next }
-        in_outcome && /^## / { exit }
-        in_outcome { print }
-    ' "$1")
+    outcome=$(codeo_md_section Outcome < "$1")
     headings=$(grep -nE '^### Round [0-9]+' <<<"$outcome" || true)
     [[ -n $headings ]] || return 1
     last_line=$(tail -n1 <<<"$headings")
