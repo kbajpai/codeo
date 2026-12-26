@@ -529,6 +529,16 @@ fail image: the image was built from a different Dockerfile than this clone's (i
 
 **qc-config.** Printed only when `.qc` is present in `.codeo/config.json`. Validates `qc.requireDossier` (boolean), `qc.exemptActors` (array of non-empty logins without whitespace), and `qc.exemptGlobs` (array of non-empty glob strings).
 
+**team-config.** Printed when `.team` is present in `.codeo/config.json` or when `doctor.sh --team` runs. Validates `team.org`, `team.roles.{owner,sde,sdet,stakeholder}.{team,users[]}`, and `team.guards.{readyApprovers,releaseApprovers,qaSignoffRoles,envLeases}`. Warns (`⚠️`) when `users[]` fallback is used without a GitHub Organization or when local `.team` differs from `origin/<baseBranch>`.
+
+**team-org-2fa.** Printed by `doctor.sh --team`. Queries `orgs/<team.org>` for `two_factor_requirement_enabled` (`✅` when `true`, `❌` when `false`, `⚠️` when personal repo or when the token lacks org-owner read access).
+
+**team-members.** Printed by `doctor.sh --team`. Compares live GitHub Org Team repository roles and collaborator permissions against `team.roles` (`owner`→`admin`, `sde`/`sdet`→`write`, `stakeholder`→`triage`/`read`), failing with concrete remediation when a team is missing or a member's effective permission drifts (for example a `stakeholder` with `write` or an `sde` with `admin`).
+
+**team-codeowners.** Printed by `doctor.sh --team`. Checks base-branch `CODEOWNERS` so protected/config paths (`/.github/`, `/.codeo/config.json`, plus existing `/.codeo/overlays/`, `/.devcontainer/`, `/.claude/settings.json`) map to the configured `owner` team/users and QA/test paths (`/tests/e2e/`, `/qa/`) map to the configured `sdet` team/users.
+
+**team-token-scopes.** Printed by `doctor.sh --team`. Inspects `x-oauth-scopes` on `gh api -i user` and warns (`⚠️`) if a non-owner caller's token carries overly broad scopes such as `workflow`/`workflows`, `admin:*`, `delete_repo`, or `site_admin`.
+
 </details>
 
 ## Installing and the pin

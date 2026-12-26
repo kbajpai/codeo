@@ -12,7 +12,7 @@ Project overlay text adds to or narrows a step; it never overrides a rule marked
 
 # Doctor
 
-Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh" --markdown` from the project root. The output is a table with one row per check: ✅ passed or informational, ⚠️ could not be verified (read the detail), ❌ failed.
+Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh" --markdown` from the project root (or `bash "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh" --team --markdown` when invoked with `--team` to verify GitHub Org 2FA, team memberships/permissions, `CODEOWNERS` role mappings, and token scopes against `team.roles`). The output is a table with one row per check: ✅ passed or informational, ⚠️ could not be verified (read the detail), ❌ failed.
 Report its output verbatim, then end with the closing block and nothing else. The closing block is written out here; `docs/handoff.md → Closing block` defines it, and it is not to be read.
 
 ```

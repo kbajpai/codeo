@@ -80,6 +80,11 @@ or 4 report the one `codeo:` line and carry on unguarded.
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
+**Check team RBAC.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/authz.sh" check skill close` before
+doing anything else (exits 0 immediately when `.codeo/config.json` has no `team` block). On non-zero
+exit, report its `authz:` line and stop — nothing else is done; the engineer's words do not lift a
+team RBAC refusal.
+
 0. **Read `.codeo/active` before anything else.** The lock names the issue this workflow is bound
    to, and it stays in this checkout from the first phase to the last: the pull request waiting for
    review is still this workflow. No lock means no workflow to close here: say so — or, when the
