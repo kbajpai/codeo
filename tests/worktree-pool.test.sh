@@ -756,6 +756,101 @@ STUB
         fail "both-present rm --container deleted the worktree!"
 }
 
+t_list_real_worktree_script_failure() {
+    local d="$work/list-wt-fail" bin="$work/list-wt-fail/bin" wt_root="$work/list-wt-fail/worktrees"
+    local home_d="$work/list-wt-fail/home" trk="$work/list-wt-fail/track.sh" trk_log="$work/list-wt-fail/track.log"
+    mkdir -p "$d" "$bin" "$wt_root" "$home_d"
+    make_origin_repo "$d"
+    make_stub_bin "$bin"
+    make_stub_tracker "$trk" "$trk_log"
+
+    # Create a real worktree #42 so real codeo-worktree.sh has a worktree to inspect.
+    env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$home_d" CODEO_WORKTREE_ROOT="$wt_root" \
+        CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
+        bash "$repo/.devcontainer/codeo-worktree.sh" issue 42 feat/42-ios --yes >/dev/null ||
+        fail "failed to create worktree 42"
+
+    # Stub docker (1 container #4) and sbx (1 sandbox #133).
+    cat >"$bin/docker" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+    ps) printf 'codeo-alice-4\trunning\tUp 1 hour\n' ;;
+    inspect) printf '/codeo-alice-4\timg:1\tvol-4\talice\tacme/app\tissue\t/workspaces=volume:vol-4\n' ;;
+    exec) exit 0 ;;
+esac
+exit 0
+STUB
+    cat >"$bin/sbx" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${1:-}" == ls ]]; then
+    printf 'NAME AGENT STATUS\ncodeo-133 claude running\n'
+fi
+exit 0
+STUB
+    chmod +x "$bin/docker" "$bin/sbx"
+
+    local outf="$d/out" errf="$d/err" out err rc
+
+    # Case 1: Invalid CODEO_WORKTREE_ROOT makes real codeo-worktree.sh exit 1 with its own reason.
+    # Container #4 and sandbox #133 rows must still print, stderr must warn, exit status must be 1.
+    rc=0
+    env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$home_d" CODEO_WORKTREE_ROOT="relative/bad/path" \
+        CODEO_REPO_URL="$d/origin.git" CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1 \
+        bash "$repo/.devcontainer/codeo" list >"$outf" 2>"$errf" || rc=$?
+    out=$(cat "$outf"); err=$(cat "$errf")
+    [[ $rc -eq 1 ]] || fail "invalid root: rc=$rc want 1 (err: $err)"
+    [[ "$out" == *"#4"*"container"*"codeo-alice-4"* && "$out" == *"#133"*"sandbox"*"codeo-133"* ]] ||
+        fail "invalid root: missing container/sandbox rows: $out"
+    [[ "$err" == $'codeo: could not list worktrees\n  worktree: CODEO_WORKTREE_ROOT must be an absolute path' ]] ||
+        fail "invalid root: unexpected stderr: $err"
+
+    # Case 2: Valid worktree dir exists, docker down and gh fails, sbx present:
+    # real codeo-worktree.sh dies in owner_raw; codeo list reports both docker and worktree failures,
+    # still prints the sandbox row, and exits 1.
+    printf '#!/usr/bin/env bash\necho "daemon unavailable" >&2\nexit 1\n' >"$bin/docker"
+    printf '#!/usr/bin/env bash\nexit 1\n' >"$bin/gh"
+    chmod +x "$bin/docker" "$bin/gh"
+    rc=0
+    env PATH="$bin:$PATH" CODEO_HOME="$home_d" CODEO_WORKTREE_ROOT="$wt_root" \
+        CODEO_REPO_URL="$d/origin.git" CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1 \
+        bash "$repo/.devcontainer/codeo" list >"$outf" 2>"$errf" || rc=$?
+    out=$(cat "$outf"); err=$(cat "$errf")
+    [[ $rc -eq 1 ]] || fail "gh fail: rc=$rc want 1 (err: $err)"
+    [[ "$out" == *"#133"*"sandbox"*"codeo-133"* ]] || fail "gh fail: missing sandbox row: $out"
+    grep -qF "codeo: could not list docker containers" <<<"$err" || fail "gh fail: missing docker warning: $err"
+    grep -qF "codeo: could not list worktrees" <<<"$err" || fail "gh fail: missing worktree warning: $err"
+    grep -qF "  worktree: cannot tell who you are:" <<<"$err" || fail "gh fail: missing worktree reason: $err"
+
+    # Case 3: Valid worktree dir + working gh + working docker + working sbx:
+    # succeeds (exit 0), empty stderr, lists container #4, worktree #42 and sandbox #133.
+    make_stub_bin "$bin"
+    cat >"$bin/docker" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+    ps) printf 'codeo-alice-4\trunning\tUp 1 hour\n' ;;
+    inspect) printf '/codeo-alice-4\timg:1\tvol-4\talice\tacme/app\tissue\t/workspaces=volume:vol-4\n' ;;
+    exec) exit 0 ;;
+esac
+exit 0
+STUB
+    chmod +x "$bin/docker"
+    rc=0
+    env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$home_d" CODEO_WORKTREE_ROOT="$wt_root" \
+        CODEO_REPO_URL="$d/origin.git" CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1 \
+        bash "$repo/.devcontainer/codeo" list >"$outf" 2>"$errf" || rc=$?
+    out=$(cat "$outf"); err=$(cat "$errf")
+    [[ $rc -eq 0 && -z "$err" ]] || fail "success: rc=$rc err=$err"
+    [[ "$out" == *"#4"*"container"*"codeo-alice-4"* && "$out" == *"#42"*"worktree"*"codeo-42"*"feat/42-ios"* && "$out" == *"#133"*"sandbox"*"codeo-133"* ]] ||
+        fail "success: missing rows: $out"
+
+    # Case 4: Help text and man page no longer claim worktree listing failures are silent.
+    out=$(CODEO_NO_MAN_PAGE=1 bash "$repo/.devcontainer/codeo" list --help | tr '\n' ' ')
+    ! grep -qF "failure to list worktrees is" <<<"$out" || fail "list --help still says silent"
+    grep -qF "worktrees failing to list is reported on stderr" <<<"$out" || fail "list --help lacks worktree warning text"
+    ! grep -qF "a failure to list worktrees is silent" "$repo/.devcontainer/codeo.1" || fail "codeo.1 still says silent"
+    grep -qF "worktrees failing to list is reported on stderr" "$repo/.devcontainer/codeo.1" || fail "codeo.1 lacks worktree warning text"
+}
+
 run_case t_workspace_config_validation
 run_case t_pool_caps_hosts_and_pick
 run_case t_home_launch_capability_and_host_routing
@@ -764,6 +859,7 @@ run_case t_serve_start_worktree_without_docker
 run_case t_remote_worktree_open_ssh
 run_case t_pool_explicit_container_flag_honored_over_worktree_holder
 run_case t_pool_end_to_end_rm_container_vs_worktree_on_worker
+run_case t_list_real_worktree_script_failure
 
 if [[ $failed -ne 0 ]]; then
     exit 1
