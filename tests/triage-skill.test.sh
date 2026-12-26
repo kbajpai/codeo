@@ -203,6 +203,12 @@ must_contain 'an empty read skips settle' 'When the `Dossiers read:` line names 
 must_contain 'a cell holds no pipe' 'Write no `|` in an Item or a Decision'
 must_contain 'an abandoned run leaves nothing scanned' 'A run abandoned before this step writes no `scan:<N>` row, so the next run reads those dossiers again'
 
+# #620: no-git read/advisory mode for stakeholder / triage users without git push permission.
+must_contain 'triage checks git-push permission via authz.sh' 'authz.sh" check git-push'
+must_contain 'triage documents no-git read/advisory mode' '**no-git read/advisory mode**'
+must_contain 'triage no-git mode skips intake.sh commit' 'never fails on'
+must_contain 'triage no-git mode skips ledger write' 'skip writing `.codeo/intake/triage/ledger.md` and `intake.sh commit triage`'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

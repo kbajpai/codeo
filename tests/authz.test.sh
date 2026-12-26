@@ -725,6 +725,26 @@ run_cmd bash -c "cd '$r_no' && bash '$doctor' --team"
 assert_eq "no team fails" 1 "$rc"
 assert_contains "no team msg" "fail team-config: no team block" "$out"
 
+# 17. authz.sh check git-push allows owner/sde/sdet and denies stakeholder (no-git mode trigger).
+case_name="check_git_push_no_git_mode"
+run_cmd bash -c "cd '$r_no' && bash '$authz' check git-push"
+assert_eq "unconfigured git-push allowed" 0 "$rc"
+run_cmd bash -c "cd '$r' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=alice bash '$authz' check git-push"
+assert_eq "owner git-push allowed" 0 "$rc"
+run_cmd bash -c "cd '$r' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=bob bash '$authz' check git-push"
+assert_eq "sde git-push allowed" 0 "$rc"
+run_cmd bash -c "cd '$r' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=carol bash '$authz' check git-push"
+assert_eq "sdet git-push allowed" 0 "$rc"
+run_cmd bash -c "cd '$r' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=dave bash '$authz' check git-push"
+assert_eq "stakeholder git-push denied" 1 "$rc"
+assert_contains "stakeholder git-push msg" "authz: denied git-push for dave" "$err"
+run_cmd bash -c "cd '$r' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=dave bash '$authz' check skill issue"
+assert_eq "stakeholder skill issue allowed" 0 "$rc"
+run_cmd bash -c "cd '$r' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=dave bash '$authz' check skill triage"
+assert_eq "stakeholder skill triage allowed" 0 "$rc"
+run_cmd bash -c "cd '$r' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=dave bash '$authz' check board-set backlog"
+assert_eq "stakeholder backlog move allowed" 0 "$rc"
+
 if ((failures > 0)); then
     exit 1
 fi

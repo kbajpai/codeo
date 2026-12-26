@@ -96,14 +96,23 @@ setup_github_installs_all_templates_and_passes_rulesets_check() {
     jq -e '.gate.mode == "github" and .qc.requireDossier == true' "$d/.codeo/config.json" >/dev/null \
         || fail "missing multi-dev defaults in config.json: $(cat "$d/.codeo/config.json")"
 
-    # All 8 expected files exist
+    # All 10 expected files exist (workflows, CODEOWNERS, Actions policy, rulesets, Issue Forms)
     local rel
     for rel in .github/workflows/ci.yml .github/workflows/qc-verdict.yml .github/CODEOWNERS \
                .github/actions-policies/qc-verdict.json \
                .github/rulesets/default-branch.json .github/rulesets/main-checks.json \
-               .github/rulesets/issue-branches.json .github/rulesets/codeo-gate.json; do
+               .github/rulesets/issue-branches.json .github/rulesets/codeo-gate.json \
+               .github/ISSUE_TEMPLATE/bug.yml .github/ISSUE_TEMPLATE/feature.yml; do
         [[ -f "$d/$rel" ]] || fail "missing $rel"
         ! grep -q '{{[A-Z0-9_]*}}' "$d/$rel" || fail "unrendered placeholder in $rel"
+    done
+
+    # Structured Issue Forms include codeo's required sections
+    for rel in .github/ISSUE_TEMPLATE/bug.yml .github/ISSUE_TEMPLATE/feature.yml; do
+        grep -q 'label: Description' "$d/$rel" || fail "$rel missing Description field"
+        grep -q 'label: Key Requirements' "$d/$rel" || fail "$rel missing Key Requirements field"
+        grep -q 'label: Acceptance Criteria' "$d/$rel" || fail "$rel missing Acceptance Criteria field"
+        grep -q 'label: Priority' "$d/$rel" || fail "$rel missing Priority field"
     done
 
     # Portable default-branch.json omits admin bypass and enables hardening flags
@@ -139,12 +148,15 @@ setup_github_does_not_overwrite_existing_files_and_works_over_existing_config() 
     local d
     d=$(new_repo keep acme-org/widgets main)
     (cd "$d" && bash "$setup" >/dev/null 2>&1) || fail "initial setup failed"
-    mkdir -p "$d/.github"
+    mkdir -p "$d/.github/ISSUE_TEMPLATE"
     printf '/* @acme-org/maintainers\n' >"$d/.github/CODEOWNERS"
+    printf 'name: Custom bug\n' >"$d/.github/ISSUE_TEMPLATE/bug.yml"
     out=$(cd "$d" && bash "$setup" --github 2>&1) || fail "setup --github over existing config failed: $out"
     grep -q '^codeo: github: skip \.github/CODEOWNERS (already exists)' <<<"$out" || fail "did not skip existing CODEOWNERS: $out"
     grep -qxF '/* @acme-org/maintainers' "$d/.github/CODEOWNERS" || fail "overwrote existing CODEOWNERS"
-    [[ -f "$d/.github/workflows/ci.yml" && -f "$d/.github/rulesets/default-branch.json" ]] || fail "did not write missing templates"
+    grep -q '^codeo: github: skip \.github/ISSUE_TEMPLATE/bug\.yml (already exists)' <<<"$out" || fail "did not skip existing bug.yml: $out"
+    grep -qxF 'name: Custom bug' "$d/.github/ISSUE_TEMPLATE/bug.yml" || fail "overwrote existing bug.yml"
+    [[ -f "$d/.github/workflows/ci.yml" && -f "$d/.github/rulesets/default-branch.json" && -f "$d/.github/ISSUE_TEMPLATE/feature.yml" ]] || fail "did not write missing templates"
 }
 
 rulesets_respects_ci_required_checks_and_gate_mode() {

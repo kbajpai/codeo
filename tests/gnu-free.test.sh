@@ -32,10 +32,10 @@ fail() {
 # macOS job (issue #427): they are scanned with the same pattern, and a pipeline use of sha256sum
 # (`sha256sum |` or `| sha256sum`) is a hit there too; a tool-name list such as `... shasum sha256sum; do` is not.
 gnu_re='date[[:space:]]+((-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*d|--date)|sed[[:space:]]+((-[a-zA-Z]*[ef][[:space:]]+([^[:space:]'"'"'"]+|'"'"'[^'"'"']*'"'"'|"[^"]*")|-[a-zA-Z]+)[[:space:]]+)*(-[a-zA-Z]*i([[:space:]]|$)|--in-place)'
-scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh scripts/release.sh tools/release.sh)
+scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh scripts/release.sh scripts/offboard.sh tools/release.sh)
 covered=(inflight intake-lease intake-lease-steal qc-verdict dossier-check release)
 libs=(intake-lease-lib)
-macos_tests=(cmd-mode git-env serve serve-portable serve-hosts host install intake portable-time worktree-pool ui script-progress release-runner)
+macos_tests=(cmd-mode git-env serve serve-portable serve-hosts host install intake offboard portable-time worktree-pool ui script-progress release-runner)
 for _cc in "$repo"/tests/codeo-command*.test.sh; do
     [[ -e "$_cc" ]] || continue
     _cc=$(basename "$_cc" .test.sh)

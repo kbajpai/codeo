@@ -12,6 +12,7 @@
 #   authz.sh check board-set <status> [--json] [--no-cache]
 #   authz.sh check lease <resource> [--json] [--no-cache]
 #   authz.sh check release [--json] [--no-cache]
+#   authz.sh check git-push [--json] [--no-cache]
 #   authz.sh qa-signoff <pr-number> [--no-cache]
 #   authz.sh validate-config [<config-file>]
 #   authz.sh audit <kind> <issue-number> <actor> <detail> <reason>
@@ -497,7 +498,7 @@ cmd_check() {
             *) pos+=("$1"); shift ;;
         esac
     done
-    ((${#pos[@]} >= 1)) || die "usage: authz.sh check <skill|board-ready|board-set|lease|release> [target] [--json] [--no-cache]"
+    ((${#pos[@]} >= 1)) || die "usage: authz.sh check <skill|board-ready|board-set|lease|release|git-push> [target] [--json] [--no-cache]"
     local action=${pos[0]} target=${pos[1]:-}
 
     load_trusted_config
@@ -554,8 +555,11 @@ cmd_check() {
         release)
             allowed_roles=$(guard_roles_for_key '.team.guards.releaseApprovers' 'owner')
             ;;
+        git-push)
+            allowed_roles="owner sde sdet"
+            ;;
         *)
-            die "unknown check action '$action' (expected skill, board-ready, board-set, lease, or release)"
+            die "unknown check action '$action' (expected skill, board-ready, board-set, lease, release, or git-push)"
             ;;
     esac
 
@@ -701,7 +705,7 @@ case "${1:-}" in
     -h | --help)
         cat <<'HELP'
 usage: authz.sh whoami [--json] [--no-cache]
-       authz.sh check <skill|board-ready|board-set|lease|release> [target] [--json] [--no-cache]
+       authz.sh check <skill|board-ready|board-set|lease|release|git-push> [target] [--json] [--no-cache]
        authz.sh qa-signoff <pr-number> [--no-cache]
        authz.sh validate-config [<config-file>]
        authz.sh audit <kind> <issue-number> <actor> <detail> <reason>

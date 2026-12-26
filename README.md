@@ -53,6 +53,7 @@ Starting from a bare machine with none of these tools? Follow the [quick start f
 | <a id="setting-a-project-up"></a>[Setting a project up](docs/setting-up.md) | `/codeo:setup`, `/codeo:doctor`, running on the host, adopting codeo with containers |
 | <a id="your-first-workflow"></a>[Your first workflow](docs/first-workflow.md) | The six steps in order, what each reads, writes and commits |
 | <a id="configuration"></a>[Configuration](docs/configuration.md) | Every key of `.codeo/config.json` |
+| [Team security & RBAC](docs/team-security.md) | ~10-person team setup, fine-grained PATs, no-git intake, `offboard.sh`, and 2-user red-team checklist |
 | <a id="troubleshooting"></a>[Troubleshooting](docs/troubleshooting.md) | A refused skill, a stuck lock, every `/codeo:doctor` check, installing and the pin |
 | <a id="updating"></a>[Updating](docs/updating.md) | Updating, replacing and restoring codeo, moving a project's pin, `codeo update` |
 | <a id="uninstalling"></a>[Uninstalling](docs/uninstalling.md) | Removing codeo for you, for a project, or from the machine |
