@@ -1135,6 +1135,16 @@ case_backend_bwrap_shimmed_a_and_b() {
     reaped=$(boundary_reap)
     assert_eq reaped "reaped: $stale_user" "$reaped"
     [[ ! -e "$stale_home" && ! -e "$state_dir/$stale_user.state" ]] || assert_eq b-reaped yes no
+    # Verify CODEO_BOUNDARY_BACKEND=os-user forces os-user even when bwrap is available.
+    rm -rf "$scr" && mkdir "$scr"
+    : >"$log"
+    rm -f "$cdir/shim/flag.sudo"
+    rc=0
+    CODEO_BOUNDARY_BACKEND=os-user boundary_up a "$checkout" "$scr" "$cdir/agy" || rc=$?
+    assert_eq osuser-rc 0 "$rc"
+    assert_match osuser-name '^codeo-agy-[0-9a-f]{8}$' "$boundary_user"
+    assert_eq osuser-used-sudo 1 "$(grep -c '^sudo -n true$' "$log" || true)"
+    boundary_down
 }
 
 for c in snap_agy_refused token_keyring_hint backend_invalid_value backend_bwrap_unavailable backend_bwrap_shimmed_a_and_b teardown_skips_symlink_at_scratch_path fail_checkout_world_writable_find_error teardown_ignores_a_rewritten_state_file teardown_without_a_state_file profile_b_mode_restored_on_early_return scratch_must_be_empty scratch_symlink_refused scratch_holding_the_state_dir_refused stage_refused stage_copied_without_following_links failed_setup_empties_the_scratch_directory failed_setup_empties_a_stage_with_a_readonly_directory scratch_is_home scratch_is_ancestor_of_checkout scratch_is_checkout scratch_inside_checkout scratch_is_root scratch_not_owned scratch_name_prefix_is_not_ancestor scratch_under_home_is_accepted fail_scratch_writable fail_uid_owns_nothing fail_uid_owns_nothing_timeout fail_uid_owns_nothing_walk_error fail_uid_owns_nothing_walk_error_more walk_stderr_removed_on_signal uid_owns_nothing_tolerates_vanished_files uid_owns_nothing_tolerates_typographic_quotes reap_unproved_state_never_sweeps sweep_exit_one_is_quiet sweep_starting_points ipc_removed sweep_failure_continues short_mode_round_trip token_unified_layout token_only_empty signal_during_boundary_up name_collision reap_removes_a_stale_tmp checks_order fail_sudo fail_tools fail_tools_ps fail_sign_in_token fail_user_created fail_checkout_write_refused \

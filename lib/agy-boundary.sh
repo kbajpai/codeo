@@ -65,7 +65,7 @@ _b_user_re='^codeo-agy-(bwrap-)?[0-9a-f]{8}$'
 _b_root_path=/usr/sbin:/usr/bin:/sbin:/bin
 
 # _b_resolve_link <path>: follow a symlink chain up to 40 hops without GNU-only readlink -f, and
-# canonicalise the final target's parent directory via pwd -P.
+# canonicalise the final target's parent directory via physical cd -P.
 _b_resolve_link() {
     local p=$1 t d b n=0
     while [[ -L $p && $n -lt 40 ]]; do
@@ -78,11 +78,52 @@ _b_resolve_link() {
     done
     d=$(dirname -- "$p")
     b=$(basename -- "$p")
-    if d=$(cd -- "$d" 2>/dev/null && pwd -P); then
+    if d=$(cd -P -- "$d" 2>/dev/null && pwd -P); then
         if [[ $d == / ]]; then printf '/%s\n' "$b"; else printf '%s/%s\n' "$d" "$b"; fi
     else
         printf '%s\n' "$p"
     fi
+}
+
+# _b_norm_lexical <path>: collapse /./ and /foo/../ components in an absolute path without
+# dereferencing symlinks (so /var/run/... stays /var/run/...).
+_b_norm_lexical() {
+    local IFS=/ part
+    local -a parts=() out=()
+    read -r -a parts <<<"$1"
+    for part in "${parts[@]}"; do
+        case "$part" in
+            "" | .) continue ;;
+            ..)
+                if ((${#out[@]} > 0)); then
+                    unset 'out[${#out[@]}-1]'
+                fi
+                ;;
+            *) out+=("$part") ;;
+        esac
+    done
+    local res=""
+    for part in "${out[@]}"; do res="$res/$part"; done
+    printf '%s\n' "${res:-/}"
+}
+
+# _b_resolv_conf_ext_hop: when /etc/resolv.conf is a symlink chain that leaves /etc and /usr, print
+# the first lexical path outside /etc and /usr so bwrap can bind the final readable file there.
+_b_resolv_conf_ext_hop() {
+    local p=/etc/resolv.conf t n=0
+    while [[ -L $p && $n -lt 40 ]]; do
+        t=$(readlink "$p") || return 1
+        case "$t" in
+            /*) p=$(_b_norm_lexical "$t") ;;
+            *) p=$(_b_norm_lexical "$(dirname -- "$p")/$t") ;;
+        esac
+        case "$p" in
+            /etc | /etc/* | /usr | /usr/*) ;;
+            *) printf '%s\n' "$p"; return 0 ;;
+        esac
+        n=$((n + 1))
+    done
+    return 1
 }
 
 # _b_check_agy_cmd <cmd>: resolve <cmd> on PATH, verify it exists and is executable, and refuse Snap
@@ -128,7 +169,7 @@ _b_find_tokens() {
 # flags shared by the bwrap probe and runtime prefix.
 _b_bwrap_base=()
 _b_bwrap_base_args() {
-    local p rc_real
+    local p rc_real rc_hop
     _b_bwrap_base=(
         --unshare-pid --unshare-ipc --unshare-uts
         --die-with-parent --new-session
@@ -144,8 +185,8 @@ _b_bwrap_base_args() {
     done
     if [[ -L /etc/resolv.conf && -r /etc/resolv.conf ]]; then
         rc_real=$(_b_resolve_link /etc/resolv.conf)
-        if [[ -r $rc_real ]]; then
-            _b_bwrap_base+=(--ro-bind "$rc_real" "$rc_real")
+        if [[ -r $rc_real ]] && rc_hop=$(_b_resolv_conf_ext_hop); then
+            _b_bwrap_base+=(--ro-bind "$rc_real" "$rc_hop")
         fi
     fi
 }
@@ -154,7 +195,7 @@ _b_bwrap_base_args() {
 _b_bwrap_probe() {
     command -v bwrap >/dev/null 2>&1 || return 1
     _b_bwrap_base_args
-    bwrap "${_b_bwrap_base[@]}" /bin/true >/dev/null 2>&1
+    bwrap "${_b_bwrap_base[@]}" -- /bin/true >/dev/null 2>&1
 }
 
 # boundary_prefix_for_bwrap <bhome> <agy_real> <scratch> <profile> <checkout>
@@ -166,7 +207,8 @@ boundary_prefix_for_bwrap() {
         --dir /opt/codeo-agy
         --ro-bind "$agy_real" /opt/codeo-agy/agy
         --chmod 0555 /opt/codeo-agy
-        --bind "$bhome" /home/agy
+        --dir /run/codeo-agy-home
+        --bind "$bhome" /run/codeo-agy-home
         --bind "$scratch" "$scratch"
     )
     if [[ $profile == a && -n $checkout ]]; then
@@ -174,10 +216,11 @@ boundary_prefix_for_bwrap() {
     fi
     boundary_prefix+=(
         --clearenv
-        --setenv HOME /home/agy
+        --setenv HOME /run/codeo-agy-home
         --setenv PATH /opt/codeo-agy:/usr/local/bin:/usr/bin:/bin
         --setenv LANG C.UTF-8
         --setenv TERM dumb
+        --
     )
 }
 
@@ -314,7 +357,7 @@ _b_read_state() {
             scratch) _b_scratch=$val ;;
         esac
     done <"$1"
-    [[ $_b_user =~ $_b_user_re ]]
+    [[ $_b_user =~ $_b_user_re && ( $_b_backend == bwrap || $_b_backend == os-user ) ]]
 }
 
 # _b_home_ok <home> <user>: the shape of a home this library made, so a hostile state value can
@@ -323,9 +366,12 @@ _b_home_ok() {
     [[ $1 == /*/"$2" && $1 != */../* && $1 != *$'\n'* ]]
 }
 
-# _b_bwrap_home_ok <home> <user>: the shape of a throwaway bwrap home this library made.
+# _b_bwrap_home_ok <home> <user>: the shape of a throwaway bwrap home this library made, constrained
+# strictly to $(boundary_state_dir)/<user>.home so a tampered state file can never aim rm -rf elsewhere.
 _b_bwrap_home_ok() {
-    [[ $1 == /*/"$2.home" && $1 != */../* && $1 != *$'\n'* ]]
+    local dir
+    dir=$(boundary_state_dir)
+    [[ $1 == "$dir/$2.home" && $1 != */../* && $1 != *$'\n'* ]]
 }
 
 # _b_teardown_bwrap <user> <home> <statefile>: clean up a bwrap session's throwaway home and state.
@@ -333,7 +379,8 @@ _b_teardown_bwrap() {
     local user=$1 home=$2 file=$3
     if _b_bwrap_home_ok "$home" "$user" && [[ -e $home || -L $home ]]; then
         if [[ -d $home && ! -L $home ]]; then
-            find "$home" -mindepth 1 ! -type l -exec chmod u+rwX {} \; 2>/dev/null || true
+            chmod u+rwx -- "$home" 2>/dev/null || true
+            find "$home" ! -type l -exec chmod u+rwX {} \; 2>/dev/null || true
         fi
         rm -rf -- "$home" 2>/dev/null || true
         if [[ -e $home || -L $home ]]; then
@@ -518,10 +565,17 @@ _b_probe_write() {
     local probe=$1/.codeo-boundary-probe-$$-$RANDOM
     if _b_as_user touch -- "$probe" 2>/dev/null; then
         if [[ $_b_m_backend == bwrap ]]; then
-            rm -f -- "$probe" 2>/dev/null || true
-        else
-            sudo -n rm -f -- "$probe" 2>/dev/null || true
+            # Inside bwrap, when $checkout or $scratch lies under $HOME, bwrap creates $HOME as an
+            # empty ephemeral tmpfs parent directory; a touch there never touches the host filesystem.
+            # Fail only if the probe actually appeared on the host.
+            if [[ -e $probe || -L $probe ]]; then
+                rm -f -- "$probe" 2>/dev/null || true
+                _b_fail "$2" "the second user can write into $3 ($1)"
+                return 3
+            fi
+            return 0
         fi
+        sudo -n rm -f -- "$probe" 2>/dev/null || true
         _b_fail "$2" "the second user can write into $3 ($1)"
         return 3
     fi
@@ -594,6 +648,11 @@ _b_up_bwrap() {
     other=${HOME:-}
     [[ -d $other ]] || { _b_fail "home write refused" "the invoking user's home is not a directory"; return 3; }
     _b_probe_write "$other" "home write refused" "the invoking user's home" || return 3
+    # Verify host $HOME contents are genuinely hidden inside the namespace (not just unwritable).
+    if _b_as_user test -r -- "${_b_tokens[0]}" 2>/dev/null; then
+        _b_fail "home write refused" "the boundary can read the invoking user's home (${_b_tokens[0]})"
+        return 3
+    fi
 
     if _b_as_user sudo -n true >/dev/null 2>&1; then
         _b_fail "sudo as the second user refused" "$user can run sudo"
@@ -861,6 +920,11 @@ _b_up_run() {
     other=${HOME:-}
     [[ -d $other ]] || { _b_fail "home write refused" "the invoking user's home is not a directory"; return 3; }
     _b_probe_write "$other" "home write refused" "the invoking user's home" || return 3
+    # Verify host $HOME contents are genuinely hidden inside the namespace (not just unwritable).
+    if _b_as_user test -r -- "${_b_tokens[0]}" 2>/dev/null; then
+        _b_fail "home write refused" "the boundary can read the invoking user's home (${_b_tokens[0]})"
+        return 3
+    fi
 
     ww=
     rc=0

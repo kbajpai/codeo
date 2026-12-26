@@ -116,11 +116,28 @@ cmd_exec() {
     [[ -f $state ]] || { echo "codeo: no state file $state" >&2; exit 2; }
     _b_read_state "$state" || { echo "codeo: $state names no throwaway user" >&2; exit 2; }
     if [[ $_b_backend == bwrap ]]; then
-        _b_bwrap_home_ok "$_b_home" "$_b_user" || { echo "codeo: $state names no usable home" >&2; exit 2; }
-        [[ -n $_b_agy && -x $_b_agy && -d $_b_scratch && ( $_b_profile == a || $_b_profile == b ) ]] || {
-            echo "codeo: $state has an unusable bwrap configuration" >&2
+        _b_bwrap_home_ok "$_b_home" "$_b_user" && [[ -d $_b_home && ! -L $_b_home ]] || {
+            echo "codeo: $state names no usable home" >&2
             exit 2
         }
+        [[ $_b_scratch == /* && $_b_scratch != / && -d $_b_scratch && ! -L $_b_scratch ]] || {
+            echo "codeo: $state names no usable scratch directory" >&2
+            exit 2
+        }
+        [[ $_b_agy == /* && -f $_b_agy && -x $_b_agy && ! -L $_b_agy && $_b_agy != */snap ]] || {
+            echo "codeo: $state names no usable agy binary" >&2
+            exit 2
+        }
+        [[ $_b_profile == a || $_b_profile == b ]] || {
+            echo "codeo: $state names no usable profile" >&2
+            exit 2
+        }
+        if [[ $_b_profile == a ]]; then
+            [[ $_b_checkout == /* && -d $_b_checkout && ! -L $_b_checkout ]] || {
+                echo "codeo: $state names no usable checkout directory" >&2
+                exit 2
+            }
+        fi
         boundary_prefix_for_bwrap "$_b_home" "$_b_agy" "$_b_scratch" "$_b_profile" "$_b_checkout"
     else
         _b_home_ok "$_b_home" "$_b_user" || { echo "codeo: $state names no usable home" >&2; exit 2; }
