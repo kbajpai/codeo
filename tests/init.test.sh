@@ -16,6 +16,18 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"
 unset CLAUDE_CONFIG_DIR
+# Isolate from any caller host-mode selection (CODEO_HOST_MODE=agy or ANTIGRAVITY_*):
+# an_unattended_run_adopts_another_project checks doctor's exact fail set in default claude mode.
+scrub_host_mode_env() {
+    unset CODEO_HOST_MODE CODEO_CROSS_ENGINE CODEO_AGY_PLUGINS_DIR
+    local _v
+    while IFS= read -r _v; do
+        case $_v in
+            ANTIGRAVITY_*) unset "$_v" ;;
+        esac
+    done < <(compgen -e 2>/dev/null || true)
+}
+scrub_host_mode_env
 mkdir -p "$HOME" "$work/bin"
 export GH_LOG="$work/gh.log"
 
@@ -571,7 +583,19 @@ the_wizard_pins_plugin_for_env_none() {
     [[ ! -e $d/.devcontainer ]] || fail "env none should not create .devcontainer"
 }
 
-for c in the_wizard_installs_the_plugins_only the_wizard_pins_plugin_for_env_none refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
+caller_agy_env_is_scrubbed_by_test_harness() {
+    local mode
+    mode=$(
+        export CODEO_HOST_MODE=agy ANTIGRAVITY_AGENT=1 ANTIGRAVITY_CUSTOM=1
+        scrub_host_mode_env
+        # shellcheck source=../lib/engine.sh
+        source "$plugin_root/lib/engine.sh"
+        codeo_host_mode
+    )
+    [[ $mode == claude ]] || fail "expected claude mode after scrub_host_mode_env, got '$mode'"
+}
+
+for c in caller_agy_env_is_scrubbed_by_test_harness the_wizard_installs_the_plugins_only the_wizard_pins_plugin_for_env_none refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
     refuses_when_gh_is_not_logged_in an_unattended_run_adopts_another_project a_rerun_keeps_the_config \
     questions_are_asked_only_for_what_flags_left an_unattended_run_never_asks \
     a_lone_script_fetches_its_release a_lone_script_uses_scoped_git_auth_for_private_repo a_lone_script_with_no_release_fails_in_one_line \
