@@ -8,9 +8,8 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (qc.md round 1: F1, F2, F4 blocking, and F3). The round 2
-draft waits at the review gate: `.codeo/665/plan-draft.md` (uncommitted, a working file). On
-approval it becomes `docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md`. No new question.
+Round 2 is planned and approved; the `skill:docs` lease is held. Next: `/codeo:implement`, once the
+round 2 plan is committed.
 
 ## Questions
 
@@ -56,15 +55,6 @@ changelog change. #677 (`fix/677-gate-cannot-merge-solo-repository`, kbajpai, st
   F7 ride along.
 - #676 and #677 overlap only as already answered in `qc.md` Q1 and Q2 (proceed and coordinate).
 
-### Footprint
-
-```
-files:      scripts/docs-branch.sh, tests/docs-branch.test.sh, skills/docs/SKILL.md, tests/docs-skill.test.sh, tests/clock-skills.test.sh, docs/wiki.md, docs/skills.md, docs/handoff.md, docs/home-checkout.md, docs/clock.md, docs/plans/2026-12-26-close-docs-leftovers-665.md, docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md, changelog.d/**
-wiki:       none
-exclusive:  skill:docs
-sequenced:  beside #676 — docs/skills.md and glob:changelog.d/** (qc Q1); beside #677 — glob:changelog.d/** (qc Q2); beside #677 — changelog.d/677.md (Q2)
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-26-close-docs-leftovers-665.md`, approved 2026-12-26. Shape: an
@@ -82,8 +72,37 @@ choice is made.
 **Documentation pages the plan changes:** `docs/wiki.md`, `docs/skills.md`, `docs/handoff.md`,
 `docs/home-checkout.md`, `docs/clock.md`, and `changelog.d/665.md`.
 
+### Round 2
+
+2026-12-26
+(send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md`, approved 2026-12-26.
+
+**Decisions.**
+- F1: the `git worktree prune` is dropped; cleanup uses `worktree remove --force --force`, which
+  covers F6. Rejected: a prune limited to one entry, which git does not offer.
+- F2: `publish` leaves a marker at exit 22 and `remove` names the branch from it. Rejected: a rule
+  in the skill only; asking GitHub for a pull request from `remove`.
+- F3: rule docs-07 stands; an abandoned branch gets its own wiki line that names
+  `/codeo:docs wiki`. Rejected: generating the wiki in the same run.
+- F4: blank lines are dropped before the cause is picked. F5 and F7 ride along.
+
+**Documentation pages the plan changes:** `docs/wiki.md`, `docs/skills.md`, `docs/handoff.md`,
+`changelog.d/665.md`.
+
+### Footprint
+
+```
+files:      scripts/docs-branch.sh, tests/docs-branch.test.sh, skills/docs/SKILL.md, tests/docs-skill.test.sh, tests/clock-skills.test.sh, docs/wiki.md, docs/skills.md, docs/handoff.md, docs/home-checkout.md, docs/clock.md, docs/plans/2026-12-26-close-docs-leftovers-665.md, docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md, changelog.d/**
+wiki:       none
+exclusive:  skill:docs
+sequenced:  beside #676 — docs/skills.md and glob:changelog.d/** (qc Q1); beside #677 — glob:changelog.d/** (qc Q2); beside #677 — changelog.d/677.md (Q2)
+```
+
 ## Log
 
 - 2026-12-26 — Q1 raised and answered at the question prompt; draft at the review gate · cost: codeo 1.12.0 · 6m · fable-5-2 133k in + 1.4M cached / 25k out · time: model 4m15s · tools 0m06s · network 0m00s · engineer 1m35s · idle 0m00s · wall 5m56s · on linux-x86_64
 - 2026-12-26 — planned: docs/plans/2026-12-26-close-docs-leftovers-665.md · cost: codeo 1.12.0 · 11m · fable-5-2 147k in + 1.7M cached / 27k out · sonnet-5-6 139k in + 333k cached / 3k out · time: model 4m39s · tools 0m08s · network 0m11s · engineer 6m21s · idle 0m00s · wall 11m19s · on linux-x86_64
 - 2026-12-26 — round 2 draft at the review gate, no question raised · cost: codeo 1.12.0 · 1m · fable-5-2 324k in + 688k cached / 11k out · time: model 1m52s · tools 0m00s · network 0m06s · engineer 0m00s · idle 0m00s · wall 1m58s · on linux-x86_64
+- 2026-12-26 — planned: docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md · cost: codeo 1.12.0 · 4m · fable-5-2 325k in + 1M cached / 12k out · sonnet-5-6 30k in + 980k cached / 4k out · time: model 2m21s · tools 0m05s · network 0m18s · engineer 1m35s · idle 0m00s · wall 4m19s · on linux-x86_64
