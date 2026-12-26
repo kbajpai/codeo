@@ -46,6 +46,15 @@ delete), with its header, tests and the skill's wording, or only prints one more
   F7 ride along.
 - #676 and #677 overlap only as already answered in `qc.md` Q1 and Q2 (proceed and coordinate).
 
+### Footprint
+
+```
+files:      scripts/docs-branch.sh, tests/docs-branch.test.sh, skills/docs/SKILL.md, tests/docs-skill.test.sh, tests/clock-skills.test.sh, docs/wiki.md, docs/skills.md, docs/handoff.md, docs/home-checkout.md, docs/clock.md, docs/plans/2026-12-26-close-docs-leftovers-665.md, docs/plans/2026-12-26-close-docs-leftovers-665-round-2.md, changelog.d/**
+wiki:       none
+exclusive:  skill:docs
+sequenced:  beside #676 — docs/skills.md and glob:changelog.d/** (qc Q1); beside #677 — glob:changelog.d/** (qc Q2)
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-26-close-docs-leftovers-665.md`, approved 2026-12-26. Shape: an
@@ -62,15 +71,6 @@ choice is made.
 
 **Documentation pages the plan changes:** `docs/wiki.md`, `docs/skills.md`, `docs/handoff.md`,
 `docs/home-checkout.md`, `docs/clock.md`, and `changelog.d/665.md`.
-
-### Footprint
-
-```
-files:      scripts/docs-branch.sh, tests/docs-branch.test.sh, skills/docs/SKILL.md, tests/docs-skill.test.sh, tests/clock-skills.test.sh, docs/wiki.md, docs/skills.md, docs/handoff.md, docs/home-checkout.md, docs/clock.md, docs/plans/2026-12-26-close-docs-leftovers-665.md, changelog.d/**
-wiki:       none
-exclusive:  skill:docs
-sequenced:  none
-```
 
 ## Log
 
