@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.12.0 — 2026-12-26
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- Preserve backward-compatible lookup and non-destructive migration for pre-`#611` unhashed serve volumes (`<codename>-serve-<legacy_slug>`) across `codeo-serve.sh`, `codeo-pool.sh`, and `codeo-container.sh` with `authorized_keys` ownership verification (#667).
+- Add unprivileged `bwrap` (Bubblewrap) boundary backend (`CODEO_BOUNDARY_BACKEND=auto|bwrap|os-user`), Snap `agy` symlink refusal, and desktop-keyring token sign-in guidance to `lib/agy-boundary.sh` and `scripts/agy-boundary.sh` (#670).
+
 ## v1.11.0 — 2026-12-26
 
 Config schema: 1
