@@ -1,4 +1,4 @@
-.\" codeo-template: 125
+.\" codeo-template: 126
 .TH CODEO 1 "2026-12-26" "codeo 1.10.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -532,7 +532,10 @@ and warns when it cannot.
 parallel with the \fBcodeo\-serve\fR key (bounded by \fBCODEO_POOL_TIMEOUT\fR)
 and prints an aligned status table (\fBHOST\fR, \fBTARGET\fR, \fBROLE\fR,
 \fBSTATUS\fR, \fBDOCKER\fR, \fBCONTAINERS\fR, \fBPLATFORM\fR, \fBCODEO\fR),
-\fBlocal\fR first; \fBhosts \-\-plain\fR prints one "\fIname\fR
+\fBlocal\fR first; \fBSTATUS\fR is \fBup\fR, \fBtimeout\fR, \fBrefused\fR,
+\fBdown\fR or \fBunprobed\fR (when the controller cannot run the probe,
+with the reason on stderr).
+\fBhosts \-\-plain\fR prints one "\fIname\fR
 \fIuser\fR@\fIaddress\fR:\fIport\fR" line per host without probing,
 with "[\fIc1,c2\fR]" after it when the host has capability tags.
 .IP
@@ -831,8 +834,8 @@ and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR,
 \fBcodeo completion\fR,
 \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR
 (\fBhome\fR), \fBcodeo open\fR (\fBhome\fR)
-and \fBcodeo gate\fR (\fBnext\fR, \fBwatch\fR, \fBqueue\fR, \fBunqueue\fR,
-\fBstatus\fR and \fBsettings\fR, not \fBrun\fR or \fBconfig\fR),
+and \fBcodeo gate\fR (\fBrun\fR, \fBnext\fR, \fBwatch\fR, \fBqueue\fR,
+\fBunqueue\fR, \fBstatus\fR, \fBsettings\fR and \fBconfig\fR),
 and offers nothing after a \fB\-\-\fR.
 It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
 zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR
@@ -1049,11 +1052,12 @@ validation; nothing was merged.
 \fBgate\fR: an infrastructure failure, such as no codeo plugin found
 (as with a \fBCODEO_HOST_MODE\fR that is neither \fBclaude\fR nor \fBagy\fR
 and no \fBCODEO_ROOT\fR), \fBgh\fR
-or the network, \fBshellcheck\fR, an unreachable Mac
-or one without bash 4.3,
+or the network, a suite's failed preflight (such as \fBshellcheck\fR),
+missing or unreachable Docker for a container suite,
+an unreachable Mac or one without bash 4.3,
 a required review that did not run, the merge call itself,
 or, for \fBnext\fR and \fBwatch\fR, a failed gate whose label \fBgh\fR
-could not remove).
+could not remove.
 For \fBrelease\fR, no codeo plugin found.
 .TP
 .B 75
@@ -1122,7 +1126,8 @@ it overrides \fBgate.macHost\fR.
 The directory holding the scripts and sandbox clones
 (default \fB${XDG_DATA_HOME:\-~/.local/share}/codeo\fR,
 or \fB~/codeo\fR when that already exists as a
-directory and is not a git checkout).
+directory and is not a git checkout;
+for another registered project, its own codename replaces \fBcodeo\fR).
 .TP
 .B CODEO_HOME_CLONE
 The explicit fallback home checkout; without it \fBcodeo go\fR
@@ -1199,9 +1204,11 @@ and the per-owner \fBgh\fR, \fBgit\fR and \fBgemini\fR credential volumes
 \fBcodeo\-gemini\-\fIowner\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
-Seconds a pool host gets to answer a lookup
-or status call before it is abandoned and reads as \fBdocker did not answer\fR
-(a positive whole number; default 20, 0 and anything else is 20).
+Seconds a pool host gets to answer a lookup, \fBcodeo list\fR query
+or \fBcodeo serve hosts\fR probe before it is abandoned
+(reported as \fBdocker did not answer\fR for lookups and \fBlist\fR,
+or \fBtimeout\fR in \fBserve hosts\fR;
+a positive whole number; default 20, 0 and anything else is 20).
 .TP
 .B CODEO_PROGRESS
 When \fB0\fR, suppresses stderr progress output; when \fB1\fR,
@@ -1286,6 +1293,14 @@ The Docker configuration directory (default \fB$HOME/.docker\fR)
 that \fBcodeo go\fR reads on macOS, with a locked login keychain,
 to see whether \fBdocker\fR would need the keychain.
 .TP
+.B DOCKER_HOST
+Docker's daemon endpoint.
+When \fBcontainer.dockerSocket\fR is enabled in \fB.codeo/config.json\fR
+and \fBDOCKER_HOST\fR starts with \fBunix://\fR,
+\fBcodeo\-container.sh\fR mounts that socket path at
+\fB/var/run/docker.sock\fR in the issue container
+(otherwise \fB/var/run/docker.sock\fR).
+.TP
 .B GH_CONFIG_DIR
 \fBgh\fR's configuration directory, where \fBcodeo serve check\fR on macOS
 looks for \fBhosts.yml\fR
@@ -1358,9 +1373,11 @@ when it is an absolute path, else under \fB$HOME/.config\fR.
 .TP
 .B XDG_DATA_HOME
 Where \fBcodeo\fR keeps its default internal state directory
-(\fBcodeo\fR under it when it is an absolute path,
+(\fBcodeo\fR, or the targeted project's codename,
+under it when it is an absolute path,
 else under \fB$HOME/.local/share\fR) when \fBCODEO_HOME\fR is unset
-and legacy \fB~/codeo\fR is absent or a git checkout.
+and legacy \fB~/codeo\fR (or \fB~/\fIcodename\fR) is absent
+or a git checkout.
 .PP
 \fBcodeo\fR also sets these for the programs it runs; they are internal
 and not to be set by hand:
@@ -1381,7 +1398,8 @@ and the \fBcontainer.*\fR options of issue containers.
 .B $CODEO_HOME
 Default \fB${XDG_DATA_HOME:\-~/.local/share}/codeo\fR
 (or legacy \fB~/codeo\fR when it already exists as a
-directory and is not a git checkout).
+directory and is not a git checkout;
+another registered project uses its own codename).
 Holds \fBcodeo\-container.sh\fR, \fBcodeo\-host.sh\fR, \fBcodeo\-track.sh\fR,
 \fBcodeo\-serve.sh\fR, \fBcodeo\-pool.sh\fR and \fBcodeo\-sandbox.sh\fR,
 the sandbox clones, and \fB.lookup.git\fR,
