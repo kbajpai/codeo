@@ -609,6 +609,86 @@ assert_eq "worktree kept" 0 "$([[ -d $wt ]] && echo 0 || echo 1)"
 assert_eq "origin unchanged" "$refs" "$(remote_refs)"
 assert_eq "no pull request" "" "$(cat "$scratch/gh.log" 2>/dev/null || true)"
 
+case_desc=open_leaves_other_worktrees_alone
+new_repo
+git -C "$repo" worktree add -q -b other "$scratch/ext$n"
+mv "$scratch/ext$n" "$scratch/away$n"
+post_checkout 'exit 1'
+run open "$wt"
+mv "$scratch/away$n" "$scratch/ext$n"
+assert_eq rc 1 "$rc"
+assert_eq "other worktree" other "$(git -C "$scratch/ext$n" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+
+case_desc=open_removes_a_worktree_the_hook_locked
+new_repo
+post_checkout 'git worktree lock "$PWD"' 'exit 1'
+run open "$wt"
+assert_eq rc 1 "$rc"
+assert_has removed "; removed it and docs/refresh-" "$err"
+assert_eq "no worktree" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+assert_eq "no branch" "" "$(git -C "$repo" branch --list 'docs/*')"
+
+case_desc=open_names_a_message_after_a_blank_line
+new_repo
+post_checkout 'printf "\nhouse rule broken\n" >&2' 'exit 2'
+run open "$wt"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has cause "cannot add the docs worktree: house rule broken; removed it and docs/refresh-" "$err"
+
+case_desc=open_names_a_cause_for_a_blank_message
+new_repo
+post_checkout 'printf "   \n" >&2' 'exit 3'
+run open "$wt"
+assert_has cause "cannot add the docs worktree: git worktree add exited 3 with no message" "$err"
+
+case_desc=remove_names_a_branch_pushed_without_a_pull_request
+changed
+: > "$scratch/gh-fail"
+publish
+assert_eq "publish rc" 22 "$rc"
+refs=$(remote_refs)
+echo again >> "$wt/docs/alpha.md"
+run remove "$wt"
+assert_eq rc 0 "$rc"
+assert_eq out "docs: left on origin: $branch, pushed without a pull request; when no pull request uses it, delete it with: git push origin --delete $branch" "$out"
+assert_eq "worktree gone" 1 "$([[ -e $wt ]] && echo 0 || echo 1)"
+assert_eq "branch gone" "" "$(git -C "$repo" branch --list "$branch")"
+assert_eq "origin unchanged" "$refs" "$(remote_refs)"
+
+case_desc=remove_is_silent_once_a_retry_opened_the_pull_request
+changed
+: > "$scratch/gh-fail"
+publish
+assert_eq "first rc" 22 "$rc"
+rm "$scratch/gh-fail"
+publish
+assert_eq "retry rc" 0 "$rc"
+run remove "$wt"
+assert_eq rc 0 "$rc"
+assert_eq out "" "$out"
+
+case_desc=remove_is_silent_when_origin_no_longer_has_the_branch
+changed
+: > "$scratch/gh-fail"
+publish
+assert_eq "publish rc" 22 "$rc"
+git -C "$origin" update-ref -d "refs/heads/$branch"
+run remove "$wt"
+assert_eq rc 0 "$rc"
+assert_eq "no left line" 0 "$(grep -c 'left on origin' "$scratch/o" || true)"
+
+case_desc=diff_names_a_pushed_branch_without_a_tracking_ref
+single_branch
+: > "$scratch/gh-fail"
+publish
+assert_eq "publish rc" 22 "$rc"
+git -C "$wt" show "$base_sha:docs/alpha.md" > "$wt/docs/alpha.md"
+git -C "$repo" remote set-url origin "$scratch/nowhere"
+run diff "$wt" "$scratch/diff"
+assert_eq rc 3 "$rc"
+assert_has line "docs: left on origin: $branch" "$out"
+
 case_desc=usage
 new_repo
 run frob

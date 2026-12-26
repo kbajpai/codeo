@@ -10,7 +10,9 @@
 #                                   writes the marker and prints branch=<b> and dir=<d>. Exit 1 when that
 #                                   branch exists already (nothing is touched), or when the worktree cannot be
 #                                   added, as when a post-checkout hook fails: what the attempt left, directory
-#                                   and branch, is removed first and the one line says whether that worked.
+#                                   and branch, is removed first, a locked worktree too, and the one line says
+#                                   whether that worked. No other worktree is touched. The line names the cause
+#                                   git or the hook gave, blank lines apart, else git's exit status.
 #   docs-branch.sh manpages <dir>   print the tracked *.1 .. *.8 files of <dir> that are roff (a line starting
 #                                   ".TH " or ".Dd ", on any line), one path per line; none prints nothing
 #                                   and exits 0. Reads only.
@@ -23,8 +25,8 @@
 #                                   <path>" line per path an ignore rule keeps out of the commit. With no change,
 #                                   and <branch> pushed earlier, a "docs: left on origin: <branch>, ..." line
 #                                   before "docs: no change" names it and the command that deletes it; nothing
-#                                   on origin is changed. Origin is asked; when it cannot be, the tracking ref
-#                                   decides.
+#                                   on origin is changed. Origin is asked; when it cannot be, the tracking ref,
+#                                   or the codeo-docs-no-pr marker publish leaves at exit 22, decides.
 #   docs-branch.sh publish <dir> --confirmed --tree <id> --title <t> --body-file <f>
 #                                   stage, commit as <t>, push HEAD to the same-named branch of origin, create
 #                                   the pull request (github.sh pr create) and print its output. The tree <id> is
@@ -40,10 +42,15 @@
 #                                   failed. Exit 22:
 #                                   pushed, but the pull request failed (prints the compare URL). On 21 and 22 the
 #                                   worktree and its commit are kept, and the same publish may be run again.
-#                                   Exit 1 when origin has <branch> but it cannot be fetched.
+#                                   Exit 1 when origin has <branch> but it cannot be fetched. Exit 22 leaves a
+#                                   codeo-docs-no-pr marker in the worktree's git dir; a later publish that
+#                                   creates the pull request removes it.
 #   docs-branch.sh remove <dir>     remove the worktree, discarding what was not committed; delete its local
 #                                   branch only when origin, asked with ls-remote, has every commit on it; else,
-#                                   or when origin cannot be asked, print that it was kept. Run from the project or
+#                                   or when origin cannot be asked, print that it was kept. With the
+#                                   codeo-docs-no-pr marker there, and <branch> on origin (or origin not to be
+#                                   asked), then print a "docs: left on origin: <branch>, pushed without a pull
+#                                   request; ..." line with the command that deletes it. Run from the project or
 #                                   from the worktree itself.
 #
 # Every failure is one "codeo:" line. A usage error exits 2, any other failure not listed above exits 1.
@@ -52,6 +59,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 marker=codeo-docs
+nopr=codeo-docs-no-pr
 
 fail() { local rc=$1; shift; echo "codeo: $*" >&2; exit "$rc"; }
 usage() { fail 2 "usage: docs-branch.sh open|manpages|diff|publish|remove <dir> [...] (see the script's header)"; }
@@ -105,14 +113,17 @@ no_change() {
 }
 
 # left_on_origin: at the no-change exit, name $branch when an earlier publish left it on origin; uses the
-# caller's dir and branch. The tracking ref decides when origin cannot be asked. Always returns 0.
+# caller's dir and branch. The tracking ref or the no-pr marker decides when origin cannot be asked. Always
+# returns 0.
 left_on_origin() {
-    local asked=0
+    local asked=0 gitdir
     to_origin ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || asked=$?
     case $asked in
         0) ;;
         2) return 0 ;;
-        *) git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch" > /dev/null 2>&1 || return 0 ;;
+        *) git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$branch" > /dev/null 2>&1 \
+            || { gitdir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) && [[ -f $gitdir/$nopr ]]; } \
+            || return 0 ;;
     esac
     echo "docs: left on origin: $branch, pushed earlier and now with nothing to carry; when no pull request uses it, delete it with: git push origin --delete $branch"
 }
@@ -130,13 +141,14 @@ add_left() {
 # post-checkout hook leaves both the worktree and the branch) and exit 1. <branch> did not exist before.
 add_failed() {
     local want=$1 had=$2 branch=$3 cause
-    cause=$(why "$5")
+    # why falls back to the first line, so blank lines go first: a hook's message may start with one.
+    cause=$(why "$(printf '%s\n' "$5" | awk '!/^[[:space:]]*$/')")
     [[ -n $cause ]] || cause="git worktree add exited $4 with no message (a post-checkout hook may have refused)"
     add_left "$want" "$had" "$branch" || fail 1 "cannot add the docs worktree: $cause"
     if [[ -e $want ]]; then
-        git -C "$CODEO_PROJECT_ROOT" worktree remove --force "$want" > /dev/null 2>&1 || true
+        # Twice forced: the hook may have locked it.
+        git -C "$CODEO_PROJECT_ROOT" worktree remove --force --force "$want" > /dev/null 2>&1 || true
     fi
-    git -C "$CODEO_PROJECT_ROOT" worktree prune > /dev/null 2>&1 || true
     if branch_exists "$branch"; then
         git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" > /dev/null 2>&1 || true
     fi
@@ -306,7 +318,7 @@ publish() {
     [[ -n $seen && -n $title && -n $body ]] || usage
     [[ -f $body && -r $body ]] || fail 2 "not a readable file: $body"
 
-    local dir branch base tree since out owner name
+    local dir branch base tree since out owner name gitdir
     require_worktree "$want"
     # Read before anything is written, so a bad config cannot fail after the push.
     owner=$(codeo_cfg_required .repo.owner) || exit 1
@@ -327,18 +339,24 @@ publish() {
     commit_confirmed "$title"
     out=$(to_origin push --quiet --no-follow-tags origin "HEAD:refs/heads/$branch" 2>&1) \
         || fail 21 "push of $branch failed ($(why "$out")); the commit is kept in $dir"
+    gitdir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || gitdir=
     if out=$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" pr create "$title" "$body" "$branch" "$base" 2> "$errfile"); then
         printf '%s\n' "$out"
+        [[ -z $gitdir ]] || rm -f -- "$gitdir/$nopr" 2>/dev/null || true
     else
         out=$(< "$errfile")
+        # For remove: the branch is on origin with no pull request.
+        [[ -z $gitdir ]] || : 2>/dev/null > "$gitdir/$nopr" || true
         fail 22 "pushed $branch but the pull request failed ($(why "$out")); open it at https://github.com/$owner/$name/compare/$base...$branch?expand=1; the worktree is kept in $dir"
     fi
 }
 
 remove() {
     [[ $# -eq 1 ]] || usage
-    local dir branch base common out
+    local dir branch base common out gitdir unopened=0
     require_worktree "$1"
+    # Noted now: the marker goes with the worktree.
+    gitdir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) && [[ -f $gitdir/$nopr ]] && unopened=1
     # The current directory, and so the project root, may be the worktree that is about to go.
     # git resolves a relative origin URL from the current directory, so that is the main checkout's top, or
     # the common git dir itself when it is not a checkout's .git.
@@ -348,10 +366,19 @@ remove() {
         || fail 1 "cannot remove the docs worktree: $(why "$out")"
     if ! on_origin; then
         echo "docs: kept $branch ($why_kept)"
-        return 0
+    elif ! out=$(git --git-dir="$common" branch --quiet -D "$branch" 2>&1); then
+        fail 1 "removed $dir but cannot delete $branch: $(why "$out")"
     fi
-    out=$(git --git-dir="$common" branch --quiet -D "$branch" 2>&1) \
-        || fail 1 "removed $dir but cannot delete $branch: $(why "$out")"
+    [[ $unopened -eq 0 ]] || without_pr
+}
+
+# without_pr: name $branch, pushed with no pull request, unless origin says it no longer has it. Uses remove's
+# common and branch. Always returns 0.
+without_pr() {
+    local asked=0
+    git --git-dir="$common" ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 || asked=$?
+    [[ $asked -ne 2 ]] || return 0
+    echo "docs: left on origin: $branch, pushed without a pull request; when no pull request uses it, delete it with: git push origin --delete $branch"
 }
 
 # on_origin: succeeds when origin has, right now, every commit of $branch; else sets why_kept. The remote
