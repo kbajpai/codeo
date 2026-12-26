@@ -3712,6 +3712,93 @@ t_agy_private_token_stays_out_of_agy() {
     [[ $in_out != *tok_secret123* && $in_err != *tok_secret123* ]] || fail "token printed"
 }
 
+t_both_engines_claude_failure_still_installs_agy() {
+    # Explicit --engine both: Claude fails on plugin list; agy still installs and exit is 1.
+    in_setup both_claude_list_fail
+    in_agy
+    : >"$STUB_DIR/list-fail"
+    in_run --engine both
+    [[ $in_rc -eq 1 ]] || fail "list-fail: exit $in_rc, want 1"
+    [[ $(agy_version) == 1.0.14 ]] || fail "list-fail: agy codeo not installed: $(agy_version)"
+    [[ $in_out == *'install: codeo v1.0.14 installed (agy)'* ]] || fail "list-fail: missing agy line: $in_out"
+    [[ $in_out == *'install: partial - agy: codeo v1.0.14; Claude Code failed'* ]] || fail "list-fail: summary: $in_out"
+    [[ $in_out == *'install: restart any agy sessions already open to load the plugins'* ]] || fail "list-fail: missing agy restart hint: $in_out"
+    [[ $in_out != *'Claude Code sessions'* ]] || fail "list-fail: unexpected Claude restart hint: $in_out"
+    [[ $in_err == *'install: cannot read the installed plugins'* ]] || fail "list-fail: missing Claude error: $in_err"
+
+    # Auto-detected both (both already have older codeo): Claude fails on codeo install; agy still updates and exit is 1.
+    in_setup both_claude_install_fail
+    in_agy
+    seed_agy_codeo 1.0.13
+    seed_claude_codeo_record
+    : >"$STUB_DIR/install-fail-codeo"
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "install-fail: exit $in_rc, want 1"
+    [[ $(agy_version) == 1.0.14 ]] || fail "install-fail: agy codeo not updated: $(agy_version)"
+    [[ $in_out == *'install: codeo v1.0.13 -> v1.0.14 (agy)'* ]] || fail "install-fail: missing agy upgrade line: $in_out"
+    [[ $in_out == *'install: partial - agy: codeo v1.0.14; Claude Code failed'* ]] || fail "install-fail: summary: $in_out"
+    [[ $in_err == *'install: codeo is not installed: stub claude: install failed'* ]] || fail "install-fail: missing Claude error: $in_err"
+}
+
+t_both_engines_agy_failure_reports_claude_updated() {
+    # Explicit --engine both: Claude succeeds, agy fails on install; output names Claude updated and agy failed, exit is 1.
+    in_setup both_agy_install_fail
+    in_agy
+    seed_agy_codeo 1.0.13
+    mkdir -p "$in_dir/agy-plugins/superpowers"
+    in_sed 's/^exec bash/STUB_AGY_FAIL=install exec bash/' "$in_dir/bin/agy"
+    in_run --engine both
+    [[ $in_rc -eq 1 ]] || fail "agy-install-fail: exit $in_rc, want 1"
+    grep -q 'plugin install codeo@codeo' "$STUB_DIR/calls" || fail "agy-install-fail: Claude did not install"
+    [[ $(agy_version) == 1.0.13 ]] || fail "agy-install-fail: agy version changed: $(agy_version)"
+    [[ $in_out == *'install: codeo v1.0.14 installed (user scope)'* ]] || fail "agy-install-fail: missing Claude line: $in_out"
+    [[ $in_out == *'install: partial - Claude Code: codeo v1.0.14 (user scope, superpowers 7.0.2); agy failed'* ]] || fail "agy-install-fail: summary: $in_out"
+    [[ $in_out == *'install: restart any Claude Code sessions already open to load the plugins'* ]] || fail "agy-install-fail: missing Claude restart hint: $in_out"
+    [[ $in_out != *'agy sessions'* ]] || fail "agy-install-fail: unexpected agy restart hint: $in_out"
+    [[ $in_err == *'install: codeo stays at v1.0.13 in agy: stub agy: install failed'* ]] || fail "agy-install-fail: missing agy error: $in_err"
+
+    # Auto-detected both: Claude succeeds, agy fails on clone; exit is 1.
+    in_setup both_agy_clone_fail
+    in_agy
+    seed_agy_codeo 1.0.13
+    seed_claude_codeo_record
+    mkdir -p "$in_dir/agy-plugins/superpowers"
+    : >"$STUB_DIR/clone-fail"
+    in_run
+    [[ $in_rc -eq 1 ]] || fail "agy-clone-fail: exit $in_rc, want 1"
+    [[ $(agy_version) == 1.0.13 ]] || fail "agy-clone-fail: agy version changed: $(agy_version)"
+    [[ $in_out == *'install: partial - Claude Code: codeo v1.0.14 (user scope, superpowers 7.0.2); agy failed'* ]] || fail "agy-clone-fail: summary: $in_out"
+    [[ $in_err == *'install: codeo stays at v1.0.13 in agy:'* ]] || fail "agy-clone-fail: missing agy error: $in_err"
+}
+
+t_both_engines_both_fail_attempts_agy_and_exits_nonzero() {
+    in_setup both_fail
+    in_agy
+    seed_agy_codeo 1.0.13
+    mkdir -p "$in_dir/agy-plugins/superpowers"
+    : >"$STUB_DIR/list-fail"
+    : >"$STUB_DIR/clone-fail"
+    in_run --engine both
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    grep -q '^clone ' "$STUB_DIR/git-calls" || fail "agy clone was not attempted after Claude failed"
+    [[ $in_out == *'install: failed - Claude Code failed; agy failed'* ]] || fail "summary: $in_out"
+    [[ $in_err == *'install: cannot read the installed plugins'* ]] || fail "missing Claude error: $in_err"
+    [[ $in_err == *'install: codeo stays at v1.0.13 in agy:'* ]] || fail "missing agy error: $in_err"
+}
+
+t_both_engines_default_mode_claude_failure_keeps_cli_and_installs_agy() {
+    in_setup both_default_cli_and_agy
+    in_mode=''
+    in_agy
+    in_release v1.1.1
+    : >"$STUB_DIR/list-fail"
+    in_run --engine both
+    [[ $in_rc -eq 1 ]] || fail "exit $in_rc, want 1"
+    [[ -x $in_dir/home/.local/bin/codeo ]] || fail "codeo CLI not installed"
+    [[ $(agy_version) == 1.1.1 ]] || fail "agy codeo not installed: $(agy_version)"
+    [[ $in_out == *'install: partial - codeo command v1.1.1, agy: codeo v1.1.1; Claude Code failed'* ]] || fail "summary: $in_out"
+}
+
 cases=(
     t_launcher_foreign_is_refused
     t_launcher_fork_with_codeo_codename_is_refused
@@ -3927,6 +4014,10 @@ cases=(
     t_agy_branch_named_like_the_tag_is_refused
     t_agy_install_failure_keeps_the_installed_codeo
     t_agy_private_token_stays_out_of_agy
+    t_both_engines_claude_failure_still_installs_agy
+    t_both_engines_agy_failure_reports_claude_updated
+    t_both_engines_both_fail_attempts_agy_and_exits_nonzero
+    t_both_engines_default_mode_claude_failure_keeps_cli_and_installs_agy
 )
 
 for current in "${cases[@]}"; do
