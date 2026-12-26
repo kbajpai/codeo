@@ -8,6 +8,8 @@
 # Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
 # line per problem and exits 1 otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 # shellcheck source=fixtures/codeo-command-lib.sh
 source "$(dirname "${BASH_SOURCE[0]}")/fixtures/codeo-command-lib.sh"

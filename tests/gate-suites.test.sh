@@ -8,6 +8,8 @@
 # Exits 0 and prints "all cases passed"; prints one "FAIL <case>: <detail>" line per problem and exits 1.
 # shellcheck disable=SC2154  # out, err, rc, work and stubs come from fixtures/gate-lib.sh
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

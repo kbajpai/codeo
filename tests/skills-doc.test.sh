@@ -10,6 +10,8 @@
 # Exits 0 and prints "all cases passed" when the scratch cases and the repository check pass; prints
 # one "FAIL <check>: <detail>" line per problem and exits 1 otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 

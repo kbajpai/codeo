@@ -8,6 +8,8 @@
 #   board.test.sh
 #       Exits non-zero and names the first failing case; prints "all cases passed" otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 # board.sh degrades whenever CLAUDE_CODE_REMOTE=true, which a web session exports into every shell
 # — so the cases that exercise the real path must not inherit it. The two web cases set it per call.

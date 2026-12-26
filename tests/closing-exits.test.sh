@@ -11,6 +11,8 @@
 #       No argument runs them all; an unknown case exits 2. Prints "all cases passed" and exits 0, or
 #       a FAIL line per failure and exits 1.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 root=${CLOSING_EXITS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 doc="$root/docs/handoff.md"

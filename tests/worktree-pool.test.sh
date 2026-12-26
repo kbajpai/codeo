@@ -2,6 +2,8 @@
 # Tests for Phase 4 (#594): pool host capability tags, capability/--host routing, workspace.* config validation,
 # and OS-neutral native git-worktree issue workspaces (Linux and macOS portable).
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/codeo-wt-pool.XXXXXX")
