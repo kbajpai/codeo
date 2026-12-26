@@ -353,6 +353,7 @@ case "$1" in
         [[ ! -e "$d/ps_fail" ]] || exit 1
         if [[ -e "$d/gone" ]]; then :
         elif [[ -e "$d/gone_after_rm" ]] && grep -q "^docker rm" "$d/calls"; then :
+        elif [[ "$*" == *"label=com.docker.compose.project="* ]]; then :
         elif [[ "$*" == *State* ]]; then while read -r pn; do echo "$pn $(cat "$d/dstate" 2>/dev/null || echo running)"; done < <(cat "$d/psnames" 2>/dev/null || echo codeo-alice-5); else cat "$d/psnames" 2>/dev/null || echo codeo-alice-5; fi ;;
     start) [[ ! -e "$d/start_fail" && ! -e "$d/gone" ]] || exit 1
         [[ ! -e "$d/psnames" ]] || grep -qxF "$2" "$d/psnames" || exit 1 ;;
