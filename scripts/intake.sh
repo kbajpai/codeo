@@ -233,11 +233,15 @@ retry_backoff() {
 # cannot inject extra key: value lines.
 sanitize_line() { printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/^ *//; s/ *$//'; }
 
-# Strict single-component allowlist for intake commit <dir>, --drop, and restore <dir>:
-# allows triage, cleanup, numeric issue dirs, and new-<slug>.<login>; rejects /, ., .., leases, and nested paths.
+# Strict allowlist for intake commit <dir>, --drop, and restore <dir>:
+# allows triage, cleanup, numeric issue dirs, and new-<slug>.<login> (plus cleanup/removed/<N>.md
+# for --drop); rejects /, ., .., leases, and arbitrary nested paths.
 validate_intake_dir() {
     local label=$1 d=${2:-}
     [[ -n $d ]] || die "$label must not be empty"
+    if [[ $label == "--drop directory" && $d =~ ^cleanup/removed/[0-9]+\.md$ ]]; then
+        return 0
+    fi
     if [[ $d == */* || $d == "." || $d == ".." || $d == "leases" ]]; then
         die "invalid $label '$d': must be triage, cleanup, an issue number, or new-<slug>.<login>"
     fi
