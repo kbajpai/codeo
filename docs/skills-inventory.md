@@ -261,6 +261,18 @@ in prose exist (only the script's existence is checked).
 
 - [docs-07] When this run pushed a docs branch, the wiki is not generated or published.
 
+## release
+
+- [release-01] A refusal from the role check ends the step; no override.
+
+- [release-02] Never release a repository other than `codeo`; refuse with zero mutations.
+
+- [release-03] Inside a dev container or sandbox, never create a release PR, merge, tag, or publish; preview pending fragments and print the host `codeo release` command instead.
+
+- [release-04] Never merge the release PR, tag `vX.Y.Z`, create the GitHub Release, or push the GitHub Wiki without explicit engineer approval given after the full release summary is shown.
+
+- [release-05] Never edit `CHANGELOG.md` by hand and never bypass `codeo gate` validation.
+
 ## Riskiest places to rewrite (generic and project text interleaved)
 
 1. `implement`: the paragraph deciding whether a change needs an environment deploy. Its default

@@ -11,8 +11,8 @@ set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo"
 
-home_skills=(init triage docs cleanup issue)
-seeded=(init triage cleanup issue)
+home_skills=(init triage docs cleanup issue release)
+seeded=(init triage cleanup issue release)
 issue_skills=(plan implement qc close)
 sentence='Then, when the check exited 0, run `bash .devcontainer/scripts/home-sync.sh` from the project root and relay the one line it prints (it prints nothing when the checkout is current). It never stops the skill: go on whatever it printed or exited, and when the file is missing say so in one line and go on.'
 fails=0

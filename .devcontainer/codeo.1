@@ -1,4 +1,4 @@
-.\" codeo-template: 118
+.\" codeo-template: 120
 .TH CODEO 1 "2026-12-25" "codeo 1.9.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -792,6 +792,29 @@ a missing or differing completion, a host plugin or home checkout update,
 or (in codeo's own repository) a host ahead of the latest release,
 which \fBupdate\fR moves back.
 .TP
+\fBcodeo release\fR [\fB\-\-project\fR \fIcodename\fR] [\fIvX.Y.Z\fR] \c
+[\fB\-\-dry\-run\fR] [\fB\-\-prepare\-only\fR] \c
+[\fB\-\-date\fR \fIYYYY\-MM\-DD\fR] [\fB\-\-skip\-pins\fR] \c
+[\fB\-\-skip\-docs\fR] [\fB\-\-preview\fR]
+Cut and publish a release of the codeo plugin from its home checkout:
+inspect \fBchangelog.d/\fR, recommend and confirm the version bump,
+refresh pins, check docs and man pages, prepare the release branch and
+pull request, run \fBcodeo gate\fR against it, and \- after one interactive
+final approval \- merge the pull request, publish the tag and GitHub Release,
+clean up, and offer to refresh the GitHub Wiki.
+.IP
+It runs \fBscripts/release.sh\fR of the installed codeo plugin
+(found through \fBCODEO_ROOT\fR, else the plugin registry)
+with the arguments unchanged and exits with its status;
+with no plugin it prints \fBcannot find the codeo plugin\fR and exits 4.
+When the project it targets did not come from the current directory,
+it first changes to that project's recorded checkout,
+and exits 2 when the checkout is missing.
+Inside a dev container it refuses to publish and prints the release preview
+(same as \fB\-\-preview\fR) along with the host command to run.
+There is no \fB\-\-yes\fR flag: a live publish always requires interactive
+confirmation on a terminal.
+.TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
@@ -868,6 +891,10 @@ Choose the dev container kind (\fBissue\fR, \fBgo\fR),
 or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR,
 \fBdone\fR; for a workspace on a pool host, see \fBcodeo shell\fR).
 .TP
+\fB\-\-date\fR \fIYYYY\-MM\-DD\fR
+With \fBrelease\fR: override the release date stamped into \fBCHANGELOG.md\fR
+and this man page (default today).
+.TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
 List what \fBupdate\fR would change, host plugin or home checkout included
 (a missing or differing completion only when no file differs),
@@ -875,6 +902,8 @@ and write nothing; exit 100
 when it would change something, 0 when nothing differs.
 With \fBgate run\fR, \fB\-\-dry\-run\fR validates without writing to GitHub
 or merging.
+With \fBrelease\fR, \fB\-\-dry\-run\fR runs prepare and gate checks without
+merging or publishing.
 .TP
 \fB\-\-engine\fR \fBclaude\fR|\fBagy\fR
 The engine for this run (\fBhome\fR, \fBissue\fR, \fBgo\fR),
@@ -913,6 +942,16 @@ the words are recorded on the issue before anything changes
 Print plain "<name> <user>@<address>:<port>" lines, with "[caps]"
 when the host has tags, without probing (\fBserve hosts\fR).
 .TP
+\fB\-\-prepare\-only\fR
+With \fBrelease\fR: prepare, open, and gate the release pull request, print
+the full release summary, and exit 0 without merging or publishing
+(non\-TTY safe; re\-run \fBcodeo release\fR \fIvX.Y.Z\fR on an interactive
+host terminal to approve, merge, and publish).
+.TP
+\fB\-\-preview\fR
+With \fBrelease\fR: print the pending \fBchangelog.d/\fR entries, recommended
+version, and release plan without mutating git or GitHub, then exit 0.
+.TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Print only errors (\fBupdate\fR); notes are silenced too.
 .TP
@@ -930,6 +969,14 @@ The same choice as \fB\-\-container\fR or \fB\-\-worktree\fR (\fBissue\fR,
 \fB\-\-sandbox\fR
 Choose the sbx sandbox kind (\fBissue\fR, \fBgo\fR),
 or look for the issue's sandbox (\fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
+.TP
+\fB\-\-skip\-docs\fR
+With \fBrelease\fR: skip the pre\-prepare docs/man checks and the post\-publish
+GitHub Wiki refresh.
+.TP
+\fB\-\-skip\-pins\fR
+With \fBrelease\fR: skip refreshing pinned tool and container image digests
+before prepare.
 .TP
 \fB\-\-sources\fR
 With \fBgate settings\fR: end each line with where its value comes from.
@@ -1170,8 +1217,9 @@ When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
 .TP
 .B CODEO_ROOT
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR);
-\fBcodeo update\fR reads it for the plugin version
-and \fBcodeo gate\fR runs its \fBscripts/gate.sh\fR.
+\fBcodeo update\fR reads it for the plugin version,
+\fBcodeo gate\fR runs its \fBscripts/gate.sh\fR,
+and \fBcodeo release\fR runs its \fBscripts/release.sh\fR.
 .TP
 .B CODEO_SBX
 The sbx program to run.

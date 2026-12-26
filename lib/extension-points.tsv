@@ -25,3 +25,4 @@ cleanup	removal-command	None; the proven issues are listed and no command is pri
 docs	role-guard	None; the skill runs wherever it is invoked.
 docs	pages	The pages in lib/wiki/default-pages.txt: Home, Getting-started, Troubleshooting and _Sidebar.
 docs	man	Edit the listed pages as they are; there is nothing to rebuild.
+release	role-guard	None; the skill runs wherever it is invoked.

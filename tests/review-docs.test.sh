@@ -103,7 +103,7 @@ privacy() {
     for want in '`$INVARIANTS` file' 'issue draft (`draft.md`)' "triage's short quotes and open-issue titles" 'No dossier file and no whole dossier section is passed' 'refuses any file with a dossier header'; do
         grep -qF -- "$want" <<< "$section" || fail privacy "the Privacy section does not list [$want]"
     done
-    [[ $(grep -c 'Has no review point, so it never runs on agy' docs/skills.md) -eq 5 ]] || fail skills "docs/skills.md does not carry the no-review-point bullet for exactly the five skills with no agy role"
+    [[ $(grep -c 'Has no review point, so it never runs on agy' docs/skills.md) -eq 6 ]] || fail skills "docs/skills.md does not carry the no-review-point bullet for exactly the six skills with no agy role"
     if grep -qF 'inherits the session' "$page"; then fail limits "$page still says agy inherits the session's environment variables"; fi
     local limits_env
     limits_env=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")

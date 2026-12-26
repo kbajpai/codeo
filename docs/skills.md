@@ -349,6 +349,30 @@ When the same run pushed a docs branch, the wiki is not generated: the docs it w
 - `docs/pages` — The default list: Home, Getting-started, Troubleshooting and `_Sidebar`. ([detail](extension-points.md#docspages))
 - `docs/man` — Edit the listed pages as they are; there is nothing to rebuild. ([detail](extension-points.md#docsman))
 
+## release
+
+### Purpose and triggers
+
+Runs an end-to-end release of the `codeo` plugin without requiring a GitHub release issue: `/codeo:release [vX.Y.Z] [--dry-run] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs]`. It triggers on "cut a release", "publish a release", "release codeo" and `/codeo:release`. It runs only in the `home` checkout of the `codeo` repository, outside the workflow lock, and shares its execution engine (`scripts/release.sh`) with the host CLI command `codeo release`.
+
+Inside a dev container or sandbox it never mutates git or GitHub: it runs `scripts/release.sh --preview` to list pending `changelog.d/*.md` fragments and the recommended version bump, prints the exact host `codeo release` command, and stops. On a host home checkout it confirms the version bump, refreshes docs and man pages via `/codeo:docs` (`docs` and `man` surfaces merged via its normal docs PR before cutting the release branch, unless `--skip-docs`), runs `scripts/release.sh --prepare-only` (refreshing pins via `tools/pins.sh`, running `tools/release.sh prepare`, pushing `release/vX.Y.Z` and opening its pull request, validating it with `scripts/gate.sh run <PR> --no-merge`, and printing the full Release Summary including PR URL, gate results, release notes, `SHA256SUMS`, and pin changes), and pauses once for the engineer to run `codeo release <vX.Y.Z>` on their interactive host terminal to give final `[y/N]` approval. On explicit approval, `scripts/release.sh` resumes the open PR, merges it, runs `tools/release.sh publish --verified-tree` from the merged commit, verifies the tag, GitHub Release, and raw files, cleans up the release branch and worktree, and fast-forwards the home checkout; afterwards (unless `--skip-docs`), `/codeo:release` refreshes the GitHub Wiki via `/codeo:docs wiki` when `wiki.publish` is `true`.
+
+### Reads and writes
+
+- Reads `changelog.d/*.md`, `.codeo/config.json`, `.claude-plugin/plugin.json`, `tools/pins.sh`, `tools/release.sh`, `scripts/gate.sh`, and `scripts/wiki.sh`.
+- Writes (only on the host, after version confirmation and final approval) the `release/vX.Y.Z` worktree, branch and pull request, the merged `main` commit, the `vX.Y.Z` tag and GitHub Release (`SHA256SUMS`), and (on confirmation) the GitHub Wiki. No dossier, no run file, no lock.
+
+### Hand-offs and non-goals
+
+- Hands off to nobody. It ends with the closing block naming either the host `codeo release` command (when previewed inside a container) or the host update steps (`codeo update`, plus `codeo home --rebuild` if Dockerfiles changed).
+- Never releases a repository other than `codeo`, never edits `CHANGELOG.md` by hand, never bypasses `codeo gate`, and never merges, tags, publishes, or pushes the wiki without explicit engineer approval.
+- Never touches `.codeo/active`, any workflow dossier, or any GitHub issue or board card.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
+
+### Extension points
+
+- `release/role-guard` — None; the skill runs wherever it is invoked. ([detail](extension-points.md#releaserole-guard))
+
 ## setup
 
 ### Purpose and triggers

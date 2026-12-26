@@ -1022,11 +1022,39 @@ assert_eq "--yes rc" 0 "$rc"
 assert_contains "dirty worktree kept note" "kept dirty release worktree" "$err"
 [[ -d "$scratch_root/wt-dirty" ]] || fail "dirty release worktree was removed"
 
-case_desc=repo_local_release_skill_enforces_phases_and_human_gates
-rel_skill="$plugin_root/.claude/skills/release/SKILL.md"
-[[ -f "$rel_skill" ]] || fail "missing .claude/skills/release/SKILL.md"
-for needle in 'Phase 1 — Prepare' 'Phase 2 — Publish' 'Phase 3 — Verify' 'Never merge the release PR' 'Never run `tools/release.sh publish`' 'Refs #<N>' 'Closes #<N>'; do
-    grep -qF -- "$needle" "$rel_skill" || fail "release skill missing [$needle]"
-done
+case_desc=publish_verified_tree_skips_tests_only_on_exact_match
+new_published_repo
+tree_sha=$(cd "$repo" && git rev-parse "${rel_sha}^{tree}")
+# Override test command with a failing sentinel to prove --verified-tree skips it on exact match.
+rc=0
+out=$(cd "$repo" && PATH="$gh_dir:$PATH" CODEO_RELEASE_RAW_BASE="file://$scratch_root/raw" \
+    CODEO_RELEASE_TEST_CMD='echo "SHOULD NOT RUN TESTS" >&2; exit 1' \
+    CODEO_PROGRESS=1 \
+    bash tools/release.sh publish v99.0.0 --dry-run --verified-tree "$tree_sha" 2>"$scratch_root/err") || rc=$?
+err=$(cat "$scratch_root/err")
+assert_eq "exact match rc" 0 "$rc"
+assert_contains "notes verified tree" "verified tree ${tree_sha:0:12}" "$err"
+assert_not_contains "did not run test sentinel" "SHOULD NOT RUN TESTS" "$err"
+# Wrong tree SHA -> fails closed before tagging or publishing.
+wrong_tree="0000000000000000000000000000000000000000"
+rr publish v99.0.0 --dry-run --verified-tree "$wrong_tree"
+assert_eq "mismatch rc" 1 "$rc"
+assert_contains "mismatch message" "does not match --verified-tree" "$err"
+# Malformed --verified-tree -> usage error (exit 2).
+rr publish v99.0.0 --dry-run --verified-tree "not-a-sha"
+assert_eq "malformed sha rc" 2 "$rc"
+assert_contains "malformed message" "--verified-tree must be a 40-char hex tree SHA" "$err"
+# Without --verified-tree, the failing test sentinel runs and fails publish.
+rc=0
+out=$(cd "$repo" && PATH="$gh_dir:$PATH" CODEO_RELEASE_RAW_BASE="file://$scratch_root/raw" \
+    CODEO_RELEASE_TEST_CMD='echo "SHOULD NOT RUN TESTS" >&2; exit 1' \
+    bash tools/release.sh publish v99.0.0 --dry-run 2>"$scratch_root/err") || rc=$?
+err=$(cat "$scratch_root/err")
+assert_eq "without flag runs tests" 1 "$rc"
+assert_contains "ran tests sentinel" "SHOULD NOT RUN TESTS" "$err"
+
+case_desc=release_skill_lives_in_plugin_and_not_repo_local
+[[ ! -e "$plugin_root/.claude/skills/release/SKILL.md" ]] || fail "stale .claude/skills/release/SKILL.md still exists"
+[[ -f "$plugin_root/skills/release/SKILL.md" ]] || fail "missing skills/release/SKILL.md"
 
 finish_cases

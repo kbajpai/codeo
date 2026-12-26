@@ -3,7 +3,7 @@
 The engineer's own actions, in order. Nothing here is merged or published by an agent. The first release followed
 exactly these steps.
 
-For routine `vX.Y.Z` releases of this repository, the repo-local skill [`.claude/skills/release/SKILL.md`](../.claude/skills/release/SKILL.md) automates Phase 1 (inspecting `changelog.d/`, refreshing pins, running `tools/release.sh prepare`, and opening the release PR with `Refs #<N>`) and Phase 3 (verifying the tag and GitHub Release, removing any leftover clean release worktree, printing host update commands, and closing the release issue), while keeping PR merging and `tools/release.sh publish` as explicit engineer gates.
+For routine `vX.Y.Z` releases of this repository, run `/codeo:release` (in a host home-checkout session) or `codeo release` (from the host shell). Both share `scripts/release.sh` and automate the full pipeline without requiring a GitHub release issue: inspecting `changelog.d/` and recommending a version bump, refreshing docs and man pages (via `/codeo:docs` in the skill, or `tools/man-embed.sh --check` and `scripts/containers.sh --check` in the CLI, skippable with `--skip-docs`), refreshing image pins (`--skip-pins` skips), running `tools/release.sh prepare`, opening the `release/vX.Y.Z` PR, validating it with `codeo gate run <PR> --no-merge`, pausing once for explicit interactive engineer approval after displaying the full summary (PR URL, gate results, release notes, and `SHA256SUMS`), and then merging (with status-check propagation retry), running `tools/release.sh publish --verified-tree` from the merged commit, verifying the tag/release/raw assets, cleaning up, and refreshing the GitHub Wiki (when `wiki.publish` is `true` and `--skip-docs` was not passed). In non-TTY agent sessions (`/codeo:release`), `--prepare-only` runs through gate validation and prints the full summary before handing off the interactive `codeo release <vX.Y.Z>` approval step to the engineer's host terminal. Inside a dev container, both refuse to publish and print the release preview (`--preview`) along with the host `codeo release` command. Pass `--dry-run` to run prepare and local gate checks without pushing, merging, or publishing.
 
 Rulesets come after the first push: a pull-request rule on the default branch would otherwise block
 the very push that creates it. The default-branch ruleset lets a repository admin (role id 5) bypass
@@ -241,6 +241,8 @@ row.
    `gh release view`, `SHA256SUMS`, and the raw files, and removes any clean linked `release/vX.Y.Z`
    worktree. Pass `--dry-run` for a non-interactive check-only run that creates nothing, or `--yes`
    to skip the interactive prompt.
+
+   `publish` accepts `--verified-tree <40-hex-sha>` (used by `scripts/release.sh` right after `codeo gate` passed on the same tree): when the cloned commit's `HEAD^{tree}` matches that exact SHA, `publish` skips re-running `bash tests/run.sh`, failing closed if the tree differs. Standalone `bash tools/release.sh publish vX.Y.Z` (without `--verified-tree`) always runs the full test suite in the clean clone.
 
    `publish` clones `origin` at its tip, which must be the release commit, and refuses
    naming `--commit <sha>` when other commits have merged after it (`--commit` names the release

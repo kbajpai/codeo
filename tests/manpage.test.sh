@@ -15,7 +15,7 @@ tpl="$repo/templates/containers/.devcontainer/codeo.1"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list ls rm go done default engine project update serve gate completion help"
+commands="home issue shell open list ls rm go done default engine project update serve gate release completion help"
 sections=$'NAME\nSYNOPSIS\nDESCRIPTION\nCOMMANDS\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nFILES\nEXAMPLES\nSEE ALSO'
 case_name=""
 
@@ -112,7 +112,7 @@ case_synopsis_flags_have_one_option_entry() {
 case_commands_are_grouped() {
     local f got want
     want=$(printf '%s\n' '.SS Workspaces' home issue go shell open list rm done '.SS Settings' default engine project \
-        '.SS Host service and pool' serve '.SS Merge queue' gate '.SS Maintenance' update completion help)
+        '.SS Host service and pool' serve '.SS Merge queue' gate '.SS Maintenance' update release completion help)
     for f in "$page" "$tpl"; do
         # the .SS titles and, outside .RS, the command of each .TP tag, in page order
         got=$(section "$f" COMMANDS | awk '

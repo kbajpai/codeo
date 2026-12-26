@@ -64,12 +64,12 @@ if command -v agy >/dev/null 2>&1; then
     v_rc=0
     v_out=$(agy plugin validate "$plugin_root" --json 2>&1) || v_rc=$?
     assert_eq "agy plugin validate exit 0" 0 "$v_rc"
-    assert_eq "agy sees 12 skills" 12 "$(jq -r '.components.skills' <<<"$v_out" 2>/dev/null || echo err)"
+    assert_eq "agy sees 13 skills" 13 "$(jq -r '.components.skills' <<<"$v_out" 2>/dev/null || echo err)"
     assert_eq "agy sees 1 hook bundle" 1 "$(jq -r '.components.hooks' <<<"$v_out" 2>/dev/null || echo err)"
 fi
 
-# 2. All 12 skills carry host-neutral plugin-root & single-engine guidance.
-case_desc=all_12_skills_host_neutral
+# 2. All 13 skills carry host-neutral plugin-root & single-engine guidance.
+case_desc=all_13_skills_host_neutral
 skill_count=0
 for sf in "$plugin_root"/skills/*/SKILL.md; do
     skill_count=$((skill_count + 1))
@@ -78,7 +78,7 @@ for sf in "$plugin_root"/skills/*/SKILL.md; do
     assert_contains "$(basename "$(dirname "$sf")") plugin root fallback" ".gemini/config/plugins/codeo" "$sbody"
     assert_contains "$(basename "$(dirname "$sf")") cross-engine opt-in" "CODEO_CROSS_ENGINE=1" "$sbody"
 done
-assert_eq "12 skills checked" 12 "$skill_count"
+assert_eq "13 skills checked" 13 "$skill_count"
 
 # 3. scripts/host.sh: mode detection, cross-engine opt-in, plugin-root resolution without CLAUDE_PLUGIN_ROOT, models.
 case_desc=host_sh_mode_and_resolution
