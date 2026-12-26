@@ -576,6 +576,15 @@ grep -qF 'codeo engine' docs/quickstart.md || fail agy_native_use_is_documented 
 grep -qF 'codeo engine' .devcontainer/README.md || fail agy_native_use_is_documented ".devcontainer/README.md does not name codeo engine"
 grep -qF 'review.crossEngine' docs/review-engine.md || fail agy_native_use_is_documented "docs/review-engine.md does not name review.crossEngine"
 
+# sandbox-rm-hint (#629): README quotes of the codeo rm sandbox refusal hint match the code
+grep -qF 'codeo rm <N> --force removes it anyway; commits on its branches are kept in <CODEO_HOME>/codeo-<N>; uncommitted work, stashes and commits only on a detached HEAD are not' .devcontainer/README.md ||
+    fail sandbox-rm-hint ".devcontainer/README.md does not quote the updated sandbox rm --force hint"
+grep -qF 'codeo rm <N> --force removes it anyway; commits on its branches are kept in ~/codeo/codeo-<N>; uncommitted work, stashes and commits only on a detached HEAD are not' .sbx/README.md ||
+    fail sandbox-rm-hint ".sbx/README.md does not quote the updated sandbox rm --force hint"
+for f in .devcontainer/README.md .sbx/README.md; do
+    ! grep -qF 'its unpushed commits are kept' "$f" || fail sandbox-rm-hint "$f still quotes the stale sandbox rm --force hint"
+done
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi
