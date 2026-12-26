@@ -209,7 +209,7 @@ t_review_progress() {
     cat >"$d/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 sleep 0.35
-if [[ "${STUB_FAIL:-0}" == 1 ]]; then
+if [[ "${STUB_CLAUDE_FAIL:-0}" == 1 ]]; then
     echo "simulated backend crash" >&2
     exit 1
 fi
@@ -253,7 +253,7 @@ DRV
     # 2. TTY failure: settles with ✗ and keeps exit 13.
     cat >"$d/run_fail.sh" <<DRV
 #!/usr/bin/env bash
-export HOME="$d/home" CODEO_HOST_MODE=claude STUB_FAIL=1
+export HOME="$d/home" CODEO_HOST_MODE=claude STUB_CLAUDE_FAIL=1
 export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
 unset NO_COLOR CODEO_PROGRESS
 cd "$d/proj"

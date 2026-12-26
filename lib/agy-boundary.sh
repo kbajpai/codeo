@@ -624,14 +624,17 @@ _b_up_run() {
     fi
 
     # The stage is copied into the (empty) scratch directory last, after every check that can fail for
-    # the checkout, as the invoking user and without following a link; only the copies are made
-    # readable and handed to the second user. Nothing that existed before is opened or given away.
+    # the checkout, as the invoking user and without following a link; only the copies are given
+    # owner-only read permissions (never world-readable on shared hosts) and handed to the second user.
+    # Nothing that existed before is opened or given away.
     _b_copied=$scratch
     if [[ -n $stage ]]; then
         cp -R -P -- "$stage"/. "$scratch"/ || { _b_fail "scratch writable" "cannot copy $stage into $scratch"; return 3; }
     fi
-    find "$scratch" -mindepth 1 ! -type l -exec chmod a+rX -- {} + ||
-        { _b_fail "scratch writable" "cannot open the copies in $scratch for reading"; return 3; }
+    chmod 0700 -- "$scratch" ||
+        { _b_fail "scratch writable" "cannot restrict $scratch to owner-only permissions"; return 3; }
+    find "$scratch" -mindepth 1 ! -type l -exec chmod u+rX,go-rwx -- {} + ||
+        { _b_fail "scratch writable" "cannot set owner-only read permissions on the copies in $scratch"; return 3; }
     sudo -n env PATH=$_b_root_path find "$scratch" -xdev -exec chown -h -- "$user" {} + ||
         { _b_fail "scratch writable" "cannot hand $scratch to $user"; return 3; }
     other=$scratch/.codeo-boundary-probe-$$-$RANDOM

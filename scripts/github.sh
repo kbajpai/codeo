@@ -291,10 +291,43 @@ case $group in
                 [[ -n $pr ]] || die "pr gate-status $n: empty response"
                 comments=$(gh api --paginate "repos/$repo/issues/$n/comments") \
                     || die "pr gate-status $n: could not read comments"
-                jq -n --argjson pr "$pr" --arg l "$qlabel" --argjson cs "$(jq -s 'add // []' <<<"$comments")" '
+                all_comments=$(jq -s 'add // []' <<<"$comments") \
+                    || die "pr gate-status $n: unreadable comments"
+                sha=$(jq -r '.head.sha // ""' <<<"$pr") || die "pr gate-status $n: unreadable response"
+                gate_commit_state=""
+                if [[ $sha =~ ^[0-9A-Fa-f]{6,64}$ ]]; then
+                    status_json=$(gh api "repos/$repo/commits/$sha/status") \
+                        || die "pr gate-status $n: could not read commit status"
+                    gate_commit_state=$(jq -r '[(.statuses // [])[] | select(.context == "codeo/gate") | .state] | first // ""' <<<"$status_json") \
+                        || die "pr gate-status $n: unreadable commit status"
+                fi
+                gatekeeper=$(codeo_cfg .gate.gatekeeper 2>/dev/null || true)
+                gatekeeper_low=$(printf '%s' "$gatekeeper" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+                trusted_logins=()
+                while IFS= read -r author; do
+                    [[ -n $author ]] || continue
+                    if [[ -n $gatekeeper ]]; then
+                        author_low=$(printf '%s' "$author" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+                        [[ $author_low == "$gatekeeper_low" ]] && trusted_logins+=("$author")
+                    else
+                        author_enc=$(jq -rn --arg u "$author" '$u | @uri')
+                        perm=$(gh api "repos/$repo/collaborators/$author_enc/permission" -q .permission 2>/dev/null || true)
+                        if [[ $perm == write || $perm == maintain || $perm == admin ]]; then
+                            trusted_logins+=("$author")
+                        fi
+                    fi
+                done < <(jq -r '[.[] | select((.body // "") | contains("<!-- codeo-gate -->")) | .user.login // empty] | unique[]' <<<"$all_comments")
+                if [[ ${#trusted_logins[@]} -gt 0 ]]; then
+                    trusted_json=$(printf '%s\n' "${trusted_logins[@]}" | jq -R . | jq -s -c .)
+                else
+                    trusted_json='[]'
+                fi
+                jq -n --argjson pr "$pr" --arg l "$qlabel" --argjson cs "$all_comments" \
+                    --argjson trusted "$trusted_json" --arg cstate "$gate_commit_state" '
                     ($pr.head.sha // "") as $sha
                     | ([($pr.labels // [])[].name] | any(. == $l)) as $queued
-                    | ([$cs[] | select((.body // "") | contains("<!-- codeo-gate -->"))] | last // null) as $last
+                    | ([$cs[] | select(((.body // "") | contains("<!-- codeo-gate -->"))
+                        and ((.user.login // "") as $u | ($u != "") and (($trusted | index($u)) != null)))] | last // null) as $last
                     | if $last == null then
                         {comment_kind: "none", failed_gate: null, stale: false, comment_url: null, comment_body: null,
                          status: (if $queued then "queued" else "not_queued" end)}
@@ -305,15 +338,20 @@ case $group in
                       elif (($last.body // "") | test("\\*\\*codeo gate: `[^`]+` failed\\*\\*")) then
                         (($last.body // "") | capture("\\*\\*codeo gate: `(?<g>[^`]+)` failed\\*\\*").g) as $gate
                         | (($sha != "") and (($last.body // "") | contains("- PR head: `" + $sha + "`"))) as $matches_head
-                        | {comment_kind: "failed", failed_gate: $gate, stale: ($matches_head | not),
+                        | ($matches_head and ($cstate == "failure" or $cstate == "error")) as $confirmed_fail
+                        | {comment_kind: "failed", failed_gate: $gate, stale: ($confirmed_fail | not),
                            comment_url: ($last.html_url // null), comment_body: ($last.body // null),
-                           status: (if $matches_head then "failed" elif $queued then "queued" else "not_queued" end)}
+                           status: (if $confirmed_fail then "failed"
+                                    elif ($matches_head and $cstate == "pending" and $queued) then "revalidating"
+                                    elif ($matches_head and $cstate == "success" and ($queued | not)) then "validated"
+                                    elif $queued then "queued" else "not_queued" end)}
                       else
                         {comment_kind: "validated", failed_gate: null, stale: false,
                          comment_url: ($last.html_url // null), comment_body: ($last.body // null),
                          status: (if $queued then "queued" else "validated" end)}
                       end
-                    | {number: ($pr.number // null), state: ($pr.state // ""), head_sha: $sha, label: $l, queued: $queued} + .
+                    | {number: ($pr.number // null), state: ($pr.state // ""), head_sha: $sha, label: $l, queued: $queued,
+                       commit_status: (if $cstate == "" then null else $cstate end)} + .
                 ' || die "pr gate-status $n: unreadable response"
                 ;;
             create)

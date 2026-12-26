@@ -129,7 +129,7 @@ fingerprint_check_names_what_agy_changed() {
         assert_eq "$case_name fingerprint-prints-its-lines" "$(< "$scratch/fp")" "$out"
         assert_eq "$case_name fingerprint-stderr-silent" "" "$err"
         touch_list "$scratch/touch" ${line:+"$line"}
-        AGY_STUB_MODE=pages-touch AGY_STUB_TOUCH=$scratch/touch run_wiki generate "$dir"
+        AGY_STUB_MODE=pages-touch AGY_STUB_TOUCH=$scratch/touch run_wiki generate --allow-unconfined "$dir"
         assert_eq "$case_name generate-exit" 0 "$rc"
         wiki_script=$plug/scripts/wiki.sh run_wiki fingerprint-check "$scratch/fp" "$dir"
         if [[ -z "$want" ]]; then
@@ -610,7 +610,7 @@ fingerprint_survives_agy_run() {
     assert_eq stage-exit 0 "$rc"
     run_wiki fingerprint "$scratch/fp-agy" "$dir"
     assert_eq fingerprint-exit 0 "$rc"
-    AGY_STUB_MODE=pages run_wiki generate "$dir"
+    AGY_STUB_MODE=pages run_wiki generate --allow-unconfined "$dir"
     assert_eq generate-exit 0 "$rc"
     record=$(cd "$repo/.git" && pwd -P)/codeo/agy-runs.jsonl
     assert_eq "the run was recorded" 1 "$(wc -l < "$record" 2> /dev/null | tr -d ' ')"
