@@ -40,7 +40,7 @@ None.
   - Process-matcher audit (`grep -rnE 'pgrep|pkill|pidof|killall' tests/`) — 0 un-scoped matchers remaining
 - Acceptance criteria:
 
-| # | Criterion | Evidence | Status |
+| # | Criterion | Evidence | Verdict |
 |---|---|---|---|
 | 1 | Each test passes 20 consecutive runs with a second full suite run looping beside it | `t_term_kills_the_gates_grandchildren` 20/20 beside `sleep 61.457`; `tests/gate.test.sh` 20/20 overlapping full runs (5×4); `tests/gate-mac.test.sh` 20/20 overlapping; `tests/cmd-mode.test.sh` 20/20 overlapping under `taskset -c 0-3` (+ 2,400/2,400 here-string stress runs); `tests/agy-boundary-real.test.sh` 20/20 overlapping host runs + 20/20 overlapping shimmed `flock` pairs with 0 cross-reaps | met |
 | 2 | No test matches a process belonging to another run | `grep -rnE 'pgrep\|pkill\|pidof\|killall' tests/` shows 0 un-scoped matchers; `tests/gate.test.sh` and `tests/gate-mac.test.sh` scope strictly to recorded PIDs via `ps -o stat=... -p "$pid"` | met |
