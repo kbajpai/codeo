@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.10.0 — 2026-12-26
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes — rename .codeo/overlays/wiki.md to docs.md, change its role check to --check docs, and refresh the container files (`bash <plugin>/scripts/containers.sh --force`)
+
+- `codeo(1)` is reorganised into grouped sections and now covers worktrees, projects, pool capability tags and every flag; `codeo help` and Tab completion list `--worktree`, `--runtime`, `--host`, `--caps` and the `gate watch` flags (#606).
+- `/codeo:close` no longer offers a wiki refresh (#607).
+- `/codeo:wiki` is now `/codeo:docs [docs] [man] [wiki]`, which refreshes docs, man pages and the GitHub Wiki; there is no `codeo:wiki` alias (#607).
+- Docs and man changes arrive as a pull request opened from the home checkout (#607).
+- `wiki.sh touched` is removed; nothing called it once `/codeo:close` stopped offering a refresh (#607).
+- Added `/codeo:release` (first-class plugin skill for Claude Code and `agy`, replacing the repo-local `.claude/skills/release/SKILL.md`) and `codeo release` host CLI command backed by shared `scripts/release.sh` for end-to-end issue-free releases of `codeo` with pre-prepare docs/man checks (`/codeo:docs` integration), single final interactive approval, post-publish GitHub Wiki refresh (`--skip-docs` skips both), `--dry-run`, `--preview` (and automatic read-only preview inside dev containers), and `--verified-tree` on `tools/release.sh publish` to avoid duplicate test suite runs (#608).
+- Fixed: `codeo rm`, `codeo shell`, `codeo open`, and `codeo done` now pass an explicit `--container` (or `--runtime container`) flag faithfully to pool hosts instead of overriding it with `--worktree` when the host holds a worktree, preventing accidental removal or entry of a pool host's worktree (#623).
+
 ## v1.9.0 — 2026-12-25
 
 Config schema: 1 (unchanged)
