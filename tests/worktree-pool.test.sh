@@ -355,6 +355,14 @@ role=worker
 CONF
 
     local out rc=0
+    # Refused by default when allow_start_worktree=1 is not set in serve.conf.
+    out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_GH_AUTH=1 \
+        SSH_ORIGINAL_COMMAND="start-worktree 42 feat/42-ios --engine agy --verbose" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
+    [[ $rc -eq 2 && "$out" == *"serve: refused: start-worktree is disabled"* ]] || fail "start-worktree should be disabled by default: rc=$rc out=$out"
+
+    # Enable start-worktree explicitly in serve.conf and verify it runs without Docker.
+    printf 'allow_start_worktree=1\n' >>"$shome/serve.conf"
+    rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_GH_AUTH=1 \
         SSH_ORIGINAL_COMMAND="start-worktree 42 feat/42-ios --engine agy --verbose" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == *"serve: started codeo-42"* ]] || fail "start-worktree failed: rc=$rc out=$out"

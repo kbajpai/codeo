@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 13
+# codeo-template: 14
 # Installs the two plugins the project's issue containers need, into claude or agy as host-mode.sh says:
 # superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
@@ -21,7 +21,7 @@
 #   bash .devcontainer/scripts/plugins.sh
 set -euo pipefail
 
-root=$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+root=${CODEO_CLONE_DIR:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}
 mode=$(bash "$(dirname "${BASH_SOURCE[0]}")/host-mode.sh")
 agy_plugins=${CODEO_AGY_PLUGINS_DIR:-$HOME/.gemini/config/plugins}
 config_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}

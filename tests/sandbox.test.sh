@@ -146,7 +146,7 @@ sb_run() {
     sb_err=$(<"$sb_dir/err")
 }
 
-usage_line='usage: codeo-sandbox.sh issue <N> <branch> [--yes] | open <N> | shell <N> | end <N> [--force]'
+usage_line='usage: codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container] | open <N> | shell <N> | end <N> [--force]'
 
 usage_without_arguments_exits_2() {
     sb_setup usage
@@ -521,10 +521,22 @@ STUB
 }
 
 issue_reads_the_pin_from_the_clone() {
+    # Default: committed origin/main pin wins over unmerged branch edits to .sbx/claude-image.
     pin_setup pinclone a b
     sb_run issue 113 fix/x
-    ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
-    [[ "$(sb_calls)" == *"sbx create "*" $(pin_line a) ."* ]] || fail "calls: $(sb_calls)"
+    ((sb_rc == 0)) || fail "default exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *"sbx create "*" $(pin_line b) ."* ]] || fail "default did not use origin/main pin: $(sb_calls)"
+    [[ "$sb_err" == *"ignoring modified codeo-113/.sbx/claude-image"* ]] || fail "missing base-pin notice: $sb_err"
+    # With --allow-branch-container, the branch's .sbx/claude-image is used.
+    pin_setup pinclone_allow a b
+    sb_run issue 113 fix/x --allow-branch-container
+    ((sb_rc == 0)) || fail "allow-branch exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *"sbx create "*" $(pin_line a) ."* ]] || fail "allow-branch calls: $(sb_calls)"
+    # With CODEO_ALLOW_BRANCH_CONTAINER=1, the branch's .sbx/claude-image is used.
+    pin_setup pinclone_env a b
+    CODEO_ALLOW_BRANCH_CONTAINER=1 sb_run issue 113 fix/x
+    ((sb_rc == 0)) || fail "env-allow exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *"sbx create "*" $(pin_line a) ."* ]] || fail "env-allow calls: $(sb_calls)"
 }
 
 issue_reads_the_pin_from_the_default_branch_when_the_branch_has_none() {
@@ -538,8 +550,13 @@ issue_without_any_pin_is_one_line() {
     pin_setup pinnone - -
     sb_run issue 113 fix/x
     ((sb_rc == 1)) || fail "exited $sb_rc"
-    [[ "$sb_err" == *CODEO_SBX_IMAGE*codeo-113/.sbx/claude-image*origin/HEAD:.sbx/claude-image* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == *CODEO_SBX_IMAGE*origin/HEAD:.sbx/claude-image*codeo-113/.sbx/claude-image* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create was called"
+    # Branch-only pin without committed base-branch pin is refused unless --allow-branch-container is given.
+    pin_setup pinbranchonly a -
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "branch-only without opt-in exited $sb_rc"
+    [[ "$sb_err" == *"--allow-branch-container"* && "$(sb_calls)" != *"sbx create"* ]] || fail "branch-only stderr/calls: $sb_err | $(sb_calls)"
 }
 
 issue_pin_override_wins_over_the_clone() {

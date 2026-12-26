@@ -2,8 +2,8 @@
 # Validation for .codeo/config.json `container.*` and `cloud.gcp.*` sections, plus GCP dev-project guardrail checks.
 # Sourced by scripts/doctor.sh (safe under set -uo pipefail).
 
-# codeo_valid_port_spec <spec>: validate [ip:][hostPort:]containerPort[/tcp|udp] with strict 0..255 IPv4 and
-# 0..65535 / 1..65535 port bounds.
+# codeo_valid_port_spec <spec>: validate [ip:][hostPort:]containerPort[/tcp|udp] with strict 0..255 IPv4 (or [::1])
+# and 0..65535 / 1..65535 port bounds.
 codeo_valid_port_spec() {
     local spec=$1 ip="" hport="" cport="" rest="" o1="" o2="" o3="" o4=""
     case "$spec" in
@@ -12,6 +12,18 @@ codeo_valid_port_spec() {
         */*) return 1 ;;
     esac
     case "$spec" in
+        \[::1\]:*)
+            ip="[::1]"
+            rest=${spec#\[::1\]:}
+            case "$rest" in
+                *:*:*) return 1 ;;
+                *:*)
+                    hport=${rest%%:*}
+                    cport=${rest#*:}
+                    ;;
+                *) return 1 ;;
+            esac
+            ;;
         *:*:*:*) return 1 ;;
         *:*:*)
             ip=${spec%%:*}
@@ -27,7 +39,7 @@ codeo_valid_port_spec() {
             cport=$spec
             ;;
     esac
-    if [[ -n "$ip" ]]; then
+    if [[ -n "$ip" && "$ip" != "[::1]" ]]; then
         [[ "$ip" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
         IFS='.' read -r o1 o2 o3 o4 <<<"$ip"
         ((o1 <= 255 && o2 <= 255 && o3 <= 255 && o4 <= 255)) || return 1
@@ -39,6 +51,23 @@ codeo_valid_port_spec() {
     [[ "$cport" =~ ^[1-9][0-9]{0,4}$ ]] || return 1
     ((cport <= 65535)) || return 1
     return 0
+}
+
+# codeo_port_spec_is_non_loopback <spec>: succeed when a valid 3-part port spec binds a non-loopback address.
+codeo_port_spec_is_non_loopback() {
+    local spec=$1 ip=""
+    case "$spec" in
+        */tcp) spec=${spec%/tcp} ;;
+        */udp) spec=${spec%/udp} ;;
+    esac
+    case "$spec" in
+        \[::1\]:*) return 1 ;;
+        *:*:*)
+            ip=${spec%%:*}
+            [[ "$ip" != 127.0.0.1 ]]
+            ;;
+        *) return 1 ;;
+    esac
 }
 
 # codeo_valid_rel_file <path>: safe repo-relative file path (no leading / or -, no //, no trailing /, no . or .. segment).
@@ -105,6 +134,7 @@ codeo_validate_container_config() {
         if [[ "$t" != array ]]; then
             add_err "container.ports must be an array of port mappings"
         else
+            local non_lb_ports=0
             while IFS= read -r item; do
                 local pt pv
                 pt=$(jq -r 'type' <<<"$item")
@@ -113,7 +143,11 @@ codeo_validate_container_config() {
                     add_err "container.ports entry $item is invalid (expected \"[ipv4:][hostPort:]containerPort[/tcp|udp]\" with ports 1-65535)"
                     break
                 fi
+                if codeo_port_spec_is_non_loopback "$pv"; then
+                    non_lb_ports=1
+                fi
             done < <(jq -c '.container.ports[]' "$cfg" 2>/dev/null)
+            ((non_lb_ports == 0)) || priv_list="${priv_list:+$priv_list, }ports"
         fi
     fi
 
@@ -221,7 +255,7 @@ codeo_validate_container_config() {
         fi
     fi
 
-    # composeFile
+    # composeFile (privileged)
     t=$(jq -r 'if .container | has("composeFile") then (.container.composeFile | type) else "absent" end' "$cfg")
     if [[ "$t" != absent ]]; then
         v=$(jq -r '.container.composeFile // ""' "$cfg")
@@ -229,6 +263,8 @@ codeo_validate_container_config() {
             add_err "container.composeFile must be a safe repo-relative path (no leading / or -, no .. or trailing /)"
         elif [[ -n "$root" && ! -f "$root/$v" ]]; then
             add_err "container.composeFile '$v' not found in repository"
+        else
+            priv_list="${priv_list:+$priv_list, }composeFile"
         fi
     fi
 

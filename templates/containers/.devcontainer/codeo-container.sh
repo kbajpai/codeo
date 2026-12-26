@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 87
+# codeo-template: 90
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -9,7 +9,7 @@
 # into the container, whose start script compares the Dockerfile with the clone's.
 #
 #   codeo-container.sh home [--rebuild]
-#   codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--allow-privileged] [--override <words>]
+#   codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--allow-privileged] [--allow-branch-container] [--override <words>]
 #   codeo-container.sh shell home|<N> [--override <words>]
 #   codeo-container.sh sync home
 #
@@ -172,7 +172,7 @@ die() {
 usage() {
     {
         echo 'usage: codeo-container.sh home [--rebuild]'
-        echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--allow-privileged] [--override <words>]'
+        echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--allow-privileged] [--allow-branch-container] [--override <words>]'
         echo '       codeo-container.sh shell home|<N> [--override <words>]'
         echo '       codeo-container.sh open home|<N> [--override <words>]'
         echo '       codeo-container.sh exec home <command> [<arg>...]'
@@ -190,7 +190,7 @@ NAME
 
 SYNOPSIS
   codeo-container.sh home [--rebuild]
-  codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--allow-privileged] [--override <words>]
+  codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--allow-privileged] [--allow-branch-container] [--override <words>]
   codeo-container.sh shell home|<N> [--override <words>]
   codeo-container.sh open home|<N> [--override <words>]
   codeo-container.sh exec home <command> [<arg>...]
@@ -226,7 +226,11 @@ OPTIONS
   --yes       (issue) answer yes to the question about a duplicate on another host
   --allow-privileged
               (issue) allow committed base-branch privileged container.* options (dockerSocket, devices,
-              mounts) for this run, instead of recording a permanent opt-in in privileged.json
+              mounts, composeFile, non-loopback ports) for this run, instead of recording a permanent opt-in in privileged.json
+  --allow-branch-container
+              (issue) build .devcontainer/Dockerfile and run .devcontainer/scripts/* from the issue's
+              unmerged branch instead of committed origin/<base> (or set CODEO_ALLOW_BRANCH_CONTAINER=1,
+              or {"<owner/repo>": {"branchContainer": true}} in privileged.json)
   --override <words>
               (issue, shell, open) act on the container of another owner anyway: the override and the
               words, which may not be empty, are recorded on the issue first, and when that fails
@@ -256,6 +260,9 @@ ENVIRONMENT
                   the project codename used to name containers, images and volumes (default @CODENAME@)
   CODEO_BASE_BRANCH
                   the base branch used for home builds and container config checks (default @BASE_BRANCH@)
+  CODEO_ALLOW_BRANCH_CONTAINER
+                  set (not empty or 0) to allow building .devcontainer/Dockerfile and running start scripts
+                  from an unmerged issue branch instead of committed origin/<base>
   CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@ when that already exists and is not a git checkout, else ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@); read only for the option
                   codeo serve passes, which takes the login serve.conf records in place of gh's
   CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
@@ -318,16 +325,21 @@ created_now=0
 # Bash runs a trap only after the foreground docker build returns, so a TERM sent to the script alone takes effect once the
 # build ends; a Ctrl-C reaches docker as well.
 export_dir=''
+staged_base_scripts_dir=''
 cleanup_export() {
     if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi
     export_dir=''
 }
+cleanup_staged_scripts() {
+    if [[ -n "$staged_base_scripts_dir" ]]; then rm -rf "$staged_base_scripts_dir"; fi
+    staged_base_scripts_dir=''
+}
 cap_rc=0
 # The EXIT trap also settles the captured log (cap_exit) and tears down newly started Compose sidecars on failure;
 # INT and TERM reach it through exit 130 / 143.
-trap 'cap_rc=$?; cap_spin_stop; if [[ "$cap_rc" -ne 0 ]]; then cleanup_started_compose; fi; cleanup_export; cap_exit "$cap_rc"' EXIT
-trap 'cap_spin_stop; cleanup_export; exit 130' INT
-trap 'cap_spin_stop; cleanup_export; exit 143' TERM
+trap 'cap_rc=$?; cap_spin_stop; if [[ "$cap_rc" -ne 0 ]]; then cleanup_started_compose; fi; cleanup_export; cleanup_staged_scripts; cap_exit "$cap_rc"' EXIT
+trap 'cap_spin_stop; cleanup_export; cleanup_staged_scripts; exit 130' INT
+trap 'cap_spin_stop; cleanup_export; cleanup_staged_scripts; exit 143' TERM
 
 # track_present: succeed when the tracker exists; otherwise say so once per run and fail.
 track_present() {
@@ -862,16 +874,21 @@ commit_override() {
     override_recorded=1
 }
 
-# choose_context <ref> <image>: set build_context, the place the image is built from, and say on stderr what it is and
-# why. Order, first match wins: CODEO_CONTEXT; the remote when CODEO_REPO_URL is set; the local checkout (its
-# .devcontainer, which must hold a Dockerfile) when it is on the branch being built (<ref>: the base branch for home, the
-# issue's branch for issue); else the remote.
+# choose_context <ref> <image> [<kind>] [<issue-branch>]: set build_context, the place the image is built from, and
+# say on stderr what it is and why. Order, first match wins: CODEO_CONTEXT; for issue containers without
+# --allow-branch-container, committed remote base branch ($base_ref); the remote when CODEO_REPO_URL is set;
+# the local checkout (its .devcontainer, which must hold a Dockerfile) when it is on the branch being built;
+# else the remote.
 choose_context() {
-    local ref=$1 image=$2 remote dir root branch why
+    local ref=$1 image=$2 kind=${3:-home}
+    local orig_branch=${4:-$ref} remote dir root branch why
     remote="$repo_url#$ref:.devcontainer"
     if [[ -n "$context" ]]; then
         build_context=$context
         why=CODEO_CONTEXT
+    elif [[ "$kind" == issue && "$allow_branch_container" == 0 ]]; then
+        build_context=$remote
+        why="the base branch $ref: issue containers build from $ref by default (pass --allow-branch-container to build from $orig_branch)"
     elif [[ -n "${CODEO_REPO_URL:-}" ]]; then
         build_context=$remote
         why='the remote: CODEO_REPO_URL is set'
@@ -1124,22 +1141,28 @@ serve_suffix() {
     printf -- '-%s' "${sum:0:8}"
 }
 
-# devcontainer_metadata <image> <devcontainer.json> <folder>: print the devcontainer.metadata label's JSON, built from the file by
-# jq inside <image> (the host needs no jq). Exit 1 with nothing on stdout when jq fails, JSONC included.
+# devcontainer_metadata <devcontainer.json> <folder>: print the devcontainer.metadata label's JSON, built from
+# the file by host jq (never executing jq inside an untrusted built image). Exit 127 when host jq is missing,
+# or non-zero with nothing on stdout when jq fails (JSONC included).
 devcontainer_metadata() {
-    local image=$1 file=$2 folder=$3
-    docker run --rm -i --entrypoint jq "$image" -c --arg wf "$folder" '[((if .remoteUser != null then {remoteUser: .remoteUser} else {} end) + {workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"})]' <"$file" 2>/dev/null
+    local file=$1 folder=$2
+    command -v jq >/dev/null 2>&1 || return 127
+    jq -c --arg wf "$folder" '[((if .remoteUser != null then {remoteUser: .remoteUser} else {} end) + {workspaceFolder: $wf, customizations: {vscode: {extensions: (.customizations.vscode.extensions // []), settings: (.customizations.vscode.settings // {})}}, postAttachCommand: "bash .devcontainer/scripts/window-title.sh || true"})]' <"$file" 2>/dev/null
 }
 
 # add_metadata <name> <folder>: add the devcontainer.metadata label to the image just built, from $build_context/devcontainer.json
 # (build_context is the caller's). Any failure is one note on stderr and the build goes on without the label.
 add_metadata() {
-    local name=$1 folder=$2 json
+    local name=$1 folder=$2 json='' rc=0
     if [[ ! -f "$build_context/devcontainer.json" ]]; then
         echo "codeo-container: note: no devcontainer.metadata: no devcontainer.json in the build context; extensions and settings arrive only after a rebuild" >&2
         return 0
     fi
-    if ! json=$(devcontainer_metadata "$proj_codename-dev:$name" "$build_context/devcontainer.json" "$folder") || [[ -z "$json" ]]; then
+    json=$(devcontainer_metadata "$build_context/devcontainer.json" "$folder") || rc=$?
+    if [[ "$rc" -eq 127 ]]; then
+        echo "codeo-container: note: no devcontainer.metadata: jq is not installed on the host; VS Code installs no extensions until jq is installed and the container rebuilt" >&2
+        return 0
+    elif [[ "$rc" -ne 0 || -z "$json" ]]; then
         echo "codeo-container: note: no devcontainer.metadata: jq could not read devcontainer.json (it must be plain JSON, without comments); VS Code installs no extensions until that is fixed and the container rebuilt" >&2
         return 0
     fi
@@ -1148,7 +1171,7 @@ add_metadata() {
     fi
 }
 
-# valid_port_spec <spec>: validate [ipv4:][hostPort:]containerPort[/tcp|udp] with strict 0..255 IPv4 and
+# valid_port_spec <spec>: validate [ipv4|[::1]:][hostPort:]containerPort[/tcp|udp] with strict 0..255 IPv4 and
 # 0..65535 / 1..65535 port bounds (bash 3.2 safe).
 valid_port_spec() {
     local spec=$1 ip="" hport="" cport="" rest="" o1="" o2="" o3="" o4=""
@@ -1158,6 +1181,18 @@ valid_port_spec() {
         */*) return 1 ;;
     esac
     case "$spec" in
+        \[::1\]:*)
+            ip="[::1]"
+            rest=${spec#\[::1\]:}
+            case "$rest" in
+                *:*:*) return 1 ;;
+                *:*)
+                    hport=${rest%%:*}
+                    cport=${rest#*:}
+                    ;;
+                *) return 1 ;;
+            esac
+            ;;
         *:*:*:*) return 1 ;;
         *:*:*)
             ip=${spec%%:*}
@@ -1173,7 +1208,7 @@ valid_port_spec() {
             cport=$spec
             ;;
     esac
-    if [[ -n "$ip" ]]; then
+    if [[ -n "$ip" && "$ip" != "[::1]" ]]; then
         [[ "$ip" =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]] || return 1
         IFS='.' read -r o1 o2 o3 o4 <<<"$ip"
         ((o1 <= 255 && o2 <= 255 && o3 <= 255 && o4 <= 255)) || return 1
@@ -1185,6 +1220,23 @@ valid_port_spec() {
     [[ "$cport" =~ ^[1-9][0-9]{0,4}$ ]] || return 1
     ((cport <= 65535)) || return 1
     return 0
+}
+
+# port_spec_is_non_loopback <spec>: succeed when a valid 3-part port spec binds a non-loopback address.
+port_spec_is_non_loopback() {
+    local spec=$1 ip=""
+    case "$spec" in
+        */tcp) spec=${spec%/tcp} ;;
+        */udp) spec=${spec%/udp} ;;
+    esac
+    case "$spec" in
+        \[::1\]:*) return 1 ;;
+        *:*:*)
+            ip=${spec%%:*}
+            [[ "$ip" != 127.0.0.1 ]]
+            ;;
+        *) return 1 ;;
+    esac
 }
 
 # valid_rel_file <path>: safe repo-relative file path (no leading / or -, no //, no trailing /, no . or .. segment).
@@ -1286,7 +1338,8 @@ privileged_opt_in() {
     local rid=$1 kind=$2 item=${3:-} pf="" pdir="" fmode="" dmode=""
     if [[ "$allow_privileged" == 1 ]]; then return 0; fi
     pf=$(privileged_file 2>/dev/null) || return 1
-    pdir=$(dirname -- "$pf")
+    pdir=${pf%/*}
+    [[ "$pdir" != "$pf" ]] || pdir=.
     if [[ -L "$pf" || -L "$pdir" ]]; then
         die "privileged opt-in path $pf (or its directory) is a symbolic link; refusing to trust it"
     fi
@@ -1391,20 +1444,213 @@ check_host_gcp_guard() {
     fi
 }
 
-# teardown_compose <name>: tear down any Compose sidecar stack for <name> and remove its cached compose file.
+# privileged_opt_in_explicit <repo-id> <key>: return 0 ONLY when privileged.json explicitly sets .[$r][$key] == true
+# (never satisfied by --allow-privileged or .[$r] == true alone). Validates symlink/permissions identically.
+privileged_opt_in_explicit() {
+    local rid=$1 kind=$2 pf="" pdir="" fmode="" dmode=""
+    pf=$(privileged_file 2>/dev/null) || return 1
+    pdir=${pf%/*}
+    [[ "$pdir" != "$pf" ]] || pdir=.
+    if [[ -L "$pf" || -L "$pdir" ]]; then
+        die "privileged opt-in path $pf (or its directory) is a symbolic link; refusing to trust it"
+    fi
+    [[ -f "$pf" && -r "$pf" ]] || return 1
+    command -v jq >/dev/null 2>&1 || return 1
+    fmode=$(ls -ld "$pf" 2>/dev/null | awk '{ print $1 }') || fmode=""
+    dmode=$(ls -ld "$pdir" 2>/dev/null | awk '{ print $1 }') || dmode=""
+    if [[ "${#fmode}" -lt 10 || "${fmode:4:6}" != "------" ]]; then
+        die "privileged opt-in file $pf has unsafe permissions ($fmode); run chmod 600 $pf"
+    fi
+    if [[ "${#dmode}" -lt 10 || "${dmode:5:1}" == w || "${dmode:8:1}" == w ]]; then
+        die "privileged opt-in directory $pdir is group- or world-writable ($dmode); run chmod 700 $pdir"
+    fi
+    jq -e 'type == "object"' "$pf" >/dev/null 2>&1 || die "privileged opt-in file $pf is invalid JSON"
+    jq -e --arg r "$rid" --arg k "$kind" '(.[$r] | type) == "object" and .[$r][$k] == true' "$pf" >/dev/null 2>&1
+}
+
+# validate_compose_yaml: scan Compose YAML on stdin with POSIX awk and print a comma-separated list of dangerous
+# directives (privileged, network_mode/pid/ipc host or container:*, cap_add, devices, host bind mounts / type: bind);
+# prints nothing when safe.
+validate_compose_yaml() {
+    awk '
+        function ltrim(s) { sub(/^[[:space:]]+/, "", s); return s }
+        function rtrim(s) { sub(/[[:space:]]+$/, "", s); return s }
+        function trim(s)  { return rtrim(ltrim(s)) }
+        function unquote(s) {
+            s = trim(s)
+            if (length(s) >= 2 && ((substr(s, 1, 1) == "\"" && substr(s, length(s), 1) == "\"") || (substr(s, 1, 1) == "\x27" && substr(s, length(s), 1) == "\x27"))) {
+                s = substr(s, 2, length(s) - 2)
+            }
+            return trim(s)
+        }
+        function strip_comment(line,    i, ch, inq, q) {
+            inq = 0; q = ""
+            for (i = 1; i <= length(line); i++) {
+                ch = substr(line, i, 1)
+                if (inq) {
+                    if (ch == "\\" && q == "\"") { i++; continue }
+                    if (ch == q) { inq = 0; q = "" }
+                } else {
+                    if (ch == "\"" || ch == "\x27") { inq = 1; q = ch }
+                    else if (ch == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[[:space:]]/)) {
+                        return substr(line, 1, i - 1)
+                    }
+                }
+            }
+            return line
+        }
+        function add_reason(r) {
+            if (!(r in seen)) {
+                seen[r] = 1
+                reasons = (reasons == "" ? r : reasons ", " r)
+            }
+        }
+        function check_vol_short(spec,    s, col, src) {
+            s = unquote(spec)
+            if (s == "") return
+            col = index(s, ":")
+            if (col == 0) return
+            src = substr(s, 1, col - 1)
+            if (src !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) {
+                add_reason("host bind mount (" src ")")
+            }
+        }
+        function check_kv(k, v, in_vol,    kl, vl, uv, inner, n, arr, j) {
+            kl = tolower(unquote(k))
+            uv = unquote(v)
+            vl = tolower(uv)
+            if (kl == "privileged") {
+                if (vl != "" && vl != "false" && vl != "no" && vl != "off" && vl != "0" && vl != "null" && vl != "~") {
+                    add_reason("privileged: " uv)
+                }
+            } else if (kl == "network_mode" || kl == "pid" || kl == "ipc") {
+                if (vl == "host" || vl ~ /^container:/ || vl ~ /\$/) {
+                    add_reason(kl ": " uv)
+                }
+            } else if (kl == "cap_add") {
+                if (vl != "[]" && vl != "null" && vl != "~") {
+                    add_reason("cap_add")
+                }
+            } else if (kl == "devices") {
+                if (vl != "[]" && vl != "null" && vl != "~") {
+                    add_reason("devices")
+                }
+            } else if (kl == "type" && vl == "bind") {
+                add_reason("type: bind")
+            } else if (kl == "bind" && in_vol) {
+                add_reason("volumes.bind")
+            } else if (kl == "source" && in_vol) {
+                if (uv != "" && uv !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/) {
+                    add_reason("host bind mount (" uv ")")
+                }
+            } else if (kl == "volumes") {
+                inner = trim(v)
+                if (substr(inner, 1, 1) == "[") {
+                    sub(/^\[/, "", inner)
+                    sub(/\][[:space:]]*$/, "", inner)
+                    n = split(inner, arr, ",")
+                    for (j = 1; j <= n; j++) {
+                        check_vol_short(arr[j])
+                    }
+                }
+            }
+        }
+        function scan_flow(text, in_vol,    s, rest, pos, bpos, seg, n, arr, j, col, fk, fv, fkl) {
+            s = text
+            # Scan any flow-style volumes: [...] embedded in JSON/flow maps
+            rest = s
+            while (match(rest, /["\x27]?[Vv][Oo][Ll][Uu][Mm][Ee][Ss]["\x27]?[[:space:]]*:[[:space:]]*\[[^]]*\]/)) {
+                seg = substr(rest, RSTART, RLENGTH)
+                sub(/^[^[]*/, "", seg)
+                check_kv("volumes", seg, 1)
+                rest = substr(rest, RSTART + RLENGTH)
+            }
+            # Flatten braces/brackets so nested JSON-in-YAML key:val pairs are checked
+            gsub(/[{}]/, ",", s)
+            n = split(s, arr, ",")
+            for (j = 1; j <= n; j++) {
+                seg = trim(arr[j])
+                col = index(seg, ":")
+                if (col > 0) {
+                    fk = substr(seg, 1, col - 1)
+                    fv = substr(seg, col + 1)
+                    fkl = tolower(unquote(fk))
+                    if (fkl == "privileged" || fkl == "network_mode" || fkl == "pid" || fkl == "ipc" || fkl == "cap_add" || fkl == "devices" || fkl == "type" || fkl == "bind" || fkl == "source") {
+                        check_kv(fk, fv, in_vol || (s ~ /["\x27]?[Vv][Oo][Ll][Uu][Mm][Ee][Ss]["\x27]?[[:space:]]*:/))
+                    }
+                }
+            }
+        }
+        {
+            gsub(/\r$/, "")
+            line = strip_comment($0)
+            s = trim(line)
+            if (s == "") next
+            # Compute indentation length
+            match(line, /^[[:space:]]*/)
+            indent = RLENGTH
+            if (in_volumes) {
+                if (indent < vol_indent) {
+                    in_volumes = 0
+                } else if (indent == vol_indent && substr(s, 1, 1) != "-") {
+                    in_volumes = 0
+                }
+            }
+            if (index(s, "{") > 0) {
+                scan_flow(s, in_volumes)
+            }
+            if (substr(s, 1, 1) == "-" && (length(s) == 1 || substr(s, 2, 1) ~ /[[:space:]]/)) {
+                item = trim(substr(s, 2))
+                if (item == "") next
+                if (item ~ /^["\x27]?[A-Za-z_][A-Za-z0-9_-]*["\x27]?[[:space:]]*:([[:space:]]|$)/) {
+                    col = index(item, ":")
+                    check_kv(substr(item, 1, col - 1), substr(item, col + 1), in_volumes)
+                } else if (in_volumes) {
+                    check_vol_short(item)
+                }
+                next
+            }
+            col = index(s, ":")
+            if (col > 0) {
+                k = substr(s, 1, col - 1)
+                v = substr(s, col + 1)
+                check_kv(k, v, in_volumes)
+                if (tolower(unquote(k)) == "volumes" && trim(v) == "") {
+                    in_volumes = 1
+                    vol_indent = indent
+                }
+            }
+        }
+        END {
+            if (reasons != "") print reasons
+        }
+    '
+}
+
+# teardown_compose <name>: tear down any Compose sidecar stack for <name> and remove its cached compose file and project dir.
 teardown_compose() {
-    local name=$1 sdir="" cfile="" cid nid
+    local name=$1 sdir="" cfile="" pdir="" cid nid
     sdir=$(serve_home 2>/dev/null) || sdir=""
     if [[ -n "$sdir" && -f "$sdir/.compose-$name.yml" ]]; then
         cfile="$sdir/.compose-$name.yml"
     fi
+    if [[ -n "$sdir" ]]; then
+        pdir="$sdir/.compose-$name.d"
+    fi
     if [[ -n "$cfile" ]]; then
-        docker compose -p "$name" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
-            docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+        if [[ -n "$pdir" ]]; then
+            [[ -d "$pdir" ]] || (umask 077; mkdir -p "$pdir") 2>/dev/null || true
+            docker compose -p "$name" -f "$cfile" --project-directory "$pdir" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
+                docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+        else
+            docker compose -p "$name" -f "$cfile" down -v --remove-orphans >/dev/null 2>&1 </dev/null ||
+                docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
+        fi
         rm -f "$cfile"
     else
         docker compose -p "$name" down -v --remove-orphans >/dev/null 2>&1 </dev/null || true
     fi
+    if [[ -n "$pdir" && -d "$pdir" ]]; then rm -rf "$pdir"; fi
     while IFS= read -r cid; do
         [[ -n "$cid" ]] || continue
         docker rm -f "$cid" >/dev/null 2>&1 </dev/null || true
@@ -1431,6 +1677,7 @@ cleanup_started_compose() {
 
 # Runtime container config state populated by prepare_container_config and applied by apply_container_runtime.
 allow_privileged=0
+allow_branch_container=0
 cont_memory=4g
 cont_has_cfg=0
 cont_cfg_json=""
@@ -1486,13 +1733,16 @@ prepare_container_config() {
         [[ "$t" == string && "$v" =~ ^[1-9][0-9]*[bBkKmMgG]?$ ]] || die "base-branch container.shmSize '$v' is invalid"
     fi
 
-    # Validate ports (strict IPv4 0..255 and port 1..65535 bounds)
+    # Validate ports (strict IPv4 0..255 / [::1] and port 1..65535 bounds); non-loopback 3-part specs require opt-in.
     t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("ports") then (.container.ports | type) else "absent" end')
     if [[ "$t" != absent ]]; then
         [[ "$t" == array ]] || die "base-branch container.ports must be an array"
         while IFS= read -r item; do
             v=$(printf '%s\n' "$item" | jq -r 'if type == "string" then . else "" end')
             [[ -n "$v" ]] && valid_port_spec "$v" || die "base-branch container.ports entry $item is invalid"
+            if port_spec_is_non_loopback "$v"; then
+                privileged_opt_in "$rid" ports "$v" || missing_priv="${missing_priv:+$missing_priv, }ports($v)"
+            fi
         done < <(printf '%s\n' "$cfg_json" | jq -c '.container.ports[]')
     fi
 
@@ -1586,6 +1836,16 @@ prepare_container_config() {
         done < <(printf '%s\n' "$cfg_json" | jq -c '.container.mounts[]')
     fi
 
+    # Validate composeFile path and require privileged opt-in before inspecting YAML.
+    local compose_bad=""
+    t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("composeFile") then (.container.composeFile | type) else "absent" end')
+    if [[ "$t" != absent ]]; then
+        v=$(printf '%s\n' "$cfg_json" | jq -r '.container.composeFile // ""')
+        [[ "$t" == string ]] && valid_rel_file "$v" || die "base-branch container.composeFile '$v' is invalid"
+        cont_compose_file=$v
+        privileged_opt_in "$rid" composeFile "$v" || missing_priv="${missing_priv:+$missing_priv, }composeFile($v)"
+    fi
+
     if [[ -n "$missing_priv" ]]; then
         pf=$(privileged_file 2>/dev/null) || pf='$HOME/.config/codeo/privileged.json'
         die "base-branch .codeo/config.json requests privileged container option(s) ($missing_priv) for $rid that are not opted in on this host; pass --allow-privileged for one run, or add {\"$rid\": true} to $pf (mode 0600)"
@@ -1595,14 +1855,17 @@ prepare_container_config() {
         check_host_gcp_guard "$cfg_json" "$gcloud_src" "$envfile_abs"
     fi
 
-    # Validate and pre-read committed base-branch composeFile
-    t=$(printf '%s\n' "$cfg_json" | jq -r 'if .container | has("composeFile") then (.container.composeFile | type) else "absent" end')
-    if [[ "$t" != absent ]]; then
-        v=$(printf '%s\n' "$cfg_json" | jq -r '.container.composeFile // ""')
-        [[ "$t" == string ]] && valid_rel_file "$v" || die "base-branch container.composeFile '$v' is invalid"
-        cont_compose_file=$v
-        cont_compose_body=$(base_file_read "$v" 2>/dev/null) ||
-            die "base-branch container.composeFile '$v' could not be read from committed $base_ref"
+    # Pre-read committed base-branch composeFile and inspect YAML for dangerous directives.
+    if [[ -n "$cont_compose_file" ]]; then
+        cont_compose_body=$(base_file_read "$cont_compose_file" 2>/dev/null) ||
+            die "base-branch container.composeFile '$cont_compose_file' could not be read from committed $base_ref"
+        compose_bad=$(validate_compose_yaml <<<"$cont_compose_body")
+        if [[ -n "$compose_bad" ]]; then
+            if ! privileged_opt_in_explicit "$rid" composePrivileged; then
+                pf=$(privileged_file 2>/dev/null) || pf='$HOME/.config/codeo/privileged.json'
+                die "base-branch container.composeFile '$cont_compose_file' contains restricted directive(s) ($compose_bad); refused unless {\"$rid\": {\"composePrivileged\": true}} is explicitly set in $pf (mode 0600)"
+            fi
+        fi
     fi
 }
 
@@ -1712,14 +1975,19 @@ apply_container_runtime() {
         fi
     done < <(printf '%s\n' "$cont_cfg_json" | jq -c '(.container.mounts // [])[]')
 
-    # Per-issue Docker Compose sidecars from committed base-branch composeFile, cached under serve_home (never repo).
+    # Per-issue Docker Compose sidecars from committed base-branch composeFile, cached under serve_home (never repo)
+    # and launched with an isolated empty --project-directory (never serve_home).
     if [[ -n "$cont_compose_file" ]]; then
+        local pdir=""
         sdir=$(serve_home 2>/dev/null) || sdir=$script_dir
         mkdir -p "$sdir" 2>/dev/null || die "could not create $sdir for sidecar compose state"
         cfile="$sdir/.compose-$name.yml"
+        pdir="$sdir/.compose-$name.d"
+        rm -rf "$pdir" 2>/dev/null || true
+        (umask 077; mkdir -p "$pdir") || die "could not create $pdir for sidecar compose project directory"
         (umask 077; printf '%s\n' "$cont_compose_body" >"$cfile") || die "could not write $cfile"
         cap_step_start "starting sidecar services..."
-        if ! { docker compose -p "$name" -f "$cfile" up -d --remove-orphans 2>&1 1>&3 | cap_sink; } 3>&1; then
+        if ! { docker compose -p "$name" -f "$cfile" --project-directory "$pdir" up -d --remove-orphans 2>&1 1>&3 | cap_sink; } 3>&1; then
             cap_step_settle fail
             teardown_compose "$name"
             die "could not start Compose sidecars ($cont_compose_file) for $name"
@@ -1759,7 +2027,18 @@ ensure_container() {
     # Before the first change: an override is on the issue, or nothing is touched.
     if [[ "$tracked" == 1 ]]; then commit_override "$n"; fi
     # Validate base-branch container.* config and host privileged opt-in before building or touching containers.
-    if [[ $kind == issue ]]; then prepare_container_config; fi
+    if [[ $kind == issue ]]; then
+        if [[ "$allow_branch_container" == 0 ]]; then
+            case "${CODEO_ALLOW_BRANCH_CONTAINER:-0}" in
+                "" | 0) ;;
+                *) allow_branch_container=1 ;;
+            esac
+        fi
+        if [[ "$allow_branch_container" == 0 ]] && privileged_opt_in_explicit "$(repo_id)" branchContainer; then
+            allow_branch_container=1
+        fi
+        prepare_container_config
+    fi
     # A rebuild replaces a container rather than duplicating one, so only a missing container asks.
     if [[ "$tracked" == 1 && "$state" == missing ]]; then
         track_confirm "$n" "$yes"
@@ -1786,8 +2065,12 @@ ensure_container() {
     if [[ -n "$cont_compose_file" ]]; then cap_step_tot=$((cap_step_tot + 1)); fi
     if [[ "$rebuild" == 0 && "$state" == missing ]]; then cap_step_tot=$((cap_step_tot + 1)); fi
     if [[ "$reuse" == 0 ]]; then
-        choose_context "$ref" "$proj_codename-dev:$name"
-        record_of "$ref" "$repo_url#$ref:.devcontainer"
+        local build_ref=$ref
+        if [[ "$kind" == issue && "$allow_branch_container" == 0 ]]; then
+            build_ref=$base_ref
+        fi
+        choose_context "$build_ref" "$proj_codename-dev:$name" "$kind" "$ref"
+        record_of "$build_ref" "$repo_url#$build_ref:.devcontainer"
         cap_step_start "building image..."
         if [[ -n "$label_sha" ]]; then
             { docker build -t "$proj_codename-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
@@ -1795,6 +2078,15 @@ ensure_container() {
             { docker build -t "$proj_codename-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | cap_sink; } 3>&1 || rc=$?
         fi
         if [[ "$rc" -eq 0 ]]; then add_metadata "$name" "/workspaces/$proj_codename-$suffix"; fi
+        if [[ "$rc" -eq 0 && "$kind" == issue && "$allow_branch_container" == 0 && -f "$build_context/scripts/devcontainer-start.sh" ]]; then
+            cleanup_staged_scripts
+            staged_base_scripts_dir=$(mktemp -d 2>/dev/null) || staged_base_scripts_dir=''
+            if [[ -n "$staged_base_scripts_dir" ]]; then
+                mkdir -p "$staged_base_scripts_dir/.devcontainer" 2>/dev/null &&
+                    cp -R "$build_context/scripts" "$staged_base_scripts_dir/.devcontainer/scripts" 2>/dev/null ||
+                    cleanup_staged_scripts
+            fi
+        fi
         if [[ "$rc" -ne 0 ]]; then
             cap_step_settle fail
             cleanup_export
@@ -1820,11 +2112,16 @@ ensure_container() {
     fi
     # Indexed assignments, not extra=(...): the bash 3.2 check forbids the array literal.
     local -a extra
+    local git_vol gemini_vol
     if [[ $kind == home ]]; then
         extra[0]=-v
         extra[1]=$proj_codename-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
+        git_vol="$proj_codename-home-git-$slug"
+        gemini_vol="$proj_codename-home-gemini-$slug"
     else
+        git_vol="$proj_codename-git-$slug"
+        gemini_vol="$proj_codename-gemini-$slug"
         # On rebuild without composeFile, tear down any stale Compose sidecar stack left from a previous config.
         if [[ "$rebuild" == 1 && -z "$cont_compose_file" ]]; then
             local stale_sdir=""
@@ -1839,7 +2136,7 @@ ensure_container() {
     local run_rc=0
     { docker run -d --init --name "$name" --hostname "$name" "--memory=$cont_memory" ${extra[@]+"${extra[@]}"} ${cont_extra[@]+"${cont_extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
-        -v "$name:/workspaces" -v "$proj_codename-gh-$slug:/home/dev/.config/gh" -v "$proj_codename-git-$slug:/home/dev/.config/git" -v "$proj_codename-gemini-$slug:/home/dev/.gemini" \
+        -v "$name:/workspaces" -v "$proj_codename-gh-$slug:/home/dev/.config/gh" -v "$git_vol:/home/dev/.config/git" -v "$gemini_vol:/home/dev/.gemini" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "$proj_codename-dev:$name" sleep infinity 2>&1 1>&3 | cap_sink; } 3>&1 || run_rc=$?
     if [[ "$run_rc" -ne 0 ]]; then
@@ -1910,11 +2207,40 @@ git_is_usable() {
     return 0
 }
 
-# run_start <name> <folder>: run the container's start script in its clone, carrying the host's git identity
+# stage_base_scripts <name> <folder>: stage committed origin/$base_ref .devcontainer/scripts/* into root-owned
+# read-only /run/codeo-base-scripts inside <name> so untrusted branch edits to devcontainer-start.sh, plugins.sh,
+# or gcp-guard.sh do not execute by default.
+stage_base_scripts() {
+    local name=$1 folder=$2 top=""
+    # shellcheck disable=SC2016 # single-quoted command runs inside the container
+    local unpack_cmd='rm -rf /run/codeo-base-scripts && mkdir -p /run/codeo-base-scripts && tar -xf - -C /run/codeo-base-scripts && test -f /run/codeo-base-scripts/.devcontainer/scripts/devcontainer-start.sh && chmod -R a+rX,go-w /run/codeo-base-scripts'
+    if top=$(base_checkout_dir 2>/dev/null) && git -C "$top" cat-file -e "refs/remotes/origin/$base_ref:.devcontainer/scripts/devcontainer-start.sh" 2>/dev/null; then
+        git -C "$top" archive --format=tar "refs/remotes/origin/$base_ref" .devcontainer/scripts 2>/dev/null |
+            docker exec -u root -i "$name" bash -euo pipefail -c "$unpack_cmd" >/dev/null 2>&1
+        return $?
+    fi
+    if [[ -d "$script_dir/.lookup.git" ]] && git_is_usable && git --git-dir="$script_dir/.lookup.git" cat-file -e "refs/remotes/origin/$base_ref:.devcontainer/scripts/devcontainer-start.sh" 2>/dev/null; then
+        git --git-dir="$script_dir/.lookup.git" archive --format=tar "refs/remotes/origin/$base_ref" .devcontainer/scripts 2>/dev/null |
+            docker exec -u root -i "$name" bash -euo pipefail -c "$unpack_cmd" >/dev/null 2>&1
+        return $?
+    fi
+    if [[ -n "$staged_base_scripts_dir" && -f "$staged_base_scripts_dir/.devcontainer/scripts/devcontainer-start.sh" ]] && command -v tar >/dev/null 2>&1; then
+        tar -C "$staged_base_scripts_dir" -cf - .devcontainer/scripts 2>/dev/null |
+            docker exec -u root -i "$name" bash -euo pipefail -c "$unpack_cmd" >/dev/null 2>&1
+        return $?
+    fi
+    # shellcheck disable=SC2016 # single-quoted command runs inside the container
+    docker exec -u root "$name" bash -euo pipefail -c \
+        'rm -rf /run/codeo-base-scripts && mkdir -p /run/codeo-base-scripts && git -C "$1" archive --format=tar "refs/remotes/origin/$2" .devcontainer/scripts | tar -xf - -C /run/codeo-base-scripts && test -f /run/codeo-base-scripts/.devcontainer/scripts/devcontainer-start.sh && chmod -R a+rX,go-w /run/codeo-base-scripts' \
+        _ "/workspaces/$folder" "$base_ref" >/dev/null 2>&1
+}
+
+# run_start <name> <folder> [<kind>]: run the container's start script in its clone, carrying the host's git identity
 # (git config --global user.name/user.email when git is usable, else GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL; each
 # key on its own, and a missing value is left out). Only this exec gets it, never docker run.
+# For issue containers without --allow-branch-container, stages and runs .devcontainer/scripts/* from committed origin/<base>.
 run_start() {
-    local name=$1 folder=$2 git_name='' git_email=''
+    local name=$1 folder=$2 kind=${3:-home} git_name='' git_email='' start_script=.devcontainer/scripts/devcontainer-start.sh
     if git_is_usable; then
         git_name=$(git config --global user.name 2>/dev/null) || git_name=''
         git_email=$(git config --global user.email 2>/dev/null) || git_email=''
@@ -1922,10 +2248,24 @@ run_start() {
     : "${git_name:=${GIT_AUTHOR_NAME:-}}"
     : "${git_email:=${GIT_AUTHOR_EMAIL:-}}"
     set -- exec
+    if [[ "$kind" == issue && "$allow_branch_container" == 0 ]]; then
+        if ! stage_base_scripts "$name" "$folder"; then
+            if [[ "$created_now" == 1 ]]; then
+                docker rm -f "$name" >/dev/null 2>&1 || true
+                created_now=0
+                cleanup_started_compose
+            else
+                docker stop "$name" >/dev/null 2>&1 || true
+            fi
+            die "could not load .devcontainer/scripts from committed $base_ref; pass --allow-branch-container to run the branch's start scripts"
+        fi
+        set -- "$@" -e "CODEO_CLONE_DIR=/workspaces/$folder"
+        start_script=/run/codeo-base-scripts/.devcontainer/scripts/devcontainer-start.sh
+    fi
     if [[ -n "$git_name" ]]; then set -- "$@" -e "GIT_AUTHOR_NAME=$git_name"; fi
     if [[ -n "$git_email" ]]; then set -- "$@" -e "GIT_AUTHOR_EMAIL=$git_email"; fi
     sync_env_args
-    set -- "$@" ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
+    set -- "$@" ${sync_env[@]+"${sync_env[@]}"} -w "/workspaces/$folder" "$name" bash "$start_script"
     cap_step_start "configuring container..."
     local start_rc=0
     { docker "$@" 2>&1 1>&3 | cap_sink; } 3>&1 || start_rc=$?
@@ -2032,8 +2372,10 @@ bring_up() {
     ensure_container "$resolved_name" "$1" "$2" "$3" "$4" "${5:-0}" "$resolved_state"
     ensure_record "$resolved_name" "$proj_codename-dev:$resolved_name" "$created_now"
     ensure_clone "$resolved_name" "$folder" "$2" "$4"
+    local kind=home
+    case "$1" in [0-9]*) kind=issue ;; esac
     if [[ "$1" == home && "$cloned_now" == 0 ]]; then home_sync "$resolved_name" "$folder" --no-plugins; fi
-    run_start "$resolved_name" "$folder"
+    run_start "$resolved_name" "$folder" "$kind"
     cont_compose_started=0
     cont_compose_name=""
     if [[ "$1" == home ]]; then
@@ -2090,6 +2432,7 @@ cmd_issue() {
             --rebuild) rebuild=1 ;;
             --yes) yes=1 ;;
             --allow-privileged) allow_privileged=1 ;;
+            --allow-branch-container) allow_branch_container=1 ;;
             --login-from-serve) from_serve=1 ;; # internal: codeo serve passes it, gh cannot answer under sshd
             --override)
                 [[ $# -ge 2 ]] || usage

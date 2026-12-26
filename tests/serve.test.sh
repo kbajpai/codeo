@@ -2820,6 +2820,16 @@ elif [[ "$1" == status ]]; then
 fi
 WTSTUB
     chmod +x "$scratch/home/codeo-worktree.sh"
+    # start-worktree is refused by default unless allow_start_worktree=1 is set in serve.conf.
+    : >"$calls"
+    rc=0
+    CODEO_HOST_MODE=agy SSH_ORIGINAL_COMMAND="start-worktree 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 2 && "$(<"$scratch/err")" == *"start-worktree is disabled"* ]] || fail "start-worktree without opt-in: rc=$rc err=$(<"$scratch/err")"
+    [[ ! -s "$calls" ]] || fail "start-worktree ran despite being disabled: $(<"$calls")"
+
+    # When explicitly enabled in serve.conf, start-worktree runs and drops a stray CODEO_HOST_MODE.
+    printf 'allow_start_worktree=1\n' >>"$serve_home/serve.conf"
     : >"$calls"
     rc=0
     CODEO_HOST_MODE=agy SSH_ORIGINAL_COMMAND="start-worktree 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" \
