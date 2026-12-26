@@ -204,7 +204,7 @@ need "$(rstep 5)" "step R5" 'open a pull request' 'revise' 'discard' 'publish <w
 # R6 ends at its first blank line: the paragraph after it is about a kept worktree. <work> is cleaned
 # by the paragraph above R1, once.
 r6=$(awk '/^$/{exit} {print}' <(rstep 6))
-need "$r6" "step R6" 'docs-branch.sh" remove <wt>' 'successful publish' 'no-change diff' '*discard*' 'never after exit 21 or 22'
+need "$r6" "step R6" 'docs-branch.sh" remove <wt>' 'successful publish' 'no-change diff' '*discard*' 'never straight after exit 21 or 22' 'also when an earlier publish in this run exited 22' 'Relay a `docs: kept` line and a `docs: left on origin:` line'
 [[ $r6 != *'clean <work>'* ]] || check_fail "step R6 cleans <work> again"
 [[ $(grep -cF 'wiki.sh" clean <work>' "$skill") -eq 1 ]] || check_fail "wiki.sh\" clean <work> does not appear exactly once"
 need "$(rstep 1)" "step R1" 'when it is still there'
@@ -220,7 +220,7 @@ need "$repo_part" "the repo steps" 'wiki.sh" clean <work>` runs whenever the rep
 need "$(rstep 1)" "step R1" 'clean `<work>`'
 # Only that paragraph: R6 names the same command.
 kept_part=$(awk '/^Wherever `<wt>`/{f=1} /^$/{f=0} f' "$skill")
-need "$kept_part" "the kept-worktree text" 'Wherever `<wt>` is kept' 'with the plugin root' 'docs-branch.sh" remove <wt>' 'discards what is not committed' 'run from the project'
+need "$kept_part" "the kept-worktree text" 'Wherever `<wt>` is kept' 'with the plugin root' 'docs-branch.sh" remove <wt>' 'discards what is not committed' 'run from the project' 'names the branch left on origin'
 prev=0
 for needle in 'docs-branch.sh" open' 'docs-branch.sh" manpages' 'docs-branch.sh" diff' 'docs-branch.sh" publish' 'docs-branch.sh" remove' 'wiki.sh" settings'; do
     p=$(grep -nF -- "$needle" "$skill" | head -1 | cut -d: -f1)
@@ -229,16 +229,18 @@ for needle in 'docs-branch.sh" open' 'docs-branch.sh" manpages' 'docs-branch.sh"
     prev=$p
 done
 grep -qF -- 'codeo: wiki not published — the docs pull request is not merged yet; run /codeo:docs wiki after it merges' "$skill" || check_fail "the skip line is not verbatim"
+grep -qF -- 'codeo: wiki not published — this run pushed a docs branch and then abandoned it; run /codeo:docs wiki' "$skill" || check_fail "the abandoned-branch skip line is not verbatim"
 p_skip=$(grep -nF -- 'codeo: wiki not published' "$skill" | head -1 | cut -d: -f1)
 p_zero=$(grep -nF -- '0. **Is publishing on?**' "$skill" | head -1 | cut -d: -f1)
 [[ -n $p_skip && -n $p_zero && $p_skip -lt $p_zero ]] || check_fail "the skip paragraph is not before wiki step 0"
 skip_part=$(awk '/^<!-- rule: docs-07 -->/{getline; f=1; next} f && /^$/{exit} f' "$skill")
-need "$skip_part" "the skip paragraph" 'run step 0 and nothing after it' 'run none of steps 1 to 9' 'its line is the whole wiki result'
+need "$skip_part" "the skip paragraph" 'run step 0 and nothing after it' 'run none of steps 1 to 9' 'its line is the whole wiki result' 'this run pushed a docs branch and then abandoned it'
 need "$closing" "the closing block" 'only when this run printed the wiki not published line' 'and then in the wiki when this run printed the wiki not published line' 'docs: left on origin:'
 need "$skip_part" "the skip paragraph" 'none of the directories below are made' 'step 0'"'"'s "go to step 9" does not apply'
 # The exit-22-then-revert case takes "A failure" first, so that bullet alone must carry the branch step.
 failure=$(awk '/^- \*\*A failure\*\*/{f=1; print; next} /^- \*\*/{f=0} f' <<<"$closing")
-need "$failure" "the A failure case" 'when a `docs: left on origin:` line was printed, step 1 is instead' 'checking that no pull request uses that branch' 'running the delete command the line gave' 'the pull-request steps do not apply'
+need "$failure" "the A failure case" 'when a `docs: left on origin:` line was printed, step 1 is instead' 'checking that no pull request uses that branch' 'running the delete command the line gave' 'the pull-request steps do not apply' 'step 2 is /codeo:docs wiki when this run printed either wiki not published line'
+[[ $(grep -cF 'step 2 is /codeo:docs wiki when this run printed either wiki not published line' <<<"$closing") -eq 2 ]] || check_fail "the closing block does not give step 2 after an abandoned branch in both cases"
 need "$text" "the skill" 'with none named, all three are' '`--fresh` affects `wiki` only' 'unknown word' 'Step 1 is merging the pull request'
 ! grep -qF '/codeo:close' "$skill" || check_fail "the skill still names /codeo:close"
 ! grep -qF '/codeo:wiki' "$skill" || check_fail "the skill still names /codeo:wiki"

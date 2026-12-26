@@ -125,12 +125,14 @@ R5. **Ask: open a pull request, revise, or discard.**
 
 R6. **Remove the worktree**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`. It
 discards what was not committed, so run it only after a successful publish, a no-change diff or the
-engineer's *discard*; never after exit 21 or 22, another failure or an unanswered question. Relay a
-`docs: kept` line.
+engineer's *discard*, also when an earlier publish in this run exited 22;
+never straight after exit 21 or 22, another failure or an unanswered question.
+Relay a `docs: kept` line and a `docs: left on origin:` line.
 
 Wherever `<wt>` is kept and named, also print the command that removes it later, with the plugin root
 written out: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`, and say that it is
-run from the project and discards what is not committed.
+run from the project and discards what is not committed. After exit 22 that command also
+names the branch left on origin, with the command that deletes it.
 
 ## Wiki surface
 
@@ -151,6 +153,9 @@ Otherwise run none of steps 1 to 9, print
 `codeo: wiki not published — the docs pull request is not merged yet; run /codeo:docs wiki after it merges`
 and stop the surface. In this case none of the directories below are made, so nothing is cleaned, and
 step 0's "go to step 9" does not apply.
+When a `docs: left on origin:` line was printed in this run, print instead
+`codeo: wiki not published — this run pushed a docs branch and then abandoned it; run /codeo:docs wiki`
+and stop the surface the same way.
 
 The scripts' own `codeo:` and `wiki:` lines pass through as printed; the skill adds only the retry
 suffix. Any non-zero exit of a `wiki.sh` or `review.sh` call that is not handled by its own step
@@ -283,7 +288,8 @@ first of these that applies.
   request from the printed URL, step 2 merging it, step 3 `/codeo:docs wiki`
   only when this run printed the wiki not published line. But when a `docs: left on origin:` line was printed, step 1 is instead
   checking that no pull request uses that branch and then
-  running the delete command the line gave, and the pull-request steps do not apply.
+  running the delete command the line gave, and the pull-request steps do not apply; then
+  step 2 is /codeo:docs wiki when this run printed either wiki not published line.
 - **A pull request was opened**: the next goal is the refresh merged,
   and then in the wiki when this run printed the wiki not published line.
   Step 1 is merging the pull request, through the project's gate where it has one. Step 2 is
@@ -292,7 +298,8 @@ first of these that applies.
   `https://github.com/<owner>/<name>/wiki` (the `repo.owner` and `repo.name` of the config).
 - **No change or discarded**: nothing further, step 1 is carrying on with the engineer's own work. When
   a `docs: left on origin:` line was printed, step 1 is instead checking that no pull request uses that
-  branch and then running the delete command the line gave.
+  branch and then running the delete command the line gave; then
+  step 2 is /codeo:docs wiki when this run printed either wiki not published line.
 
 ## Hand-off
 
