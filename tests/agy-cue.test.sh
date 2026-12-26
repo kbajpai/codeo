@@ -79,7 +79,7 @@ want='**Engine cue.** This skill'"'"'s only agy role is blind spec tests, asked 
 grep -qxF -- "$want" "$file" || fail "implement — no spec-tests Engine cue paragraph"
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
 [[ "$first" == "$precedence" ]] || fail "implement — precedence sentence is not the first body line"
-for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'scripts/review.sh" manifest --boundary b tests' 'scripts/review.sh" run --boundary b tests' \
+for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'scripts/review.sh" manifest --boundary b --require-boundary tests' 'scripts/review.sh" run --boundary b --require-boundary tests' \
     'scripts/spec-tests.sh" stage' 'scripts/spec-tests.sh" land' 'mktemp -d' 'outside every repository and worktree' \
     'only after the engineer says yes to the diff' 'agy tests declined by the engineer' 'agy tests not run:' \
     '(exit 10 not installed, 11 not signed in, 12 timed out,' '13 agy error, 14 unusable output, 15 refused input)'; do
