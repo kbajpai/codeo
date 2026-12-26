@@ -523,6 +523,8 @@ fail image: the image was built from a different Dockerfile than this clone's (i
 
 **workspace.** Printed only when `.workspace` is present in `.codeo/config.json`. Validates `workspace.runtime` (`"container"` or `"worktree"`) and `workspace.capabilities` (array of unique lowercase tags matching `^[a-z][a-z0-9_-]{0,23}$`).
 
+**qc-config.** Printed only when `.qc` is present in `.codeo/config.json`. Validates `qc.requireDossier` (boolean), `qc.exemptActors` (array of non-empty logins without whitespace), and `qc.exemptGlobs` (array of non-empty glob strings).
+
 </details>
 
 ## Installing and the pin

@@ -520,6 +520,7 @@ qc_workflow_passes_untrusted_values_through_env() {
     [[ -z "$hits" ]] || fail "expression inside a run block: $hits"
     grep -q 'BASE_REF: \${{ github.base_ref }}' "$qc_wf" || fail "BASE_REF not passed through env"
     grep -q 'HEAD_SHA: \${{ github.event.pull_request.head.sha }}' "$qc_wf" || fail "HEAD_SHA not passed through env"
+    grep -q 'CODEO_PR_AUTHOR: \${{ github.event.pull_request.user.login }}' "$qc_wf" || fail "CODEO_PR_AUTHOR not passed through env"
 }
 
 qc_workflow_fetch_step_gets_its_token_through_env() {
@@ -529,7 +530,10 @@ qc_workflow_fetch_step_gets_its_token_through_env() {
     ! grep -q 'refs/pull' "$qc_wf" || fail "workflow fetches a pull ref"
     ! grep -q 'PR_NUMBER' "$qc_wf" || fail "workflow still reads the pull request number"
     [[ $(grep -c 'HEAD_SHA: \${{ github.event.pull_request.head.sha }}' "$qc_wf") -eq 2 ]] || fail "HEAD_SHA is not bound in both steps"
-    grep -q 'extraheader=AUTHORIZATION: basic .*\$GH_TOKEN' "$qc_wf" || fail "fetch does not authenticate with GH_TOKEN"
+    grep -q 'GIT_CONFIG_COUNT=1' "$qc_wf" || fail "fetch does not pass GIT_CONFIG_COUNT=1"
+    grep -q 'GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"' "$qc_wf" || fail "fetch does not set GIT_CONFIG_KEY_0"
+    grep -q 'GIT_CONFIG_VALUE_0="AUTHORIZATION: basic .*\$GH_TOKEN' "$qc_wf" || fail "fetch does not authenticate with GH_TOKEN via GIT_CONFIG_VALUE_0"
+    ! grep -q 'git -c' "$qc_wf" || fail "fetch must not pass credentials via git -c CLI arguments"
 }
 
 qc_workflow_job_is_named_qc_verdict() {

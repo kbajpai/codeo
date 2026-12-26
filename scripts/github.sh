@@ -33,8 +33,20 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/machine.sh"
 # ends the script, for an unusable config and for a key that is merely absent alike.
 owner=$(codeo_cfg_required .repo.owner) || exit 1
 name=$(codeo_cfg_required .repo.name) || exit 1
-repo=$owner/$name
 die() { echo "github: $*" >&2; exit 1; }
+codeo_valid_slug "$owner" || die "invalid repo.owner: $owner"
+codeo_valid_slug "$name" || die "invalid repo.name: $name"
+repo=$owner/$name
+
+require_uint() {
+    local label=$1 val=${2:-}
+    [[ $val =~ ^[0-9]+$ ]] || die "invalid $label: $val (expected numeric ID)"
+}
+
+require_workflow() {
+    local val=${1:-}
+    codeo_valid_slug "$val" || die "invalid workflow file: $val"
+}
 
 # GET /user, else (web session only) $CODEO_GITHUB_LOGIN, else nothing — both `/user` and the org-level
 # issue-types endpoint are refused on a web session's proxy credential regardless of token,
@@ -79,6 +91,7 @@ pr_list_for_branch() {
         > "$tmp" || die "pr list-for-branch $branch: GET failed"
     n=$(jq -r '.number // empty' "$tmp")
     if [[ -n $n ]]; then
+        require_uint "PR number" "$n"
         # -q runs per page, which would break group_by across pages, so page first and merge with
         # jq -s. Like GitHub's reviewDecision, only APPROVED / CHANGES_REQUESTED / DISMISSED count:
         # a later COMMENTED (or PENDING) review must not erase an approval, and a reviewer whose
@@ -101,6 +114,7 @@ case $group in
         case $sub in
             view)
                 n=${1:?issue number}
+                require_uint "issue number" "$n"
                 # Captured, then printed: gh api writes a failed call's error body to stdout, and a
                 # failure must leave stdout empty with one reason on stderr.
                 out=$(gh api "repos/$repo/issues/$n" \
@@ -109,12 +123,15 @@ case $group in
                 printf '%s\n' "$out"
                 ;;
             assignee-add)
-                n=${1:?issue number}; login=${2:-$(user_login)} || exit 1
+                n=${1:?issue number}
+                require_uint "issue number" "$n"
+                login=${2:-$(user_login)} || exit 1
                 gh api -X POST "repos/$repo/issues/$n/assignees" -f "assignees[]=$login" >/dev/null \
                     || die "issue $n: could not add assignee $login"
                 ;;
             assignee-remove)
                 n=${1:?issue number}
+                require_uint "issue number" "$n"
                 login=${2:-}
                 [[ -n $login ]] || die "issue assignee-remove needs the login to remove"
                 gh api -X DELETE "repos/$repo/issues/$n/assignees" -f "assignees[]=$login" >/dev/null \
@@ -152,11 +169,13 @@ case $group in
                 ;;
             comment)
                 n=${1:?issue number}; body_file=${2:?body file}
+                require_uint "issue number" "$n"
                 gh api -X POST "repos/$repo/issues/$n/comments" -F "body=@$body_file" >/dev/null \
                     || die "issue comment $n: POST failed"
                 ;;
             comments)
                 n=${1:?issue number}
+                require_uint "issue number" "$n"
                 out=$(gh api -X GET "repos/$repo/issues/$n/comments" --paginate \
                     -q '.[] | {id,body,created_at,user:.user.login}') \
                     || die "issue comments $n: GET failed"
@@ -210,6 +229,7 @@ case $group in
             list-for-branch) pr_list_for_branch "${1:?branch}" ;;
             view)
                 n=${1:?pr number}
+                require_uint "PR number" "$n"
                 # One fetch, so state and mergeable come from the same moment.
                 pr=$(gh api "repos/$repo/pulls/$n") || die "pr view $n: GET failed"
                 [[ -n $pr ]] || die "pr view $n: empty response"
@@ -222,6 +242,7 @@ case $group in
             get)
                 # What cleanup.sh proves from: the PR's state, when it merged (null when not) and its head branch.
                 n=${1:?pr number}
+                require_uint "PR number" "$n"
                 out=$(gh api "repos/$repo/pulls/$n" -q '{state,merged_at,head_ref:.head.ref}') || die "pr get $n: GET failed"
                 [[ -n $out ]] || die "pr get $n: empty response"
                 printf '%s\n' "$out"
@@ -229,15 +250,33 @@ case $group in
             files)
                 # The paths a PR changes (each page of the paginated list), one per line; a rename prints its new path and the path it left.
                 n=${1:?pr number}
+                require_uint "PR number" "$n"
                 out=$(gh api --paginate -X GET "repos/$repo/pulls/$n/files" -q '.[] | .filename, (.previous_filename // empty)') || die "pr files $n: GET failed"
                 [[ -z $out ]] || printf '%s\n' "$out"
                 ;;
-            reviews) n=${1:?pr number}; out=$(gh api "repos/$repo/pulls/$n/reviews") || die "pr reviews $n: GET failed"; printf '%s\n' "$out" ;;
-            comments) n=${1:?pr number}; out=$(gh api "repos/$repo/issues/$n/comments") || die "pr comments $n: GET failed"; printf '%s\n' "$out" ;;
-            review-comments) n=${1:?pr number}; out=$(gh api "repos/$repo/pulls/$n/comments") || die "pr review-comments $n: GET failed"; printf '%s\n' "$out" ;;
+            reviews)
+                n=${1:?pr number}
+                require_uint "PR number" "$n"
+                out=$(gh api "repos/$repo/pulls/$n/reviews") || die "pr reviews $n: GET failed"
+                printf '%s\n' "$out"
+                ;;
+            comments)
+                n=${1:?pr number}
+                require_uint "PR number" "$n"
+                out=$(gh api "repos/$repo/issues/$n/comments") || die "pr comments $n: GET failed"
+                printf '%s\n' "$out"
+                ;;
+            review-comments)
+                n=${1:?pr number}
+                require_uint "PR number" "$n"
+                out=$(gh api "repos/$repo/pulls/$n/comments") || die "pr review-comments $n: GET failed"
+                printf '%s\n' "$out"
+                ;;
             checks)
                 n=${1:?pr number}
+                require_uint "PR number" "$n"
                 sha=$(gh api "repos/$repo/pulls/$n" -q '.head.sha') || die "pr checks $n: could not read head sha"
+                [[ $sha =~ ^[0-9A-Fa-f]{7,64}$ ]] || die "pr checks $n: invalid head sha: $sha"
                 # -q runs per page, so each page emits its runs one per line and jq -s folds them
                 # into the single array a caller expects.
                 out=$(gh api --paginate "repos/$repo/commits/$sha/check-runs" -q '.check_runs[]') \
@@ -246,6 +285,7 @@ case $group in
                 ;;
             gate-status)
                 n=${1:?pr number}
+                require_uint "PR number" "$n"
                 qlabel=${2:-ready-to-merge}
                 pr=$(gh api "repos/$repo/pulls/$n") || die "pr gate-status $n: GET failed"
                 [[ -n $pr ]] || die "pr gate-status $n: empty response"
@@ -291,6 +331,7 @@ case $group in
                 ;;
             comment)
                 n=${1:?pr number}; body_file=${2:?body file}
+                require_uint "PR number" "$n"
                 gh api -X POST "repos/$repo/issues/$n/comments" -F "body=@$body_file" >/dev/null \
                     || die "pr comment $n: POST failed"
                 ;;
@@ -301,6 +342,7 @@ case $group in
         sub=${1:?run subcommand}; shift
         [[ $sub == list ]] || die "unknown run subcommand: $sub"
         workflow=${1:?workflow file}; sha=${2:?commit sha}
+        require_workflow "$workflow"
         out=$(gh api -X GET "repos/$repo/actions/workflows/$workflow/runs" -f "head_sha=$sha" \
             -q '.workflow_runs[] | {status,conclusion,html_url}') || die "run list: GET failed"
         [[ -z $out ]] || printf '%s\n' "$out"
@@ -309,6 +351,7 @@ case $group in
         sub=${1:?workflow subcommand}; shift
         [[ $sub == dispatch ]] || die "unknown workflow subcommand: $sub"
         file=${1:?workflow file}; ref=${2:?ref}
+        require_workflow "$file"
         # GitHub answers 204 with no body, so success prints nothing. The ref must carry the
         # workflow file (a workflow_dispatch trigger only exists on the ref it is defined on), and
         # the caller's token needs `actions: write`; either shortfall fails the POST.
