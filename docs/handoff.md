@@ -297,7 +297,7 @@ it.
   | Engineer routes a never-started issue to *leave in the backlog* | `triage` | `backlog` |
   | The issue is claimed (a resume included) | `init` | `inProgress` |
   | The PR is opened, or re-readied after review work | `close` | `inReview` |
-  | Review feedback or a conflict is sent back to `implement` | `close` | `inProgress` |
+  | Review feedback, a conflict, a moved base or a gate failure is sent back to `implement` | `close` | `inProgress` |
   | The workflow is stashed | `close` | `ready` |
   | The workflow is abandoned | `close` | `backlog` |
   | The merge is verified | `close` | `done` |
@@ -581,7 +581,7 @@ Two steps may hand work *backwards*, and everywhere else the flow runs forwards 
   `/codeo:plan` when the code is faithful and the plan was wrong.
 - `/codeo:close`, to `/codeo:implement` when review on the pull request asks for changes, when
   the pull request conflicts with the base branch because a parallel workflow merged first, or when
-  the base changed files QC graded (a `— base moved` round, which lists those paths). The fix
+  the base changed files QC graded (a `— base moved` round, which lists those paths), or when a local `codeo gate` run failed (a `— gate failure` round). The fix
   then goes through `/codeo:qc` in full before it returns to `/codeo:close`, and onto the same pull
   request. Each such round in `close.md` records `qc round at review: <k>`, the number of the latest
   `qc.md` round when it was written; `/codeo:close` accepts only a clear `qc` round numbered above
