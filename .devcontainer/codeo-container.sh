@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 81
+# codeo-template: 82
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -1417,7 +1417,7 @@ prepare_container_config() {
     local gcloud_src="" envfile_abs="" top="" seen_caches=" " src_exp=""
     cfg_json=$(base_file_read .codeo/config.json 2>/dev/null) || return 0
     # Existing repositories without a "container" section stay byte-for-byte identical to v1.8.0 (no jq required).
-    printf '%s\n' "$cfg_json" | grep -q '"container"' || return 0
+    [[ "$cfg_json" == *'"container"'* ]] || return 0
     command -v jq >/dev/null 2>&1 || die "jq is required on the host when .codeo/config.json configures container.*"
     printf '%s\n' "$cfg_json" | jq -e 'has("container") and .container != null' >/dev/null 2>&1 || return 0
     t=$(printf '%s\n' "$cfg_json" | jq -r '.container | type')
