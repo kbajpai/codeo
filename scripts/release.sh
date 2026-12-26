@@ -2,13 +2,14 @@
 # End-to-end host-side release runner for kbajpai/codeo — invoked by both `codeo release` and `/codeo:release`.
 # Runs all pre-approval checks (version confirmation, pins refresh/check, docs/man check, release prepare,
 # PR creation, full codeo gate --no-merge validation) with zero mutation to main, tags, GitHub Releases, or
-# the GitHub Wiki, then pauses once for explicit engineer approval before merging, publishing, verifying,
-# cleaning up, and handing off post-publish wiki refresh and host updates.
+# the GitHub Wiki, then pauses once for explicit interactive engineer approval before merging, publishing,
+# verifying, cleaning up, and handing off post-publish wiki refresh and host updates.
 #
-#   release.sh [vX.Y.Z] [--dry-run] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs] [--preview]
+#   release.sh [vX.Y.Z] [--dry-run] [--prepare-only] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs] [--preview]
 #   release.sh -h | --help
 #
-# Exit codes: 0 done (or clean --dry-run / --preview / inside-container preview), 1 refusal or failure, 2 usage error, 3 ref moved during run.
+# Exit codes: 0 done (or clean --dry-run / --prepare-only / --preview / inside-container preview),
+#             1 refusal or failure, 2 usage error, 3 ref moved during run.
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -22,10 +23,17 @@ source "$plugin_root/lib/ui.sh"
 
 version_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
 date_re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+sha40_re='^[0-9a-f]{40}$'
 
 rel_tmp=""
+rel_pub_wt=""
+rel_repo_root=""
 rel_cleanup() {
     ui_cleanup
+    if [[ -n $rel_pub_wt && -n $rel_repo_root ]]; then
+        git -C "$rel_repo_root" worktree remove --force "$rel_pub_wt" >/dev/null 2>&1 || true
+        rel_pub_wt=""
+    fi
     [[ -z $rel_tmp ]] || rm -rf "$rel_tmp"
     rel_tmp=""
 }
@@ -43,30 +51,33 @@ die() {
     exit 1
 }
 
+die_moved() {
+    if [[ -n ${_ui_step_tag:-} ]]; then
+        ui_step_fail "$_ui_step_tag" "$*"
+    else
+        ui_spin_stop
+    fi
+    echo "codeo release: $*" >&2
+    exit 3
+}
+
 usage_text() {
     cat <<'USAGE'
-usage: codeo release [vX.Y.Z] [--dry-run] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs] [--preview]
+usage: codeo release [vX.Y.Z] [--dry-run] [--prepare-only] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs] [--preview]
        codeo release -h | --help
 
-  vX.Y.Z        target release tag (when omitted, suggested from changelog.d/*.md and confirmed)
-  --dry-run     run all pre-approval checks and print the release summary without prompting or mutating main/tags/releases/wiki
-  --date DATE   release date for CHANGELOG.md (YYYY-MM-DD, default today UTC)
-  --skip-pins   skip tools/pins.sh refresh and check
-  --skip-docs   skip pre-prepare docs/man checks and post-publish wiki refresh hand-off
-  --preview     read-only preview of pending changelog.d/ fragments, suggested version, and host command
+  vX.Y.Z          target release tag (when omitted, suggested from changelog.d/*.md and confirmed)
+  --dry-run       run all pre-approval checks locally and print the summary without pushing, merging, or publishing
+  --prepare-only  run pins, docs/man check, prepare, push/open PR, and gate (--no-merge), print the summary, and stop
+                  before merging (non-TTY safe; run `codeo release vX.Y.Z` interactively on the host to approve and publish)
+  --date DATE     release date for CHANGELOG.md (YYYY-MM-DD, default today UTC)
+  --skip-pins     skip tools/pins.sh refresh and check
+  --skip-docs     skip pre-prepare docs/man checks and post-publish wiki refresh hand-off
+  --preview       read-only preview of pending changelog.d/ fragments, suggested version, and host command
 
 Environment:
-  CODEO_PROGRESS                 0 disables stderr progress; 1 prints plain step lines on non-TTY
-  NO_COLOR                       non-empty disables ANSI colour and cursor escapes
-  CODEO_RELEASE_CONFIRM          set to 1 in tests to read [y/N] confirmation prompts without a TTY
-  CODEO_DOCKERENV                override /.dockerenv container marker path (tests)
-  CODEO_CONTAINERENV             override /run/.containerenv container marker path (tests)
-  CODEO_SANDBOX_MARK             override ~/.codeo-sandbox marker path (tests)
-  CODEO_RELEASE_GATE_CMD         override gate.sh command (tests)
-  CODEO_RELEASE_PINS_CMD         override tools/pins.sh command (tests)
-  CODEO_RELEASE_TOOL_CMD         override tools/release.sh command (tests)
-  CODEO_RELEASE_DOCS_CHECK_CMD   override pre-prepare docs/man check command (tests)
-  CODEO_RELEASE_WIKI_CMD         override post-publish wiki hook command (tests)
+  CODEO_PROGRESS  0 disables stderr progress; 1 prints plain step lines on non-TTY
+  NO_COLOR        non-empty disables ANSI colour and cursor escapes
 
 Exit codes: 0 done, 1 refusal or failure, 2 usage error, 3 ref moved during run.
 USAGE
@@ -74,9 +85,13 @@ USAGE
 
 usage_error() {
     echo "codeo release: $*" >&2
-    echo "usage: codeo release [vX.Y.Z] [--dry-run] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs] [--preview]" >&2
+    echo "usage: codeo release [vX.Y.Z] [--dry-run] [--prepare-only] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs] [--preview]" >&2
     echo "Try 'codeo release --help' for more information." >&2
     exit 2
+}
+
+to_lower() {
+    printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
 }
 
 in_container() {
@@ -91,13 +106,27 @@ check_codeo_repo() {
 
 check_sums() {
     local dir=$1
-    if command -v sha256sum >/dev/null 2>&1; then
-        (cd "$dir" && sha256sum -c SHA256SUMS >/dev/null)
+    if command -v sha256sum >/dev/null 2>&1; then # gnu-free: ok
+        (cd "$dir" && sha256sum -c SHA256SUMS >/dev/null) # gnu-free: ok
     elif command -v shasum >/dev/null 2>&1; then
-        (cd "$dir" && shasum -a 256 -c SHA256SUMS >/dev/null) # gnu-free: ok
+        (cd "$dir" && shasum -a 256 -c SHA256SUMS >/dev/null)
     else
-        die "neither sha256sum nor shasum is installed"
+        die "neither sha256sum nor shasum is installed" # gnu-free: ok
     fi
+}
+
+# check_tag_absent <root> <tag>: fails cleanly if tag exists locally, on origin, or if origin cannot be reached.
+check_tag_absent() {
+    local root=$1 tag=$2 ls_rc=0
+    if git -C "$root" rev-parse -q --verify "refs/tags/$tag" >/dev/null 2>&1; then
+        die "local tag $tag already exists"
+    fi
+    git -C "$root" ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 || ls_rc=$?
+    case $ls_rc in
+        0) die "tag $tag already exists on origin" ;;
+        2) ;;
+        *) die "cannot reach origin to check for tag $tag" ;;
+    esac
 }
 
 # read_current_version <root> <base>: prints current semver (without leading v) from origin/<base>:.claude-plugin/plugin.json, else working tree.
@@ -136,15 +165,18 @@ read_fragment_body() {
 
 # suggest_version <current-semver> <fragments-body>: prints "<vX.Y.Z> <bump>" (major|minor|patch).
 suggest_version() {
-    local cur=$1 body=$2 major minor patch bump=patch
+    local cur=$1 body=$2 major minor patch bump="patch"
     IFS='.' read -r major minor patch <<<"$cur"
+    major=$((10#$major))
+    minor=$((10#$minor))
+    patch=$((10#$patch))
     if grep -qE '(^|[[:space:]])(BREAKING CHANGE|Breaking:|breaking change)' <<<"$body"; then
-        bump=major
+        bump="major"
         major=$((major + 1))
         minor=0
         patch=0
-    elif grep -qE '(^- (Added|Feature|New)|^### Added|feat(\(|:))' <<<"$body"; then
-        bump=minor
+    elif grep -qE '(^- (Added|Feature|New)|^### Added|(^|[[:space:]])feat(\(|:))' <<<"$body"; then
+        bump="minor"
         minor=$((minor + 1))
         patch=0
     else
@@ -188,17 +220,20 @@ print_preview() {
     echo "  codeo release $target_tag${flags:+ $flags}"
 }
 
-# find_open_release_pr <owner> <repo> <want-tag-or-empty>: prints "<number>\t<head_ref>\t<head_sha>\t<html_url>" or empty.
+# find_open_release_pr <owner> <repo> <base> <want-tag-or-empty>:
+# prints "<number>\t<head_ref>\t<head_sha>\t<html_url>" or empty; fails non-zero if gh api fails.
 find_open_release_pr() {
-    local owner=$1 repo=$2 want_tag=$3 json
-    json=$(gh api -X GET "repos/$owner/$repo/pulls" -f state=open -f per_page=50 2>/dev/null) || return 1
+    local owner=$1 repo=$2 base=$3 want_tag=$4 json full_repo="$1/$2"
+    json=$(gh api -X GET "repos/$owner/$repo/pulls" -f state=open -f base="$base" -f per_page=50 2>/dev/null) || return 1
     if [[ -n $want_tag ]]; then
-        jq -r --arg ref "release/$want_tag" \
-            '[.[] | select(.head.ref == $ref)][0] | if . == null then empty else [(.number|tostring), .head.ref, .head.sha, .html_url] | @tsv end' \
+        jq -r --arg ref "release/$want_tag" --arg base "$base" --arg full "$full_repo" \
+            '[.[] | select(.base.ref == $base and (.head.repo.full_name // "") == $full and .head.ref == $ref)][0]
+             | if . == null then empty else [(.number|tostring), .head.ref, .head.sha, .html_url] | @tsv end' \
             <<<"$json"
     else
-        jq -r \
-            '[.[] | select(.head.ref | startswith("release/v"))][0] | if . == null then empty else [(.number|tostring), .head.ref, .head.sha, .html_url] | @tsv end' \
+        jq -r --arg base "$base" --arg full "$full_repo" \
+            '[.[] | select(.base.ref == $base and (.head.repo.full_name // "") == $full and (.head.ref | test("^release/v[0-9]+\\.[0-9]+\\.[0-9]+$")))][0]
+             | if . == null then empty else [(.number|tostring), .head.ref, .head.sha, .html_url] | @tsv end' \
             <<<"$json"
     fi
 }
@@ -226,28 +261,95 @@ find_release_worktree() {
     done < <(git -C "$root" worktree list --porcelain; printf '\n')
 }
 
-# extract_changelog_section <tag> <changelog-file>
+# extract_changelog_section <tag> [changelog-file]: prints the lines between "## <tag>" (exact heading prefix,
+# matching tools/release.sh publish_notes) and the next "## " heading, without leading/trailing blank lines.
 extract_changelog_section() {
-    local ver=${1#v} file=$2
-    awk -v v="$ver" '
-        $0 ~ ("^## \\[" v "\\]") { on = 1; next }
-        on && /^## \[/ { exit }
-        on { print }
-    ' "$file" | sed -e '1{/^[[:space:]]*$/d;}'
+    local tag=$1 file=${2:-}
+    awk -v h="## $tag" '
+        /^## / {
+            if (on) exit
+            if (index($0, h) == 1 && (length($0) == length(h) || substr($0, length(h) + 1, 1) == " ")) { on = 1 }
+            next
+        }
+        on { lines[++n] = $0 }
+        END {
+            s = 1; while (s <= n && lines[s] == "") s++
+            e = n; while (e >= s && lines[e] == "") e--
+            for (i = s; i <= e; i++) print lines[i]
+        }
+    ' ${file:+"$file"}
 }
 
 confirm_interactive() {
     local prompt=$1 reply=""
-    if [[ ! -t 0 && ${CODEO_RELEASE_CONFIRM:-0} != 1 ]]; then
-        die "cannot prompt for approval without an interactive terminal (pass --dry-run to validate non-interactively)"
+    if [[ ! -t 0 ]]; then
+        if [[ ${CODEO_RELEASE_CONFIRM:-0} == 1 ]]; then
+            echo "codeo release: warning: CODEO_RELEASE_CONFIRM=1 is set (non-TTY test harness override)" >&2
+        else
+            die "cannot prompt for approval without an interactive terminal (use --prepare-only or --dry-run non-interactively)"
+        fi
     fi
     printf '%s' "$prompt" >&2
     IFS= read -r reply || reply=""
     printf '%s' "$reply"
 }
 
+warn_override() {
+    local name=$1 val=$2
+    echo "codeo release: warning: $name is set ($val); it replaces the default command" >&2
+}
+
+# merge_release_pr <root> <owner> <repo> <base> <branch> <pr_num> <base_sha> <pr_head> <tag> <pr_url>
+# Sets global merged_sha on success. Retries up to 3 times on GitHub required-status propagation lag;
+# exits 3 if head or base moves, exits 1 on other failures.
+merge_release_pr() {
+    local root=$1 owner=$2 repo=$3 base=$4 branch=$5 pr_num=$6 base_sha=$7 pr_head=$8 tag=$9 pr_url=${10}
+    local retries=0 delay=${CODEO_RELEASE_MERGE_RETRY_DELAY:-5}
+    local mout="" mrc=0 mlow="" pr_state="" pr_merged="" pr_head_now="" cur_base="" cur_head=""
+    merged_sha=""
+    while :; do
+        mrc=0
+        mout=$(gh api -X PUT "repos/$owner/$repo/pulls/$pr_num/merge" \
+            -f merge_method=squash \
+            -f "sha=$pr_head" \
+            -f "commit_title=release $tag (#$pr_num)" 2>&1) || mrc=$?
+        if ((mrc == 0)); then
+            merged_sha=$(jq -r '.sha // empty' <<<"$mout" 2>/dev/null) || merged_sha=""
+            if [[ ! $merged_sha =~ $sha40_re ]]; then
+                merged_sha=$(gh api -X GET "repos/$owner/$repo/pulls/$pr_num" --jq '.merge_commit_sha // empty' 2>/dev/null) || merged_sha=""
+            fi
+            [[ $merged_sha =~ $sha40_re ]] || die "merge succeeded for PR #$pr_num but could not read merge commit SHA"
+            return 0
+        fi
+        # Re-read PR state in case the merge landed despite a transient client error.
+        pr_state=$(gh api -X GET "repos/$owner/$repo/pulls/$pr_num" 2>/dev/null) || pr_state=""
+        pr_merged=$(jq -r '.merged // false' <<<"$pr_state" 2>/dev/null) || pr_merged=false
+        if [[ $pr_merged == true ]]; then
+            merged_sha=$(jq -r '.merge_commit_sha // empty' <<<"$pr_state" 2>/dev/null) || merged_sha=""
+            [[ $merged_sha =~ $sha40_re ]] || die "PR #$pr_num is merged but merge_commit_sha could not be read"
+            return 0
+        fi
+        pr_head_now=$(jq -r '.head.sha // empty' <<<"$pr_state" 2>/dev/null) || pr_head_now=""
+        mlow=$(to_lower "$mout")
+        if [[ -n $pr_head_now && $pr_head_now != "$pr_head" ]] || [[ $mlow == *"head branch was modified"* ]]; then
+            die_moved "PR #$pr_num head moved before merge; nothing merged — re-run 'codeo release $tag'"
+        fi
+        if ((retries < 3)) && [[ $mlow == *"base branch policy prohibits"* || $mlow == *"required status check"* ]]; then
+            retries=$((retries + 1))
+            sleep "$delay"
+            git -C "$root" fetch -q origin "$base" "$branch" || die "cannot re-fetch origin while retrying merge"
+            cur_base=$(git -C "$root" rev-parse "origin/$base")
+            cur_head=$(git -C "$root" rev-parse "origin/$branch")
+            [[ $cur_base == "$base_sha" ]] || die_moved "origin/$base moved from ${base_sha:0:7} to ${cur_base:0:7} while retrying merge; nothing merged"
+            [[ $cur_head == "$pr_head" ]] || die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} while retrying merge; nothing merged"
+            continue
+        fi
+        die "could not merge PR #$pr_num ($(head -n 1 <<<"$mout")); check PR state at $pr_url"
+    done
+}
+
 main() {
-    local want_tag="" dry_run=0 skip_pins=0 skip_docs=0 preview=0 custom_date=0
+    local want_tag="" dry_run=0 prepare_only=0 skip_pins=0 skip_docs=0 preview=0 custom_date=0
     local rel_date
     rel_date=$(date -u +%F)
 
@@ -259,6 +361,10 @@ main() {
                 ;;
             --dry-run)
                 dry_run=1
+                shift
+                ;;
+            --prepare-only)
+                prepare_only=1
                 shift
                 ;;
             --skip-pins)
@@ -281,7 +387,7 @@ main() {
                 shift 2
                 ;;
             --yes)
-                usage_error "--yes is not accepted; final release approval is always interactive (use --dry-run for non-interactive validation)"
+                usage_error "--yes is not accepted; final release approval is always interactive (use --dry-run or --prepare-only for non-interactive runs)"
                 ;;
             --)
                 shift
@@ -304,8 +410,13 @@ main() {
         esac
     done
 
+    if ((dry_run && prepare_only)); then
+        usage_error "--dry-run and --prepare-only cannot be combined"
+    fi
+
     [[ -n ${CODEO_PROJECT_ROOT:-} ]] || die "not inside a git repository"
     local root=$CODEO_PROJECT_ROOT
+    rel_repo_root=$root
     check_codeo_repo "$root"
 
     local owner repo_name base_branch wiki_publish
@@ -316,6 +427,7 @@ main() {
 
     local flag_str=""
     ((!dry_run)) || flag_str+=" --dry-run"
+    ((!prepare_only)) || flag_str+=" --prepare-only"
     ((!custom_date)) || flag_str+=" --date $rel_date"
     ((!skip_pins)) || flag_str+=" --skip-pins"
     ((!skip_docs)) || flag_str+=" --skip-docs"
@@ -328,13 +440,17 @@ main() {
         exit 0
     fi
 
-    # Non-TTY refusal before mutating anything (unless --dry-run or test CODEO_RELEASE_CONFIRM=1).
-    if (( ! dry_run )) && [[ ! -t 0 && ${CODEO_RELEASE_CONFIRM:-0} != 1 ]]; then
-        die "interactive terminal required for release confirmation (use --dry-run to validate without publishing)"
+    # Non-TTY refusal before mutating anything (unless --dry-run, --prepare-only, or internal test override).
+    if ((!dry_run && !prepare_only)) && [[ ! -t 0 ]]; then
+        if [[ ${CODEO_RELEASE_CONFIRM:-0} == 1 ]]; then
+            echo "codeo release: warning: CODEO_RELEASE_CONFIRM=1 is set (non-TTY test harness override)" >&2
+        else
+            die "interactive terminal required for release approval (use --prepare-only or --dry-run non-interactively, then run 'codeo release' on the host terminal)"
+        fi
     fi
 
     local t0=$SECONDS tot=8
-    ((!dry_run)) || tot=6
+    ((!dry_run && !prepare_only)) || tot=6
     rel_tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-release-run.XXXXXX")
 
     # Step 1: Preflight
@@ -355,10 +471,15 @@ main() {
     # Step 2: Version selection & resumability check
     ui_step_start "[2/$tot] version" "checking open release PRs and changelog.d/..."
     local open_pr="" pr_num="" pr_ref="" pr_head="" pr_url="" tag="" resumed=0
-    open_pr=$(find_open_release_pr "$owner" "$repo_name" "$want_tag") || open_pr=""
+    open_pr=$(find_open_release_pr "$owner" "$repo_name" "$base_branch" "$want_tag") ||
+        die "cannot query open pull requests for $owner/$repo_name from GitHub"
     if [[ -n $open_pr ]]; then
         IFS=$'\t' read -r pr_num pr_ref pr_head pr_url <<<"$open_pr"
         tag=${pr_ref#release/}
+        [[ $tag =~ $version_re ]] || die "open PR #$pr_num branch '$pr_ref' is not a valid release/vX.Y.Z tag"
+        [[ $(codeo_version_cmp "${tag#v}" "$cur_ver") == 1 ]] ||
+            die "open PR #$pr_num targets $tag, which is not higher than current version v$cur_ver"
+        check_tag_absent "$root" "$tag"
         resumed=1
         ui_step_done "[2/$tot] version" "resuming open PR #$pr_num ($pr_ref)"
     else
@@ -378,6 +499,8 @@ main() {
             tag=$want_tag
         elif ((dry_run)); then
             tag=$sug_tag
+        elif ((prepare_only)) && [[ ! -t 0 && ${CODEO_RELEASE_CONFIRM:-0} != 1 ]]; then
+            die "--prepare-only without a TTY requires an explicit version argument (suggested: $sug_tag ($sug_bump))"
         else
             echo "codeo release: pending changelog.d/ fragments (current v$cur_ver):" >&2
             while IFS= read -r f; do
@@ -395,14 +518,8 @@ main() {
             esac
             [[ $tag =~ $version_re ]] || die "version must look like vX.Y.Z, got: $tag"
         fi
-        # Ensure target > current and tag absent locally & on origin
         [[ $(codeo_version_cmp "${tag#v}" "$cur_ver") == 1 ]] || die "$tag is not higher than current version v$cur_ver"
-        if git -C "$root" rev-parse -q --verify "refs/tags/$tag" >/dev/null 2>&1; then
-            die "local tag $tag already exists"
-        fi
-        if [[ -n $(git -C "$root" ls-remote --tags origin "refs/tags/$tag" 2>/dev/null) ]]; then
-            die "tag $tag already exists on origin"
-        fi
+        check_tag_absent "$root" "$tag"
         ui_step_done "[2/$tot] version" "$tag (from v$cur_ver)"
     fi
 
@@ -419,7 +536,7 @@ main() {
         pr_head=$(git -C "$root" rev-parse "origin/$branch")
         ui_step_done "[4/$tot] prepare" "PR #$pr_num @ ${pr_head:0:7} ($pr_url)"
     else
-        # Create or reuse clean release worktree
+        # Create or reuse clean release worktree; never discard an existing local release branch with unmerged commits.
         if [[ -z $wt ]]; then
             local parent_dir
             parent_dir=$(cd "$root/.." && pwd -P)
@@ -428,7 +545,11 @@ main() {
                 die "release worktree path $wt already exists; remove it or resume its branch"
             fi
             if git -C "$root" show-ref --verify --quiet "refs/heads/$branch"; then
-                git -C "$root" branch -D "$branch" >/dev/null 2>&1 || die "local branch $branch already exists and could not be replaced"
+                if git -C "$root" merge-base --is-ancestor "$branch" "origin/$base_branch" 2>/dev/null; then
+                    git -C "$root" branch -d "$branch" >/dev/null 2>&1 || die "local branch $branch exists and could not be removed"
+                else
+                    die "local branch $branch already exists with commits not on origin/$base_branch; inspect or remove it first"
+                fi
             fi
             git -C "$root" worktree add -q -b "$branch" "$wt" "origin/$base_branch" || die "could not create release worktree $wt"
         else
@@ -440,7 +561,8 @@ main() {
         if ((!skip_pins)); then
             local pins_log=$rel_tmp/pins.log pins_rc=0
             if [[ -n ${CODEO_RELEASE_PINS_CMD:-} ]]; then
-                (cd "$wt" && bash -c "$CODEO_RELEASE_PINS_CMD refresh && $CODEO_RELEASE_PINS_CMD check") >"$pins_log" 2>&1 || pins_rc=$?
+                warn_override CODEO_RELEASE_PINS_CMD "$CODEO_RELEASE_PINS_CMD"
+                (cd "$wt" && "$CODEO_RELEASE_PINS_CMD" refresh && "$CODEO_RELEASE_PINS_CMD" check) >"$pins_log" 2>&1 || pins_rc=$?
             else
                 (cd "$wt" && bash "$wt/tools/pins.sh" refresh && bash "$wt/tools/pins.sh" check) >"$pins_log" 2>&1 || pins_rc=$?
             fi
@@ -466,7 +588,8 @@ main() {
         if ((!skip_docs)); then
             local docs_log=$rel_tmp/docs.log docs_rc=0
             if [[ -n ${CODEO_RELEASE_DOCS_CHECK_CMD:-} ]]; then
-                (cd "$wt" && bash -c "$CODEO_RELEASE_DOCS_CHECK_CMD") >"$docs_log" 2>&1 || docs_rc=$?
+                warn_override CODEO_RELEASE_DOCS_CHECK_CMD "$CODEO_RELEASE_DOCS_CHECK_CMD"
+                (cd "$wt" && "$CODEO_RELEASE_DOCS_CHECK_CMD") >"$docs_log" 2>&1 || docs_rc=$?
             else
                 (cd "$wt" && bash "$wt/tools/man-embed.sh" --check && bash "$wt/scripts/containers.sh" --check) >"$docs_log" 2>&1 || docs_rc=$?
             fi
@@ -482,7 +605,8 @@ main() {
         ui_step_start "[4/$tot] prepare" "running tools/release.sh prepare $tag..."
         local prep_log=$rel_tmp/prepare.log prep_rc=0
         if [[ -n ${CODEO_RELEASE_TOOL_CMD:-} ]]; then
-            (cd "$wt" && bash -c "$CODEO_RELEASE_TOOL_CMD prepare \"\$1\" --date \"\$2\"" _ "$tag" "$rel_date") >"$prep_log" 2>&1 || prep_rc=$?
+            warn_override CODEO_RELEASE_TOOL_CMD "$CODEO_RELEASE_TOOL_CMD"
+            (cd "$wt" && "$CODEO_RELEASE_TOOL_CMD" prepare "$tag" --date "$rel_date") >"$prep_log" 2>&1 || prep_rc=$?
         else
             (cd "$wt" && bash "$wt/tools/release.sh" prepare "$tag" --date "$rel_date") >"$prep_log" 2>&1 || prep_rc=$?
         fi
@@ -492,6 +616,9 @@ main() {
             die "tools/release.sh prepare $tag failed"
         fi
         check_sums "$wt" || die "SHA256SUMS verification failed after prepare"
+        local prep_notes
+        prep_notes=$(extract_changelog_section "$tag" "$wt/CHANGELOG.md")
+        [[ -n $prep_notes ]] || die "CHANGELOG.md has no '## $tag' section after prepare"
         git -C "$wt" add -A
         git -C "$wt" commit -q -m "release $tag"
         pr_head=$(git -C "$wt" rev-parse HEAD)
@@ -506,7 +633,7 @@ main() {
                 echo ""
                 echo "### Release Notes"
                 echo ""
-                extract_changelog_section "$tag" "$wt/CHANGELOG.md"
+                printf '%s\n' "$prep_notes"
             } >"$pr_body_file"
             local pr_json
             pr_json=$(gh api -X POST "repos/$owner/$repo_name/pulls" \
@@ -523,48 +650,82 @@ main() {
 
     # Step 5: Full gate validation (--no-merge) & verified trial-merge tree
     ui_step_start "[5/$tot] gate" "running full gate validation..."
-    local gate_log=$rel_tmp/gate.log verified_tree=""
+    local gate_log=$rel_tmp/gate.log verified_tree="" gate_summary=""
     if ((dry_run && !resumed)); then
-        # Dry-run without an open PR: validate clean merge-tree and local checks without pushing a PR.
+        # Dry-run without an open PR: validate clean merge-tree and run real verification checks against $wt.
         verified_tree=$(git -C "$wt" merge-tree --write-tree "origin/$base_branch" HEAD 2>/dev/null | head -n 1) ||
             die "trial merge of $branch into origin/$base_branch conflicted"
+        [[ $verified_tree =~ $sha40_re ]] || die "unexpected trial-merge tree SHA: '$verified_tree'"
+        ui_spin_stop
+        local dry_rc=0
         if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-            (cd "$wt" && bash -c "$CODEO_RELEASE_GATE_CMD run 0 --dry-run") >"$gate_log" 2>&1 || {
-                ui_step_fail "[5/$tot] gate" "gate validation failed"
-                cat "$gate_log" >&2
-                die "gate validation failed during --dry-run"
-            }
+            warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
+            set +e
+            (cd "$wt" && "$CODEO_RELEASE_GATE_CMD" run 0 --dry-run) 2>&1 | tee "$gate_log" >&2
+            dry_rc=${PIPESTATUS[0]}
+            set -e
+        else
+            # Real local validation matching gate checks: containers, shellcheck, and test suite.
+            if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
+                warn_override CODEO_RELEASE_TEST_CMD "$CODEO_RELEASE_TEST_CMD"
+            fi
+            set +e
+            (
+                cd "$wt" && \
+                echo "dry-run gate: containers.sh --check" && \
+                bash "$wt/scripts/containers.sh" --check && \
+                echo "dry-run gate: tools/shellcheck.sh" && \
+                bash "$wt/tools/shellcheck.sh" && \
+                echo "dry-run gate: test suite" && \
+                if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
+                    bash -c "$CODEO_RELEASE_TEST_CMD"
+                else
+                    bash "$wt/tests/run.sh"
+                fi
+            ) 2>&1 | tee "$gate_log" >&2
+            dry_rc=${PIPESTATUS[0]}
+            set -e
         fi
+        if ((dry_rc != 0)); then
+            die "gate validation failed during --dry-run (exit $dry_rc)"
+        fi
+        gate_summary=$(tail -n 20 "$gate_log" 2>/dev/null || true)
         ui_step_done "[5/$tot] gate" "dry-run validated (tree ${verified_tree:0:12})"
     else
         local gate_flag="--no-merge" gate_rc=0
         ((!dry_run)) || gate_flag="--dry-run"
+        ui_spin_stop
         if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-            (cd "$root" && bash -c "$CODEO_RELEASE_GATE_CMD run \"\$1\" \"\$2\"" _ "$pr_num" "$gate_flag") >"$gate_log" 2>&1 || gate_rc=$?
+            warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
+            set +e
+            (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
+            gate_rc=${PIPESTATUS[0]}
+            set -e
         else
-            (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag") >"$gate_log" 2>&1 || gate_rc=$?
+            set +e
+            (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
+            gate_rc=${PIPESTATUS[0]}
+            set -e
         fi
-        if ((gate_rc != 0)); then
-            ui_step_fail "[5/$tot] gate" "gate validation failed for PR #$pr_num"
-            cat "$gate_log" >&2
-            die "codeo gate failed for PR #$pr_num ($pr_url); fix and re-run 'codeo release $tag' to resume"
+        if ((gate_rc == 3)); then
+            die_moved "codeo gate reported origin/$base_branch or PR #$pr_num moved during validation; re-run 'codeo release $tag'"
+        elif ((gate_rc == 75)); then
+            die "another codeo gate run holds the lock (exit 75); wait and re-run 'codeo release $tag'"
+        elif ((gate_rc != 0)); then
+            die "codeo gate failed for PR #$pr_num ($pr_url, exit $gate_rc); fix and re-run 'codeo release $tag' to resume"
         fi
         git -C "$root" fetch -q origin "$base_branch" "$branch" || die "cannot re-fetch origin after gate"
         local post_base post_head
         post_base=$(git -C "$root" rev-parse "origin/$base_branch")
         post_head=$(git -C "$root" rev-parse "origin/$branch")
-        if [[ $post_base != "$base_sha" ]]; then
-            ui_step_fail "[5/$tot] gate" "origin/$base_branch moved during gate"
-            echo "codeo release: origin/$base_branch moved from ${base_sha:0:7} to ${post_base:0:7} during gate validation; re-run 'codeo release $tag'" >&2
-            exit 3
-        fi
-        if [[ $post_head != "$pr_head" ]]; then
-            ui_step_fail "[5/$tot] gate" "origin/$branch moved during gate"
-            echo "codeo release: origin/$branch moved from ${pr_head:0:7} to ${post_head:0:7} during gate validation; re-run 'codeo release $tag'" >&2
-            exit 3
-        fi
+        [[ $post_base == "$base_sha" ]] ||
+            die_moved "origin/$base_branch moved from ${base_sha:0:7} to ${post_base:0:7} during gate validation; re-run 'codeo release $tag'"
+        [[ $post_head == "$pr_head" ]] ||
+            die_moved "origin/$branch moved from ${pr_head:0:7} to ${post_head:0:7} during gate validation; re-run 'codeo release $tag'"
         verified_tree=$(git -C "$root" merge-tree --write-tree "$base_sha" "$pr_head" 2>/dev/null | head -n 1) ||
             die "trial merge tree computation failed after gate"
+        [[ $verified_tree =~ $sha40_re ]] || die "unexpected trial-merge tree SHA after gate: '$verified_tree'"
+        gate_summary=$(tail -n 20 "$gate_log" 2>/dev/null || true)
         ui_step_done "[5/$tot] gate" "PR #$pr_num passed ($gate_flag, tree ${verified_tree:0:12})"
     fi
 
@@ -575,8 +736,10 @@ main() {
         notes_text=$(extract_changelog_section "$tag" "$wt/CHANGELOG.md")
     else
         sums_text=$(git -C "$root" show "origin/$branch:SHA256SUMS" 2>/dev/null || true)
-        notes_text=$(git -C "$root" show "origin/$branch:CHANGELOG.md" 2>/dev/null | awk -v v="${tag#v}" '$0 ~ ("^## \\[" v "\\]") { on=1; next } on && /^## \[/ { exit } on { print }')
+        notes_text=$(git -C "$root" show "origin/$branch:CHANGELOG.md" 2>/dev/null | extract_changelog_section "$tag")
     fi
+    [[ -n $notes_text ]] || die "CHANGELOG.md on $branch has no '## $tag' section"
+    [[ -n $sums_text ]] || die "SHA256SUMS missing on $branch"
 
     ui_spin_stop
     echo ""
@@ -587,6 +750,13 @@ main() {
     echo "Tree:     $verified_tree"
     echo "Pins:     $pins_summary"
     echo "Docs:     $( ((skip_docs)) && echo skipped || echo checked )"
+    echo ""
+    echo "--- Gate Results ---"
+    if [[ -n $gate_summary ]]; then
+        printf '%s\n' "$gate_summary"
+    else
+        echo "gate passed (tree ${verified_tree:0:12})"
+    fi
     echo ""
     echo "--- Release Notes ---"
     printf '%s\n' "$notes_text"
@@ -608,6 +778,16 @@ main() {
         exit 0
     fi
 
+    if ((prepare_only)); then
+        ui_step_start "[6/$tot] hand-off" "prepared and gated — awaiting interactive approval on host..."
+        ui_step_done "[6/$tot] hand-off" "PR #$pr_num ready ($pr_url)"
+        echo "codeo release: prepare-only complete for $tag (PR #$pr_num: $pr_url); main, tags, GitHub Releases, and wiki untouched"
+        echo "codeo release: run on your interactive host terminal to approve, merge, and publish:"
+        echo "  codeo release $tag$( ((skip_docs)) && echo ' --skip-docs' || true )"
+        ui_done_summary "$((SECONDS - t0))"
+        exit 0
+    fi
+
     local reply
     reply=$(confirm_interactive "codeo release: approve merge and publish of $tag (PR #$pr_num)? [y/N] ")
     case $reply in
@@ -624,20 +804,14 @@ main() {
     local cur_base cur_head
     cur_base=$(git -C "$root" rev-parse "origin/$base_branch")
     cur_head=$(git -C "$root" rev-parse "origin/$branch")
-    if [[ $cur_base != "$base_sha" ]]; then
-        ui_step_fail "[6/$tot] merge" "origin/$base_branch moved"
-        echo "codeo release: origin/$base_branch moved from ${base_sha:0:7} to ${cur_base:0:7} since gate validation; re-run 'codeo release $tag'" >&2
-        exit 3
-    fi
-    if [[ $cur_head != "$pr_head" ]]; then
-        ui_step_fail "[6/$tot] merge" "origin/$branch moved"
-        echo "codeo release: origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} since gate validation; re-run 'codeo release $tag'" >&2
-        exit 3
-    fi
+    [[ $cur_base == "$base_sha" ]] ||
+        die_moved "origin/$base_branch moved from ${base_sha:0:7} to ${cur_base:0:7} since gate validation; re-run 'codeo release $tag'"
+    [[ $cur_head == "$pr_head" ]] ||
+        die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} since gate validation; re-run 'codeo release $tag'"
 
     local eff_gate_mode=""
     if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-        eff_gate_mode=$(cd "$root" && bash -c "$CODEO_RELEASE_GATE_CMD settings" 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
+        eff_gate_mode=$(cd "$root" && "$CODEO_RELEASE_GATE_CMD" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
     else
         eff_gate_mode=$(cd "$root" && bash "$plugin_root/scripts/gate.sh" settings 2>/dev/null | sed -n 's/^mode=//p' | head -n 1) || eff_gate_mode=""
     fi
@@ -648,26 +822,30 @@ main() {
             -f description="release $tag approved and validated" >/dev/null ||
             die "could not post codeo/gate success status on ${pr_head:0:12}; nothing merged"
     fi
-    gh api -X PUT "repos/$owner/$repo_name/pulls/$pr_num/merge" \
-        -f merge_method=squash \
-        -f "sha=$pr_head" \
-        -f "commit_title=release $tag (#$pr_num)" >/dev/null ||
-        die "could not merge PR #$pr_num; check PR state at $pr_url"
+
+    merged_sha=""
+    merge_release_pr "$root" "$owner" "$repo_name" "$base_branch" "$branch" "$pr_num" "$base_sha" "$pr_head" "$tag" "$pr_url"
+
     git -C "$root" fetch -q origin "$base_branch" || die "cannot fetch origin/$base_branch after merge"
-    local merged_sha merged_tree
-    merged_sha=$(git -C "$root" rev-parse "origin/$base_branch")
+    git -C "$root" merge-base --is-ancestor "$merged_sha" "origin/$base_branch" 2>/dev/null ||
+        die "merged commit ${merged_sha:0:12} is not an ancestor of origin/$base_branch; aborting publish"
+    local merged_tree
     merged_tree=$(git -C "$root" rev-parse "$merged_sha^{tree}")
     [[ $merged_tree == "$verified_tree" ]] ||
         die "merged commit ${merged_sha:0:12} tree ($merged_tree) differs from gated tree ($verified_tree); aborting publish"
     ui_step_done "[6/$tot] merge" "merged PR #$pr_num at ${merged_sha:0:7}"
 
-    # Step 7: Tag, publish GitHub Release, and verify assets via tools/release.sh publish
+    # Step 7: Tag, publish GitHub Release, and verify assets via tools/release.sh at $merged_sha (never a stale $root copy)
     ui_step_start "[7/$tot] publish" "publishing $tag and verifying assets..."
     local pub_log=$rel_tmp/publish.log pub_rc=0
     if [[ -n ${CODEO_RELEASE_TOOL_CMD:-} ]]; then
-        (cd "$root" && bash -c "$CODEO_RELEASE_TOOL_CMD publish \"\$1\" --commit \"\$2\" --verified-tree \"\$3\" --yes" _ "$tag" "$merged_sha" "$verified_tree") >"$pub_log" 2>&1 || pub_rc=$?
+        (cd "$root" && "$CODEO_RELEASE_TOOL_CMD" publish "$tag" --commit "$merged_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
     else
-        (cd "$root" && bash "$root/tools/release.sh" publish "$tag" --commit "$merged_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
+        rel_pub_wt="$rel_tmp/pub-wt"
+        git -C "$root" worktree add -q --detach "$rel_pub_wt" "$merged_sha" || die "cannot create detached checkout of $merged_sha for publish"
+        (cd "$rel_pub_wt" && bash "$rel_pub_wt/tools/release.sh" publish "$tag" --commit "$merged_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
+        git -C "$root" worktree remove --force "$rel_pub_wt" >/dev/null 2>&1 || true
+        rel_pub_wt=""
     fi
     if ((pub_rc != 0)); then
         ui_step_fail "[7/$tot] publish" "publish failed"
@@ -695,7 +873,8 @@ main() {
     echo "codeo release: published $tag at $merged_sha (PR #$pr_num)"
     if ((!skip_docs)) && [[ $wiki_publish == true ]]; then
         if [[ -n ${CODEO_RELEASE_WIKI_CMD:-} ]]; then
-            (cd "$root" && bash -c "$CODEO_RELEASE_WIKI_CMD") || echo "codeo release: note: post-publish wiki step exited non-zero; run /codeo:docs wiki to retry" >&2
+            warn_override CODEO_RELEASE_WIKI_CMD "$CODEO_RELEASE_WIKI_CMD"
+            (cd "$root" && "$CODEO_RELEASE_WIKI_CMD") || echo "codeo release: note: post-publish wiki step exited non-zero; run /codeo:docs wiki to retry" >&2
         else
             echo "codeo release: wiki refresh: run /codeo:docs wiki from your home checkout to review and publish updated wiki pages"
         fi

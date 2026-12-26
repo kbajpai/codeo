@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 256
+# codeo-template: 257
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1313,7 +1313,7 @@ NAME
   codeo release - cut and publish a release of codeo
 
 SYNOPSIS
-  codeo release [<vX.Y.Z>] [--dry-run] [--date <date>] [--skip-pins] [--skip-docs] [--preview]
+  codeo release [--project <codename>] [<vX.Y.Z>] [--dry-run] [--prepare-only] [--date <date>] [--skip-pins] [--skip-docs] [--preview]
 
 DESCRIPTION
   Run the end-to-end codeo plugin release workflow from the home checkout of the codeo repository:
@@ -1323,11 +1323,15 @@ DESCRIPTION
   to refresh the GitHub Wiki.
   codeo release runs the codeo plugin's scripts/release.sh (found through CODEO_ROOT, else the plugin
   registry) and exits with its status. Inside a dev container it refuses to publish and prints the
-  release preview (same as --preview) with the host command to run. There is no --yes flag: a live
-  release always requires interactive confirmation on a terminal.
+  release preview (same as --preview) with the host command to run. Pass --prepare-only to prepare,
+  open, and gate the release PR without merging (useful from non-TTY agent sessions), then run
+  codeo release <vX.Y.Z> on an interactive host terminal to approve, merge, and publish. There is no
+  --yes flag: a live release always requires interactive confirmation on a terminal.
 
 OPTIONS
-  --dry-run             run prepare and gate checks only, without merging or publishing
+  --project <codename>  run against the recorded checkout path of registered project <codename>
+  --dry-run             run prepare and gate checks locally without pushing, merging, or publishing
+  --prepare-only        prepare, open, and gate the release PR, print the summary, and stop before merging
   --date <date>         override the release date (YYYY-MM-DD) stamped into CHANGELOG.md and the man page (default today)
   --skip-pins           skip refreshing pinned tool/image digests before prepare
   --skip-docs           skip pre-prepare docs/man checks and post-publish wiki refresh
@@ -7271,7 +7275,8 @@ a missing or differing completion, a host plugin or home checkout update,
 or (in codeo's own repository) a host ahead of the latest release,
 which \fBupdate\fR moves back.
 .TP
-\fBcodeo release\fR [\fIvX.Y.Z\fR] [\fB\-\-dry\-run\fR] \c
+\fBcodeo release\fR [\fB\-\-project\fR \fIcodename\fR] [\fIvX.Y.Z\fR] \c
+[\fB\-\-dry\-run\fR] [\fB\-\-prepare\-only\fR] \c
 [\fB\-\-date\fR \fIYYYY\-MM\-DD\fR] [\fB\-\-skip\-pins\fR] \c
 [\fB\-\-skip\-docs\fR] [\fB\-\-preview\fR]
 Cut and publish a release of the codeo plugin from its home checkout:
@@ -7419,6 +7424,12 @@ the words are recorded on the issue before anything changes
 \fB\-\-plain\fR
 Print plain "<name> <user>@<address>:<port>" lines, with "[caps]"
 when the host has tags, without probing (\fBserve hosts\fR).
+.TP
+\fB\-\-prepare\-only\fR
+With \fBrelease\fR: prepare, open, and gate the release pull request, print
+the full release summary, and exit 0 without merging or publishing
+(non\-TTY safe; re\-run \fBcodeo release\fR \fIvX.Y.Z\fR on an interactive
+host terminal to approve, merge, and publish).
 .TP
 \fB\-\-preview\fR
 With \fBrelease\fR: print the pending \fBchangelog.d/\fR entries, recommended

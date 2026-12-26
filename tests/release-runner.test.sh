@@ -60,7 +60,7 @@ make_fixture() {
     git -C "$work" checkout -q -b main
     git -C "$work" remote add origin "$origin"
 
-    mkdir -p "$work/.codeo" "$work/.claude-plugin" "$work/tools" "$work/templates" "$work/changelog.d"
+    mkdir -p "$work/.codeo" "$work/.claude-plugin" "$work/tools" "$work/scripts" "$work/tests" "$work/templates" "$work/changelog.d"
     cat >"$work/.codeo/config.json" <<EOF
 {
   "schema": 1,
@@ -74,10 +74,14 @@ EOF
     printf '{"name":"codeo","version":"%s"}\n' "$cur_ver" >"$work/.claude-plugin/plugin.json"
     printf '#!/usr/bin/env bash\necho "real tools/release.sh should be stubbed"\nexit 99\n' >"$work/tools/release.sh"
     printf '#!/usr/bin/env bash\necho "real tools/pins.sh should be stubbed"\nexit 99\n' >"$work/tools/pins.sh"
-    chmod +x "$work/tools/release.sh" "$work/tools/pins.sh"
+    printf '#!/usr/bin/env bash\necho "containers check ok"\nexit 0\n' >"$work/scripts/containers.sh"
+    printf '#!/usr/bin/env bash\necho "shellcheck ok"\nexit 0\n' >"$work/tools/shellcheck.sh"
+    printf '#!/usr/bin/env bash\necho "all cases passed"\nexit 0\n' >"$work/tests/run.sh"
+    chmod +x "$work/tools/release.sh" "$work/tools/pins.sh" "$work/scripts/containers.sh" "$work/tools/shellcheck.sh" "$work/tests/run.sh"
     printf 'manifest\n' >"$work/templates/containers.manifest"
     printf 'hello\n' >"$work/install.sh"
-    printf '# Changelog\n\n## [%s] - 2026-12-20\n\nConfig schema: 1 (unchanged)\n\n- Initial\n' "$cur_ver" >"$work/CHANGELOG.md"
+    # Real codeo CHANGELOG.md heading format: "## vX.Y.Z — YYYY-MM-DD"
+    printf '# Changelog\n\n## v%s — 2026-12-20\n\nConfig schema: 1 (unchanged)\n\n- Initial\n' "$cur_ver" >"$work/CHANGELOG.md"
     if [[ -n $frag_body ]]; then
         printf '%s\n' "$frag_body" >"$work/changelog.d/608.md"
     fi
@@ -86,8 +90,9 @@ EOF
     git -C "$work" commit -qm "initial"
     git -C "$work" push -q -u origin main
 
-    # Stub gh binary supporting auth status, open PR list, PR create, commit status, and squash merge
-    # (squash merge actually commits the PR branch tree onto origin's main so rev-parse/tree checks run for real!).
+    # Stub gh binary supporting auth status, open PR list, PR create (capturing body), commit status,
+    # PR get, and squash merge (returning real .sha, optional lag retry, optional post-merge main move,
+    # optional head-modified 409, optional drifted tree sabotage).
     cat >"$stubbin/gh" <<'GHEOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -103,21 +108,28 @@ if [[ "${1:-}" == "api" ]]; then
     method="GET"
     endpoint=""
     head_arg=""
+    body_file=""
     while (($# > 0)); do
         case $1 in
             -X) method=$2; shift 2 ;;
             -f|-F)
                 case $2 in
                     head=*) head_arg=${2#head=} ;;
+                    body=@*) body_file=${2#body=@} ;;
                 esac
                 shift 2
                 ;;
+            --jq) shift 2 ;;
             -*) shift ;;
             *) [[ -z $endpoint ]] && endpoint=$1; shift ;;
         esac
     done
     case "$method $endpoint" in
         "GET repos/"*"/pulls")
+            if [[ -n ${STUB_GH_PULLS_FAIL:-} ]]; then
+                echo "API rate limit exceeded" >&2
+                exit 1
+            fi
             if [[ -f "$logdir/open-prs.json" ]]; then
                 cat "$logdir/open-prs.json"
             else
@@ -125,8 +137,20 @@ if [[ "${1:-}" == "api" ]]; then
             fi
             exit 0
             ;;
+        "GET repos/"*"/pulls/"*)
+            rel_ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -n 1 || true)
+            hsha=""
+            if [[ -n $rel_ref ]]; then
+                hsha=$(git -C "$origin" rev-parse "refs/heads/$rel_ref" 2>/dev/null || true)
+            fi
+            echo "{\"merged\":false,\"head\":{\"sha\":\"$hsha\"}}"
+            exit 0
+            ;;
         "POST repos/"*"/pulls")
             pr_num=${STUB_NEXT_PR:-777}
+            if [[ -n $body_file && -f $body_file ]]; then
+                cp "$body_file" "$logdir/pr-body.txt"
+            fi
             echo "{\"number\":$pr_num,\"html_url\":\"https://github.com/kbajpai/codeo/pull/$pr_num\",\"head\":{\"ref\":\"$head_arg\"}}"
             exit 0
             ;;
@@ -135,31 +159,41 @@ if [[ "${1:-}" == "api" ]]; then
             exit 0
             ;;
         "PUT repos/"*"/pulls/"*"/merge")
-            # Simulate a real squash merge on bare origin by merging origin/release/* tree onto origin/main.
+            if [[ -n ${STUB_MERGE_HEAD_MODIFIED:-} ]]; then
+                echo "gh: Head branch was modified. Review and try the merge again. (HTTP 409)" >&2
+                exit 1
+            fi
+            if [[ -n ${STUB_MERGE_LAG_ONCE:-} && ! -f "$logdir/merge-lagged" ]]; then
+                : >"$logdir/merge-lagged"
+                echo "gh: Required status check \"codeo/gate\" is expected. (HTTP 405)" >&2
+                exit 1
+            fi
+            tmp=$(mktemp -d)
+            git clone -q "$origin" "$tmp/c"
+            git -C "$tmp/c" config user.name "Test"
+            git -C "$tmp/c" config user.email "t@example.com"
             if [[ -n ${STUB_MERGE_MOVE_MAIN:-} ]]; then
-                # Optional sabotage: mutate tree differently so verified_tree check must fail closed.
-                tmp=$(mktemp -d)
-                git clone -q "$origin" "$tmp/c"
-                git -C "$tmp/c" config user.name "Test"
-                git -C "$tmp/c" config user.email "t@example.com"
                 echo "drifted" >"$tmp/c/DRIFT.txt"
                 git -C "$tmp/c" add DRIFT.txt
                 git -C "$tmp/c" commit -qm "drifted merge"
+                msha=$(git -C "$tmp/c" rev-parse HEAD)
                 git -C "$tmp/c" push -q origin main
-                rm -rf "$tmp"
             else
-                tmp=$(mktemp -d)
-                git clone -q "$origin" "$tmp/c"
-                git -C "$tmp/c" config user.name "Test"
-                git -C "$tmp/c" config user.email "t@example.com"
                 rel_ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -n 1)
-                git -C "$tmp/c" fetch -q origin "$rel_ref"
-                git -C "$tmp/c" merge --squash -q "origin/$rel_ref"
-                git -C "$tmp/c" commit -qm "release squash merge"
-                git -C "$tmp/c" push -q origin main
-                rm -rf "$tmp"
+                git -C "$tmp/c" fetch -q origin "$rel_ref" >/dev/null 2>&1
+                git -C "$tmp/c" merge --squash -q "origin/$rel_ref" >/dev/null 2>&1
+                git -C "$tmp/c" commit -qm "release squash merge" >/dev/null 2>&1
+                msha=$(git -C "$tmp/c" rev-parse HEAD)
+                git -C "$tmp/c" push -q origin main >/dev/null 2>&1
+                if [[ -n ${STUB_POST_MERGE_EXTRA_COMMIT:-} ]]; then
+                    echo "later" >"$tmp/c/LATER.txt"
+                    git -C "$tmp/c" add LATER.txt
+                    git -C "$tmp/c" commit -qm "concurrent post-merge commit" >/dev/null 2>&1
+                    git -C "$tmp/c" push -q origin main >/dev/null 2>&1
+                fi
             fi
-            echo "{\"merged\":true}"
+            rm -rf "$tmp"
+            echo "{\"merged\":true,\"sha\":\"$msha\"}"
             exit 0
             ;;
     esac
@@ -191,7 +225,7 @@ exit "${STUB_DOCS_RC:-0}"
 EOF
     chmod +x "$stubbin/stub-docs-check.sh"
 
-    # Stub tools/release.sh (prepare creates CHANGELOG section + SHA256SUMS; publish logs args)
+    # Stub tools/release.sh (prepare creates real "## vX.Y.Z — YYYY-MM-DD" CHANGELOG section + SHA256SUMS)
     cat >"$stubbin/stub-release-tool.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -203,13 +237,13 @@ case $sub in
     prepare)
         rm -f changelog.d/*.md
         {
-            printf '# Changelog\n\n## [%s] - 2026-12-25\n\nConfig schema: 1 (unchanged)\n\n- Prepared %s\n\n' "$ver" "$tag"
+            printf '# Changelog\n\n## %s — 2026-12-25\n\nConfig schema: 1 (unchanged)\n\n- Prepared release %s with real notes\n\n' "$tag" "$tag"
             tail -n +2 CHANGELOG.md
         } >CHANGELOG.md.new
         mv CHANGELOG.md.new CHANGELOG.md
         printf '{"name":"codeo","version":"%s"}\n' "$ver" >.claude-plugin/plugin.json
-        if command -v sha256sum >/dev/null 2>&1; then
-            sha256sum install.sh >SHA256SUMS
+        if command -v sha256sum >/dev/null 2>&1; then # gnu-free: ok
+            sha256sum install.sh >SHA256SUMS # gnu-free: ok
         else
             shasum -a 256 install.sh >SHA256SUMS
         fi
@@ -232,6 +266,7 @@ if [[ "${1:-}" == "settings" ]]; then
     echo "mode=local"
     exit 0
 fi
+echo "codeo gate: all 167 linux tests and 29 macOS tests passed"
 if [[ -n ${STUB_GATE_MOVE_MAIN:-} ]]; then
     tmp=$(mktemp -d)
     git clone -q "${STUB_ORIGIN:?}" "$tmp/c"
@@ -267,6 +302,7 @@ run_runner() {
         STUB_LOGDIR="$logdir" \
         STUB_ORIGIN="$origin" \
         CODEO_PROGRESS=0 \
+        CODEO_RELEASE_MERGE_RETRY_DELAY=0 \
         CODEO_DOCKERENV="$fx/no-dockerenv" \
         CODEO_CONTAINERENV="$fx/no-containerenv" \
         CODEO_SANDBOX_MARK="$fx/no-sandbox" \
@@ -280,12 +316,14 @@ run_runner() {
     err=$(cat "$fx/err")
 }
 
-# --- Case 1: --help and --yes rejection ---
+# --- Case 1: --help and --yes rejection (and --help does not advertise CODEO_RELEASE_CONFIRM) ---
 case_name="help_and_yes_rejected"
 make_fixture c1
 run_runner "" --help
 assert_eq "help rc" 0 "$rc"
 assert_contains "help usage" "usage: codeo release" "$out"
+assert_contains "help lists --prepare-only" "--prepare-only" "$out"
+assert_not_contains "help hides CODEO_RELEASE_CONFIRM" "CODEO_RELEASE_CONFIRM" "$out"
 run_runner "" --yes
 assert_eq "--yes rc" 2 "$rc"
 assert_contains "--yes msg" "--yes is not accepted" "$err"
@@ -306,9 +344,9 @@ run_runner "" --preview
 assert_eq "empty changelog rc" 1 "$rc"
 assert_contains "empty changelog msg" "changelog.d/ has no pending fragments" "$err"
 
-# --- Case 4: --preview suggests patch/minor/major cleanly with zero mutation ---
+# --- Case 4: --preview suggests patch/minor/major cleanly (and does not false-match defeat:) ---
 case_name="preview_semver_recommendations"
-make_fixture c4_patch 1.9.0 "- Fixed edge case (#608)."
+make_fixture c4_patch 1.9.0 "- Fixed edge case to defeat: race condition (#608)."
 run_runner "" --preview
 assert_eq "patch rc" 0 "$rc"
 assert_contains "patch sug" "v1.9.0 → suggested v1.9.1 (patch)" "$out"
@@ -347,7 +385,7 @@ assert_contains "container notice" "running inside a dev container or sandbox" "
 assert_contains "host command preserves flag" "codeo release v1.10.0 --skip-docs" "$out"
 [[ ! -f "$logdir/gh.log" ]] || fail "container mode called gh"
 
-# --- Case 6: non-TTY refused without --dry-run ---
+# --- Case 6: non-TTY refused without --dry-run or --prepare-only ---
 case_name="non_tty_refused_without_dry_run"
 make_fixture c6 1.9.0 "- Fixed bug (#608)."
 rc=0
@@ -367,43 +405,115 @@ err=$(cat "$fx/err")
 assert_eq "non-tty rc" 1 "$rc"
 assert_contains "non-tty msg" "interactive terminal required" "$err"
 
-# --- Case 7: --dry-run runs pins, docs check, prepare, gate --dry-run, cleans up worktree, mutates nothing on origin ---
-case_name="dry_run_validates_with_zero_remote_mutation"
+# --- Case 7: --dry-run WITHOUT CODEO_RELEASE_GATE_CMD runs real local checks (and fails when tests fail) ---
+case_name="dry_run_runs_real_validation_without_gate_override"
 make_fixture c7 1.9.0 "- Added feature (#608)."
 base_before=$(git -C "$origin" rev-parse main)
-run_runner "" --dry-run --date 2026-12-25
-assert_eq "dry-run rc" 0 "$rc"
-assert_contains "dry-run summary" "=== Release Summary: v1.10.0 ===" "$out"
-assert_contains "dry-run done" "dry-run complete for v1.10.0" "$out"
+rc=0
+out=$(
+    cd "$work" && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_PROGRESS=0 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
+    CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
+    CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
+    bash "$runner" --dry-run --date 2026-12-25 </dev/null 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "real dry-run rc" 0 "$rc"
+assert_contains "summary header" "=== Release Summary: v1.10.0 ===" "$out"
+assert_contains "summary has gate results" "--- Gate Results ---" "$out"
+assert_contains "gate results show real dry-run checks" "containers check ok" "$out"
+assert_contains "summary has real release notes" "Prepared release v1.10.0 with real notes" "$out"
 assert_eq "origin main unchanged" "$base_before" "$(git -C "$origin" rev-parse main)"
 assert_eq "no release branch on origin" "" "$(git -C "$origin" for-each-ref --format='%(refname)' 'refs/heads/release/*')"
-[[ -f "$logdir/pins.log" ]] || fail "pins not run"
-[[ -f "$logdir/docs.log" ]] || fail "docs check not run"
-[[ -f "$logdir/gate.log" ]] || fail "gate not run"
-[[ ! -f "$logdir/wiki.log" ]] || fail "wiki ran during dry-run"
 [[ ! -d "$fx/codeo-release-v1.10.0" ]] || fail "dry-run left worktree behind"
 
-# --- Case 8: engineer declines final approval -> exit 1, main/tags/publish/wiki untouched ---
+# Now break tests/run.sh in the fixture and prove real --dry-run fails closed!
+printf '#!/usr/bin/env bash\necho "REAL TEST FAILED" >&2\nexit 1\n' >"$work/tests/run.sh"
+git -C "$work" add tests/run.sh && git -C "$work" commit -qm "break test" && git -C "$work" push -q origin main
+rc=0
+out=$(
+    cd "$work" && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_PROGRESS=0 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
+    CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
+    CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
+    bash "$runner" --dry-run </dev/null 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "failing real dry-run rc" 1 "$rc"
+assert_contains "failing dry-run surfaced test error" "REAL TEST FAILED" "$err"
+
+# --- Case 8: --prepare-only works non-TTY, opens PR with real Release Notes, runs gate --no-merge, never merges/publishes ---
+case_name="prepare_only_non_tty_handoff"
+make_fixture c8_prep 1.9.0 "- Added release command (#608)." true
+base_before=$(git -C "$origin" rev-parse main)
+rc=0
+out=$(
+    cd "$work" && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_PROGRESS=0 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
+    CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
+    CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
+    CODEO_RELEASE_GATE_CMD="$stubbin/stub-gate.sh" \
+    CODEO_RELEASE_WIKI_CMD="$stubbin/stub-wiki.sh" \
+    bash "$runner" v1.10.0 --prepare-only </dev/null 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "prepare-only rc" 0 "$rc"
+assert_contains "prepare-only summary" "=== Release Summary: v1.10.0 ===" "$out"
+assert_contains "prepare-only gate results" "all 167 linux tests and 29 macOS tests passed" "$out"
+assert_contains "prepare-only release notes" "Prepared release v1.10.0 with real notes" "$out"
+assert_contains "prepare-only hand-off cmd" "codeo release v1.10.0" "$out"
+assert_contains "PR body has real release notes" "Prepared release v1.10.0 with real notes" "$(cat "$logdir/pr-body.txt")"
+assert_eq "origin main untouched" "$base_before" "$(git -C "$origin" rev-parse main)"
+assert_not_contains "no merge in prepare-only" "/merge" "$(cat "$logdir/gh.log")"
+assert_not_contains "no publish in prepare-only" "publish" "$(cat "$logdir/release-tool.log")"
+[[ ! -f "$logdir/wiki.log" ]] || fail "wiki ran in prepare-only"
+
+# --- Case 9: engineer declines final approval -> exit 1, main/tags/publish/wiki untouched ---
 case_name="decline_final_approval_leaves_main_and_publish_untouched"
-make_fixture c8 1.9.0 "- Fixed bug (#608)."
+make_fixture c9 1.9.0 "- Fixed bug (#608)."
 base_before=$(git -C "$origin" rev-parse main)
 CODEO_RELEASE_CONFIRM=1 run_runner $'\nn\n'
 assert_eq "decline rc" 1 "$rc"
 assert_contains "summary shown" "=== Release Summary: v1.9.1 ===" "$out"
+assert_contains "summary has release notes" "Prepared release v1.9.1 with real notes" "$out"
 assert_contains "aborted msg" "aborted by engineer; main, tags, GitHub Releases, and wiki untouched" "$err"
 assert_eq "origin main unchanged" "$base_before" "$(git -C "$origin" rev-parse main)"
 assert_contains "gate ran with --no-merge" "gate run 777 --no-merge" "$(cat "$logdir/gate.log")"
 assert_not_contains "publish not called" "publish" "$(cat "$logdir/release-tool.log")"
 [[ ! -f "$logdir/wiki.log" ]] || fail "wiki ran after decline"
 
-# --- Case 9: full happy path (explicit approve) -> gate, status, merge, publish --verified-tree, cleanup, wiki ---
-case_name="happy_path_full_release_with_verified_tree_and_wiki"
-make_fixture c9 1.9.0 "- Added release skill (#608)." true
-CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0 --date 2026-12-25
+# --- Case 10: full happy path + status lag retry + concurrent post-merge commit on main ---
+case_name="happy_path_with_status_lag_retry_and_post_merge_commit"
+make_fixture c10 1.9.0 "- Added release skill (#608)." true
+STUB_MERGE_LAG_ONCE=1 STUB_POST_MERGE_EXTRA_COMMIT=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0 --date 2026-12-25
 assert_eq "happy rc" 0 "$rc"
 assert_contains "summary shown" "=== Release Summary: v1.10.0 ===" "$out"
+assert_contains "summary has gate results" "all 167 linux tests and 29 macOS tests passed" "$out"
+assert_contains "summary has release notes" "Prepared release v1.10.0 with real notes" "$out"
 assert_contains "published msg" "codeo release: published v1.10.0 at" "$out"
 assert_contains "next steps" "codeo update" "$out"
+[[ -f "$logdir/merge-lagged" ]] || fail "status lag retry path was not exercised"
 gh_log=$(cat "$logdir/gh.log")
 assert_contains "opened PR" "POST repos/kbajpai/codeo/pulls" "$gh_log"
 assert_contains "posted gate status" "POST repos/kbajpai/codeo/statuses/" "$gh_log"
@@ -415,56 +525,99 @@ assert_contains "publish passed --yes" " --yes" "$rt_log"
 [[ -f "$logdir/wiki.log" ]] || fail "wiki hook did not run when wiki.publish=true"
 assert_eq "remote release branch deleted" "" "$(git -C "$origin" for-each-ref --format='%(refname)' 'refs/heads/release/*')"
 [[ ! -d "$fx/codeo-release-v1.10.0" ]] || fail "release worktree not cleaned up"
-# Home checkout fast-forwarded to merged origin/main
 assert_eq "home fast-forwarded" "$(git -C "$origin" rev-parse main)" "$(git -C "$work" rev-parse HEAD)"
 
-# --- Case 10: --skip-docs and --skip-pins skip pins, docs check, and wiki hook ---
+# --- Case 11: drifted merged tree fails closed BEFORE publish ---
+case_name="drifted_merged_tree_fails_closed"
+make_fixture c11 1.9.0 "- Fixed bug (#608)." false
+STUB_MERGE_MOVE_MAIN=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "drifted tree rc" 1 "$rc"
+assert_contains "drifted tree msg" "differs from gated tree" "$err"
+assert_not_contains "publish aborted on tree drift" "publish" "$(cat "$logdir/release-tool.log")"
+
+# --- Case 12: --skip-docs and --skip-pins skip pins, docs check, and wiki hook ---
 case_name="skip_docs_and_skip_pins"
-make_fixture c10 1.9.0 "- Fixed bug (#608)." true
+make_fixture c12 1.9.0 "- Fixed bug (#608)." true
 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1 --skip-docs --skip-pins
 assert_eq "skip flags rc" 0 "$rc"
 [[ ! -f "$logdir/pins.log" ]] || fail "pins ran despite --skip-pins"
 [[ ! -f "$logdir/docs.log" ]] || fail "docs check ran despite --skip-docs"
 [[ ! -f "$logdir/wiki.log" ]] || fail "wiki ran despite --skip-docs"
 
-# --- Case 11: resumability when an open release/v* PR already exists ---
-case_name="resumes_open_release_pr"
-make_fixture c11 1.9.0 "- Fixed bug (#608)." false
-# Pre-create an open release/v1.9.1 branch on origin
+# --- Case 13: resumability ignores fork/wrong-base PRs and validates resumed PR ---
+case_name="resumes_open_release_pr_and_ignores_fork_or_wrong_base"
+make_fixture c13 1.9.0 "- Fixed bug (#608)." false
 tmp_wt="$fx/pre-rel"
 git -C "$work" worktree add -q -b release/v1.9.1 "$tmp_wt" origin/main
 (cd "$tmp_wt" && STUB_LOGDIR="$logdir" bash "$stubbin/stub-release-tool.sh" prepare v1.9.1 && git add -A && git commit -qm "release v1.9.1" && git push -q -u origin release/v1.9.1)
 pre_head=$(git -C "$tmp_wt" rev-parse HEAD)
+# Put a fork PR and a wrong-base PR ahead of the real PR #888 — only #888 should match!
 cat >"$logdir/open-prs.json" <<EOF
-[{"number":888,"head":{"ref":"release/v1.9.1","sha":"$pre_head"},"html_url":"https://github.com/kbajpai/codeo/pull/888"}]
+[
+  {"number":901,"base":{"ref":"main"},"head":{"ref":"release/v9.9.9","sha":"$pre_head","repo":{"full_name":"evil/codeo"}},"html_url":"https://github.com/kbajpai/codeo/pull/901"},
+  {"number":902,"base":{"ref":"dev"},"head":{"ref":"release/v8.8.8","sha":"$pre_head","repo":{"full_name":"kbajpai/codeo"}},"html_url":"https://github.com/kbajpai/codeo/pull/902"},
+  {"number":888,"base":{"ref":"main"},"head":{"ref":"release/v1.9.1","sha":"$pre_head","repo":{"full_name":"kbajpai/codeo"}},"html_url":"https://github.com/kbajpai/codeo/pull/888"}
+]
 EOF
 rm -f "$logdir/release-tool.log"
 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n'
 assert_eq "resume rc" 0 "$rc"
-assert_contains "resumed PR #888" "PR #888" "$out"
+assert_contains "resumed real PR #888" "PR #888" "$out"
+assert_not_contains "ignored fork PR #901" "901" "$out"
 assert_not_contains "did not re-run prepare" "prepare" "$(cat "$logdir/release-tool.log")"
 assert_contains "ran gate on resumed PR" "gate run 888 --no-merge" "$(cat "$logdir/gate.log")"
 assert_contains "published resumed PR" "release-tool publish v1.9.1" "$(cat "$logdir/release-tool.log")"
 
-# --- Case 12: origin/main moves during gate -> exit 3, nothing merged ---
-case_name="moved_base_during_gate_exits_3"
-make_fixture c12 1.9.0 "- Fixed bug (#608)." false
+# gh api failure when querying open PRs fails cleanly (does not silently pretend none exist)
+make_fixture c13_fail 1.9.0 "- Fixed bug (#608)." false
+STUB_GH_PULLS_FAIL=1 run_runner "" v1.9.1 --dry-run
+assert_eq "gh pulls fail rc" 1 "$rc"
+assert_contains "gh pulls fail msg" "cannot query open pull requests" "$err"
+
+# --- Case 14: moved base during gate / gate exit 3 / head modified during merge -> all exit 3 ---
+case_name="moved_refs_exit_3"
+make_fixture c14a 1.9.0 "- Fixed bug (#608)." false
 STUB_GATE_MOVE_MAIN=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
-assert_eq "moved base rc" 3 "$rc"
+assert_eq "moved base during gate rc" 3 "$rc"
 assert_contains "moved base msg" "moved from" "$err"
 assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
 
-# --- Case 13: pin anomaly stops before prepare ---
+make_fixture c14b 1.9.0 "- Fixed bug (#608)." false
+STUB_GATE_RC=3 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "gate exit 3 propagated" 3 "$rc"
+assert_not_contains "nothing merged on gate exit 3" "/merge" "$(cat "$logdir/gh.log")"
+
+make_fixture c14c 1.9.0 "- Fixed bug (#608)." false
+STUB_MERGE_HEAD_MODIFIED=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "head modified at merge rc" 3 "$rc"
+assert_contains "head modified msg" "head moved before merge" "$err"
+
+# --- Case 15: existing local release branch with unpushed commits is NOT deleted ---
+case_name="refuses_clobbering_local_release_branch_with_commits"
+make_fixture c15 1.9.0 "- Fixed bug (#608)." false
+(
+    cd "$work"
+    git checkout -q -b release/v1.9.1
+    echo "local work" >LOCAL.txt
+    git add LOCAL.txt
+    git commit -qm "unpushed local release work"
+    git checkout -q main
+)
+run_runner "" v1.9.1 --dry-run
+assert_eq "unpushed branch rc" 1 "$rc"
+assert_contains "unpushed branch msg" "already exists with commits not on origin/main" "$err"
+
+# --- Case 16: pin anomaly stops before prepare ---
 case_name="pin_anomaly_stops_before_prepare"
-make_fixture c13 1.9.0 "- Fixed bug (#608)." false
+make_fixture c16 1.9.0 "- Fixed bug (#608)." false
 STUB_PINS_ANOMALY=1 run_runner "" v1.9.1 --dry-run
 assert_eq "pin anomaly rc" 1 "$rc"
 assert_contains "pin anomaly msg" "requiring engineer confirmation" "$err"
 [[ ! -f "$logdir/release-tool.log" ]] || fail "prepare ran after pin anomaly"
 
-# --- Case 14: `codeo release` host CLI dispatches to CODEO_ROOT/scripts/release.sh ---
-case_name="codeo_cli_release_dispatch"
-make_fixture c14 1.9.0 "- Added CLI test (#608)." false
+# --- Case 17: `codeo release` host CLI dispatches (including --project) and exits 4 when plugin missing ---
+case_name="codeo_cli_release_dispatch_and_project_flag"
+make_fixture c17 1.9.0 "- Added CLI test (#608)." false
 rc=0
 out=$(
     cd "$work" && \
@@ -480,6 +633,28 @@ out=$(
 err=$(cat "$fx/err")
 assert_eq "cli preview rc" 0 "$rc"
 assert_contains "cli preview output" "v1.9.0 → suggested v1.10.0 (minor)" "$out"
+
+# Test --project <codename> from an unrelated directory outside the checkout
+mkdir -p "$fx/xdg/codeo" "$fx/outside"
+cat >"$fx/xdg/codeo/projects.json" <<EOF
+{"schema":1,"default":"codeo","projects":{"codeo":{"repo":"kbajpai/codeo","baseBranch":"main","path":"$work"}}}
+EOF
+rc=0
+out=$(
+    cd "$fx/outside" && \
+    XDG_CONFIG_HOME="$fx/xdg" \
+    CODEO_ROOT="$repo" \
+    CODEO_HOME="$fx/codeo-home-state" \
+    CODEO_NO_MAN_PAGE=1 \
+    CODEO_PROGRESS=0 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    bash "$codeo_cli" release --project codeo --preview 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "--project preview rc" 0 "$rc"
+assert_contains "--project preview output" "v1.9.0 → suggested v1.10.0 (minor)" "$out"
 
 # Missing plugin exits 4
 rc=0

@@ -44,12 +44,14 @@ for needle in \
     'bash "${CLAUDE_PLUGIN_ROOT}/scripts/release.sh"' \
     '--preview' \
     '--dry-run' \
+    '--prepare-only' \
     '--skip-docs' \
     '/codeo:docs' \
     'tools/release.sh prepare' \
     'tools/release.sh publish --verified-tree' \
     'codeo gate' \
     'explicit engineer approval' \
+    'Never set `CODEO_RELEASE_CONFIRM`' \
     'without requiring a GitHub release issue'; do
     grep -qF -- "$needle" "$skill" || fail "contract" "skills/release/SKILL.md missing [$needle]"
 done

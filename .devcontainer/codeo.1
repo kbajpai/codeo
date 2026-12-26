@@ -1,4 +1,4 @@
-.\" codeo-template: 119
+.\" codeo-template: 120
 .TH CODEO 1 "2026-12-25" "codeo 1.9.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -792,7 +792,8 @@ a missing or differing completion, a host plugin or home checkout update,
 or (in codeo's own repository) a host ahead of the latest release,
 which \fBupdate\fR moves back.
 .TP
-\fBcodeo release\fR [\fIvX.Y.Z\fR] [\fB\-\-dry\-run\fR] \c
+\fBcodeo release\fR [\fB\-\-project\fR \fIcodename\fR] [\fIvX.Y.Z\fR] \c
+[\fB\-\-dry\-run\fR] [\fB\-\-prepare\-only\fR] \c
 [\fB\-\-date\fR \fIYYYY\-MM\-DD\fR] [\fB\-\-skip\-pins\fR] \c
 [\fB\-\-skip\-docs\fR] [\fB\-\-preview\fR]
 Cut and publish a release of the codeo plugin from its home checkout:
@@ -940,6 +941,12 @@ the words are recorded on the issue before anything changes
 \fB\-\-plain\fR
 Print plain "<name> <user>@<address>:<port>" lines, with "[caps]"
 when the host has tags, without probing (\fBserve hosts\fR).
+.TP
+\fB\-\-prepare\-only\fR
+With \fBrelease\fR: prepare, open, and gate the release pull request, print
+the full release summary, and exit 0 without merging or publishing
+(non\-TTY safe; re\-run \fBcodeo release\fR \fIvX.Y.Z\fR on an interactive
+host terminal to approve, merge, and publish).
 .TP
 \fB\-\-preview\fR
 With \fBrelease\fR: print the pending \fBchangelog.d/\fR entries, recommended

@@ -9,7 +9,11 @@
 
 ## Where this stands
 
-Implementation complete and verified against all targeted suites, `scripts/containers.sh --check`, and `tools/shellcheck.sh`. Next: full Linux suite, macOS Bash 3.2 suite on `studio.lan`, and independent QC review (`/codeo:qc`).
+Implementation complete (including QC Round 1 fixes B1–B7 and N1–N5) and verified against all targeted suites, `scripts/containers.sh --check`, and `tools/shellcheck.sh`. Next: full Linux suite, macOS Bash 3.2 suite on `studio.lan`, and QC Round 2 verification.
+
+## Questions
+
+None.
 
 ## Summary of changes
 
