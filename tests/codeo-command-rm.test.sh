@@ -121,7 +121,7 @@ t_rm_sandbox() {
     cm_run rm 5 --sandbox
     [[ "$cm_status" -eq 3 ]] || fail "exit $cm_status, want 3"
     expect_call "codeo-sandbox.sh end 5 pwd=$cm_home"
-    grep -qxF "codeo: codeo rm 5 --force removes it anyway; its unpushed commits are kept in $cm_home/codeo-5, its uncommitted work is not" <<<"$cm_err" || fail "no --force hint: $cm_err"
+    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "no --force hint: $cm_err"
     ! grep -qF 'sbx rm --force' <<<"$cm_err" || fail "names sbx rm --force without --force: $cm_err"
     cm_setup "$current-3"
     cm_run rm 5 --sandbox
@@ -165,7 +165,7 @@ t_rm_sandbox_hints() {
     cm_run rm 5 --sandbox
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     grep -qxF 'could not read it' <<<"$cm_err" || fail "script's stderr not replayed: $cm_err"
-    grep -qxF "codeo: codeo rm 5 --force removes it anyway; its unpushed commits are kept in $cm_home/codeo-5, its uncommitted work is not" <<<"$cm_err" || fail "hint wrong: $cm_err"
+    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "hint wrong: $cm_err"
     cm_setup "$current-5"
     echo 1 >"$cm_dir/status"
     printf 'codeo-sandbox: could not start it; nothing removed, with or without --force\nto remove it anyway run: sbx rm --force codeo-5\n' >"$cm_dir/stderr_text"
@@ -263,7 +263,8 @@ t_rm_sandbox_work_refusal_hint() {
     printf 'From origin\n * branch main -> FETCH_HEAD\n' >"$cm_dir/stderr_text"
     cm_run rm 5 --sandbox
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    grep -qxF "codeo: codeo rm 5 --force removes it anyway; its unpushed commits are kept in $cm_home/codeo-5, its uncommitted work is not" <<<"$cm_err" || fail "no hint: $cm_err"
+    grep -qxF "codeo: codeo rm 5 --force removes it anyway; commits on its branches are kept in $cm_home/codeo-5; uncommitted work, stashes and commits only on a detached HEAD are not" <<<"$cm_err" || fail "no hint: $cm_err"
+    ! grep -qF "its unpushed commits are kept" <<<"$cm_err" || fail "stale overbroad hint: $cm_err"
 }
 
 # Ctrl-C while the script runs still shows what it wrote to stderr.
