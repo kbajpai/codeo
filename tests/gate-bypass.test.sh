@@ -93,7 +93,7 @@ setup() {
     require_approval=false require_gate=true
     cfg=$scratch/config.json
     echo '{"gate":{}}' >"$cfg"
-    fix pr "{\"reviewDecision\":\"REVIEW_REQUIRED\",\"headRefOid\":\"$sha\"}"
+    fix pr "{\"reviewDecision\":\"REVIEW_REQUIRED\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\"}"
     fix collaborators "[$(user alice User true)]"
     fix rules '[{"type":"pull_request","ruleset_id":1,"parameters":{}},
         {"type":"deletion","ruleset_id":1},
@@ -139,14 +139,14 @@ calls() { grep -c . "$GH_LOG" || true; }
 
 t_approved_needs_no_bypass_and_no_further_call() {
     setup approved
-    fix pr "{\"reviewDecision\":\"APPROVED\",\"headRefOid\":\"$sha\"}"
+    fix pr "{\"reviewDecision\":\"APPROVED\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\"}"
     passes 0
     assert_eq calls 1 "$(calls)"
 }
 
 t_no_review_rule_needs_no_bypass() {
     setup "no review rule"
-    fix pr "{\"reviewDecision\":\"\",\"headRefOid\":\"$sha\"}"
+    fix pr "{\"reviewDecision\":\"\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\"}"
     passes 0
     assert_eq calls 1 "$(calls)"
 }
@@ -161,9 +161,9 @@ t_solo_passes_with_user() {
 
 t_changes_requested() {
     setup "changes requested"
-    fix pr "{\"reviewDecision\":\"CHANGES_REQUESTED\",\"headRefOid\":\"$sha\"}"
+    fix pr "{\"reviewDecision\":\"CHANGES_REQUESTED\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\"}"
     refuses CHANGES_REQUESTED
-    fix pr "{\"reviewDecision\":\"SOMETHING_NEW\",\"headRefOid\":\"$sha\"}"
+    fix pr "{\"reviewDecision\":\"SOMETHING_NEW\",\"headRefOid\":\"$sha\",\"baseRefName\":\"main\"}"
     refuses SOMETHING_NEW
 }
 
@@ -179,7 +179,7 @@ t_review_decision_unreadable() {
 
 t_head_moved() {
     setup "head moved"
-    fix pr '{"reviewDecision":"REVIEW_REQUIRED","headRefOid":"2222222222222222222222222222222222222222"}'
+    fix pr '{"reviewDecision":"REVIEW_REQUIRED","headRefOid":"2222222222222222222222222222222222222222","baseRefName":"main"}'
     refuses "head moved"
 }
 
@@ -376,6 +376,7 @@ t_no_checks_on_the_head() {
 
 t_base_branch_is_url_encoded() {
     setup "encoded base"
+    edit pr '.baseRefName="release/2.x"'
     rc=0
     gate_bypass_eval acme/shop release/2.x 7 "$sha" "$cfg" false true || rc=$?
     assert_eq rc 0 "$rc"
@@ -383,7 +384,58 @@ t_base_branch_is_url_encoded() {
     grep -q 'repos/acme/shop/branches/release%2F2\.x' "$GH_LOG" || fail "branch call not encoded"
 }
 
+t_base_differs() {
+    setup "base differs"
+    edit pr '.baseRefName="develop"'
+    refuses base
+    edit pr 'del(.baseRefName)'
+    refuses "could not read"
+}
+
+# jq 1.6 exits 0 from -e when there is no input at all, where later releases exit 4. This shim behaves so, to
+# show that no empty gh response is taken for an answer on either.
+old_jq() {
+    mkdir -p "$scratch/oldjq"
+    cat >"$scratch/oldjq/jq" <<SHIM
+#!/usr/bin/env bash
+e=0 slurp=0 nullin=0
+for a in "\$@"; do
+    [[ \$a =~ ^-[a-zA-Z]+\$ ]] || continue
+    [[ \$a != *e* ]] || e=1
+    [[ \$a != *s* ]] || slurp=1
+    [[ \$a != *n* ]] || nullin=1
+done
+if ((e && !slurp && !nullin)); then
+    in=\$(cat)
+    [[ -n \${in//[[:space:]]/} ]] || exit 0
+    exec "$(command -v jq)" "\$@" <<<"\$in"
+fi
+exec "$(command -v jq)" "\$@"
+SHIM
+    chmod +x "$scratch/oldjq/jq"
+}
+
+# refuses_empty <fixture>: a successful but empty response refuses, with this jq and with jq 1.6's
+refuses_empty() {
+    setup "empty $1"
+    # no required check but codeo/gate and nothing reported, so no later step can refuse in its place
+    edit rules '[.[] | select(.ruleset_id != 3)]'
+    fix check-runs '{"check_runs":[]}'
+    fix status '{"statuses":[]}'
+    edit rollup '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup=null'
+    : >"$GH_FIX/$1"
+    refuses "could not read"
+    old_jq
+    case_desc="empty $1, jq 1.6"
+    PATH="$scratch/oldjq:$PATH" refuses "could not read"
+}
+
+t_empty_pr_response() { refuses_empty pr; }
+t_empty_ruleset_response() { refuses_empty ruleset-2; }
+t_empty_branch_response() { refuses_empty branch; }
+
 cases=(
+    t_base_differs t_empty_pr_response t_empty_ruleset_response t_empty_branch_response
     t_approved_needs_no_bypass_and_no_further_call t_no_review_rule_needs_no_bypass t_solo_passes_with_user
     t_changes_requested t_review_decision_unreadable t_head_moved t_team_configured t_require_approval
     t_second_pusher_on_page_two t_collaborators_403 t_bot_pusher_is_not_counted t_no_review_ruleset

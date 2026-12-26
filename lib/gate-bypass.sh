@@ -36,23 +36,28 @@ _gate_bypass_check() {
     [[ $# -eq 7 ]] || { _gate_bypass_refuse "could not read the arguments of the bypass check"; return 1; }
     local repo=$1 base=$2 pr=$3 head=$4 cfg=$5 require_approval=$6 require_gate=$7
     local owner=${repo%%/*} name=${repo#*/}
-    local raw out decision now_head user enc_base rules ids id ruleset rulesets branch runs statuses query
+    local raw out decision now_head now_base user enc_base rules ids id ruleset rulesets branch runs statuses query
     [[ $pr =~ ^[0-9]+$ && $head =~ ^[0-9a-f]{40,64}$ && -n $base ]] ||
         { _gate_bypass_refuse "could not read the PR number, base or head commit"; return 1; }
 
     # 1. The review decision.
-    raw=$(gh pr view "$pr" --repo "$repo" --json reviewDecision,headRefOid 2> /dev/null 9>&-) &&
-        out=$(jq -er 'select((.reviewDecision | type) == "string" and (.headRefOid | type) == "string")
-            | "\(.reviewDecision)|\(.headRefOid)"' <<< "$raw" 2> /dev/null) ||
+    raw=$(gh pr view "$pr" --repo "$repo" --json reviewDecision,headRefOid,baseRefName 2> /dev/null 9>&-) &&
+        out=$(jq -ers 'select(length == 1) | .[0]
+            | select((.reviewDecision | type) == "string" and (.headRefOid | type) == "string"
+                and (.baseRefName | type) == "string")
+            | "\(.reviewDecision)|\(.headRefOid)|\(.baseRefName)"' <<< "$raw" 2> /dev/null) ||
         { _gate_bypass_refuse "could not read the review decision of PR #$pr"; return 1; }
-    decision=${out%|*}
-    now_head=${out##*|}
+    decision=${out%%|*}
+    out=${out#*|}
+    now_head=${out%%|*}
+    now_base=${out#*|}
     case $decision in
         "" | APPROVED) return 0 ;;
         REVIEW_REQUIRED) ;;
         *) _gate_bypass_refuse "the review decision of PR #$pr is $decision"; return 1 ;;
     esac
     [[ $now_head == "$head" ]] || { _gate_bypass_refuse "PR #$pr head moved from $head to $now_head"; return 1; }
+    [[ $now_base == "$base" ]] || { _gate_bypass_refuse "PR #$pr targets base $now_base, not $base"; return 1; }
 
     # 2. The project's config.
     jq -es 'length == 1 and (.[0] | type == "object" and ((has("team") and .team != null) | not))' \
@@ -86,7 +91,7 @@ _gate_bypass_check() {
     rulesets=""
     for id in $ids; do
         raw=$(_gate_bypass_api "repos/$repo/rulesets/$id") &&
-            ruleset=$(jq -ce 'select((.rules | type) == "array" and (.bypass_actors | type) == "array"
+            ruleset=$(jq -ces 'select(length == 1) | .[0] | select((.rules | type) == "array" and (.bypass_actors | type) == "array"
                   and (.current_user_can_bypass | type) == "string"
                   and all(.rules[]; (.type | type) == "string"
                       and (.type != "required_status_checks"
@@ -131,7 +136,7 @@ _gate_bypass_check() {
     # 6. Every required context has a result on the head, and all of its results succeeded. A context pinned
     # to an app needs a check run of that app: a commit status does not say which app wrote it.
     raw=$(_gate_bypass_api "repos/$repo/branches/$enc_base") &&
-        branch=$(jq -ce '.protection.required_status_checks.contexts
+        branch=$(jq -ces 'select(length == 1) | .[0].protection.required_status_checks.contexts
             | select(type == "array" and all(.[]; type == "string"))' <<< "$raw" 2> /dev/null) ||
         { _gate_bypass_refuse "could not read the protection of $base"; return 1; }
     raw=$(_gate_bypass_api --paginate "repos/$repo/commits/$head/check-runs?per_page=100") &&
