@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 264
+# codeo-template: 266
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -1031,13 +1031,14 @@ abs_path_env() {
     export "$1=$PWD/$v"
 }
 
-# engine_resolve <flag-or-empty>: set engine to claude or agy and export CODEO_HOST_MODE with it. The first of these
-# that is non-empty wins: the --engine value, CODEO_HOST_MODE, the engine codeo engine saved in the home directory;
+# engine_resolve <flag-or-empty> [--quiet]: set engine to claude or agy and export CODEO_HOST_MODE with it. The first
+# non-empty value wins: the --engine flag, CODEO_HOST_MODE, or the engine codeo engine saved in the home directory;
 # with none, agy when ANTIGRAVITY_AGENT or ANTIGRAVITY_CONVERSATION_ID is set, or agy is on PATH and claude is not,
-# else claude. Any other value exits 2. codeo-container.sh hands agy on to the container's scripts, never to a shell.
+# else claude. Any other value exits 2. --quiet suppresses only the informational PATH-fallback notice (errors still
+# print). codeo-container.sh hands agy on to the container's scripts, never to a shell.
 engine=""
 engine_resolve() {
-    local v=$1 from=--engine d
+    local v=$1 quiet=${2:-} from=--engine d
     if [[ -z "$v" ]]; then v=${CODEO_HOST_MODE:-} from=CODEO_HOST_MODE; fi
     if [[ -z "$v" ]]; then
         d=$(home_dir 2>/dev/null) || d=""
@@ -1052,7 +1053,7 @@ engine_resolve() {
             { command -v agy >/dev/null 2>&1 && ! command -v claude >/dev/null 2>&1; }; then
             v=agy
             # The one engine nobody asked for, so it is said; the export below keeps it to once a run.
-            [[ -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} ]] ||
+            [[ -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-} || "$quiet" == --quiet ]] ||
                 echo "codeo: engine: agy, because agy is on PATH and claude is not; to choose, run: codeo engine claude|agy" >&2
         fi
     fi
@@ -1743,9 +1744,9 @@ DESCRIPTION
   names one). A container labelled for another login is not listed, and a container's repository label is not read. TREE and BRANCH are read
   inside a running container of yours; a sandbox's BRANCH is read from its clone and its TREE is -, since the
   clone belongs to the sandbox; a worktree's are read from its directory. Both are - for any other. Apart from a pool's
-  workers, which codeo-pool.sh lists, it needs neither the scripts nor a download, and it starts nothing: it reads docker and sbx and the files they hold. Docker or sbx
-  failing to list is reported on stderr and what the other shows is still printed; a failure to list worktrees is
-  silent. A detail that cannot be read prints - and does not change the exit status.
+  workers, which codeo-pool.sh lists, it needs neither the scripts nor a download, and it starts nothing: it reads docker, sbx, worktrees and the files they hold. Docker, sbx or
+  worktrees failing to list is reported on stderr, what the others show is still printed, and the exit status is 1.
+  A detail that cannot be read prints - and does not change the exit status.
 
   --verbose adds IMAGE, FRESH (match, mismatch, unverifiable, other-route or no-dockerfile, from image-check.sh
   run in a running container), RESOURCES (CPU and memory from one docker stats call) and LOCK (the workspace lock,
@@ -1767,7 +1768,7 @@ OPTIONS
 
 EXIT STATUS
   0  success
-  1  docker, sbx or a pool worker could not list, or neither docker nor sbx is installed and there is
+  1  docker, sbx, worktrees or a pool worker could not list, or neither docker nor sbx is installed and there is
      no pool to query and no worktree directory
   2  usage error
 
@@ -3964,10 +3965,10 @@ list_row() {
 # exec into a running container of the caller's. The caller's home container is first, then containers by
 # number, then unowned containers, then sandboxes, then (--verbose) the caller's workspace volumes that have no
 # container, as kind volume rows with STATE no container (one docker volume ls). Needs neither the scripts nor a
-# download. A missing program is skipped; both programs missing is an error. A program that is installed but fails
-# to list is reported on stderr, what the other shows is still printed, and the exit status is 1. Nothing is started,
-# stopped or fetched, and nothing runs in a container that is not running or not the caller's: its TREE and BRANCH are
-# "-", and its state is paused or restarting when docker says so, else stopped.
+# download. A missing program is skipped; both programs missing (with no pool or active worktrees) is an error. Docker,
+# sbx or worktrees failing to list is reported on stderr, what the others show is still printed, and the exit status is
+# 1. Nothing is started, stopped or fetched, and nothing runs in a container that is not running or not the caller's:
+# its TREE and BRANCH are "-", and its state is paused or restarting when docker says so, else stopped.
 # list_pool_has_hosts: succeed when this host is a pool controller with at least one host in pool.conf.
 list_pool_has_hosts() {
     local conf line
@@ -4014,20 +4015,37 @@ cmd_list() {
     fi
     local listing names name state status agent n rows="" failed=0 sbx slug owner kind ws info dir i l
     local img owner_l repo_l kind_l mounts res b m row detail hdr running="" wt_script="" wt_out=""
+    local wt_failed=0 wt_err="" wt_errf=""
     local -a kept=() pre=() lines=() stats=() f=() mt=()
     if wt_script=$(worktree_script_path 2>/dev/null); then
         local -a wargs=(list --pool-rows)
         ((verbose)) && wargs+=(--verbose)
-        wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>/dev/null </dev/null) || wt_out=""
+        if wt_errf=$(mktemp "${TMPDIR:-/tmp}/@CODENAME@-wt-err.XXXXXX" 2>/dev/null); then
+            trap 'prog_spin_stop; [[ -z "${wt_errf:-}" ]] || rm -f "$wt_errf"' EXIT
+            trap 'prog_spin_stop; [[ -z "${wt_errf:-}" ]] || rm -f "$wt_errf"; exit 130' INT
+            trap 'prog_spin_stop; [[ -z "${wt_errf:-}" ]] || rm -f "$wt_errf"; exit 143' TERM
+            if ! wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>"$wt_errf" </dev/null); then
+                wt_err=$(cat "$wt_errf" 2>/dev/null || true)
+                [[ -n "$wt_err" ]] || wt_err=$wt_out
+                wt_out=""
+                wt_failed=1
+            fi
+            rm -f "$wt_errf"
+            prog_trap_default
+        elif ! wt_out=$(CODEO_PROJECT_CODENAME="$proj_codename" CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/$proj_repo_slug.git}" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" "${wargs[@]}" 2>&1 </dev/null); then
+            wt_err=$wt_out
+            wt_out=""
+            wt_failed=1
+        fi
     fi
     local wt_active=0 wt_root_d
     if [[ -n "$wt_script" ]] && command -v git >/dev/null 2>&1; then
         wt_root_d=${CODEO_WORKTREE_ROOT:-$(home_dir 2>/dev/null)/worktrees}
-        if [[ -n "$wt_out" || "$pool_rows" == 1 || ( -n "$wt_root_d" && -d "$wt_root_d" ) ]]; then
+        if [[ -n "$wt_out" || "$wt_failed" == 1 || "$pool_rows" == 1 || ( -n "$wt_root_d" && -d "$wt_root_d" ) ]]; then
             wt_active=1
         fi
     fi
-    command -v docker >/dev/null 2>&1 || ((wt_active)) || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
+    command -v docker >/dev/null 2>&1 || ((wt_active || wt_failed)) || ((!pool_rows && pooled)) || { ((!pool_rows)) && sbx_prog >/dev/null; } ||
         die "neither docker nor sbx is installed: nothing to list"
     if ((!pool_rows)) && ((verbose || pooled)); then
         prog_transient_start "probing containers and pool hosts..."
@@ -4195,7 +4213,10 @@ cmd_list() {
             fi
         fi
     fi
-    if [[ -n "$wt_out" ]]; then
+    if ((wt_failed)); then
+        warn_listing "worktrees" "$wt_err"
+        failed=1
+    elif [[ -n "$wt_out" ]]; then
         while IFS= read -r l; do
             [[ -n "$l" ]] || continue
             row=$l
@@ -4988,17 +5009,18 @@ upd_agy_plugin_ver() {
 }
 
 # upd_sync_plugin <tag>: bring the host codeo plugin into line with <tag> in each of Claude Code and agy that is
-# installed on the host and already has codeo at a different version. On a single-engine host, the downloaded
-# installer runs once with no --engine and no CODEO_HOST_MODE and never fails the CLI update. When both engines
-# have codeo installed, each stale engine runs its own installer invocation (--engine claude, then --engine agy)
-# so a failure in one does not stop the other; the output names which engine updated and which failed, and
-# upd_plugin_failed=1 makes cmd_update exit non-zero without rolling back the CLI update. Under --check, reports
-# what would update and sets upd_extra_changes=1 without writing.
+# installed on the host and already has codeo at a different version. Always passes --engine (claude or agy) for
+# each stale engine, with no CODEO_HOST_MODE, so a current or absent engine is never touched (e.g. a project-scope
+# Claude install is never duplicated at user scope when only agy is stale). On a single-engine host, a failure
+# never fails the CLI update. When both engines have codeo installed, each stale engine runs its own installer
+# invocation (--engine claude, then --engine agy) so a failure in one does not stop the other; the output names
+# which engine updated and which failed, and upd_plugin_failed=1 makes cmd_update exit non-zero without rolling
+# back the CLI update. Under --check, reports what would update and sets upd_extra_changes=1 without writing.
 upd_extra_changes=0
 upd_plugin_failed=0
 upd_home_c=""
 upd_sync_plugin() {
-    local tag=$1 cur_raw agy_raw cur agy both_engines=0 want what inst out rc=0 last got want_hash
+    local tag=$1 cur_raw agy_raw cur agy both_engines=0 want what eng inst out rc=0 last got want_hash
     [[ -z "$upd_cli_only" && "$(upd_mode)" == releases && -n "$tag" ]] || return 0
     cur_raw=$(upd_host_plugin_ver)
     agy_raw=$(upd_agy_plugin_ver)
@@ -5015,8 +5037,16 @@ upd_sync_plugin() {
         [[ -z "$agy" ]] || upd_say "$(upd_paint get "Would update host agy plugin") v$agy → $tag"
         return 0
     fi
-    what="Claude plugin"
-    [[ -n "$cur" ]] || what="agy plugin"
+    if [[ -n "$cur" && -n "$agy" ]]; then
+        what="plugins"
+        eng=both
+    elif [[ -n "$cur" ]]; then
+        what="Claude plugin"
+        eng=claude
+    else
+        what="agy plugin"
+        eng=agy
+    fi
     [[ -n "$upd_quiet" ]] || prog_transient_start "updating host $what to $tag..."
     inst=$upd_tmp/install.sh
     if ! upd_fetch install.sh "$inst" || [[ ! -s "$inst" || "$(head -c2 "$inst")" != "#!" ]]; then
@@ -5076,7 +5106,7 @@ upd_sync_plugin() {
         fi
         return 0
     fi
-    out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" 2>&1 </dev/null) || rc=$?
+    out=$(env -u CODEO_HOST_MODE bash "$inst" --plugin-only --version "$tag" --engine "$eng" 2>&1 </dev/null) || rc=$?
     prog_transient_clear
     if [[ $rc -eq 0 ]]; then
         if [[ -n "$cur" ]]; then
@@ -5568,7 +5598,7 @@ upd_self() {
 cmd_update() {
     upd_parse_args "$@"
     # Before upd_plugin_line and the home sync; a set CODEO_HOST_MODE is left to upd_plugin_root, as in cmd_gate.
-    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
+    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve "" ${upd_quiet:+--quiet}
     local dir self self_dir f name new_ver rc fnum=0 helpers_only=0
     if [[ "$proj_codename" != "$proj_builtin_codename" ]]; then helpers_only=1; fi
     upd_extra_changes=0
@@ -6915,9 +6945,9 @@ Apart from a pool's workers, which \fBcodeo\-pool.sh\fR lists,
 it needs no script (worktrees are listed only
 when \fBcodeo\-worktree.sh\fR is installed) and no download,
 and it starts nothing.
-Docker or sbx failing to list is reported on stderr
-and what the other shows is still printed;
-a failure to list worktrees is silent.
+Docker, sbx or worktrees failing to list is reported on stderr,
+what the others show is still printed,
+and the exit status is 1.
 A detail that cannot be read prints \fB\-\fR
 and does not change the exit status.
 .IP
@@ -7610,7 +7640,7 @@ Success.
 .B 1
 A failure: a refusal, a failed download or lookup,
 a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR,
-a failed proof of \fBdone\fR, or docker, sbx
+a failed proof of \fBdone\fR, or docker, sbx, worktrees
 or a pool host failing to list in \fBcodeo list\fR or \fBcodeo ls\fR,
 which still prints what it can
 (also when neither docker nor sbx is installed

@@ -6,6 +6,8 @@
 #   run.test.sh
 #       Exits non-zero and names the first failing case; prints "all cases passed" otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
@@ -42,6 +44,21 @@ out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN
 # Every other CODEO_* variable is dropped too; the runner's own CODEO_TEST_JOBS stays.
 printf '#!/usr/bin/env bash\nleak=$(compgen -e | grep "^CODEO_" | grep -v "^CODEO_TEST_JOBS$" || true)\n[[ -z $leak ]] || { echo "leaked: $leak"; exit 1; }\n' > "$scratch/tests/delta.test.sh"
 out=$(CODEO_SBX=true CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_TEST_JOBS=1 bash "$runner" delta 2>&1) || fail "host CODEO_* variables must not reach the tests: $out"
+
+# Caller git config and repo-override variables never reach the tests; GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1 are set (#624).
+cat > "$scratch/tests/gitiso.test.sh" <<'GITISO'
+#!/usr/bin/env bash
+[[ "${GIT_CONFIG_GLOBAL:-}" == /dev/null ]] || { echo "GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-unset}"; exit 1; }
+[[ "${GIT_CONFIG_NOSYSTEM:-}" == 1 ]] || { echo "GIT_CONFIG_NOSYSTEM=${GIT_CONFIG_NOSYSTEM:-unset}"; exit 1; }
+for v in GIT_CONFIG GIT_CONFIG_SYSTEM GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_DIR GIT_WORK_TREE GIT_AUTHOR_NAME; do
+    [[ -z ${!v+set} ]] || { echo "leaked $v"; exit 1; }
+done
+GITISO
+out=$(GIT_CONFIG=/tmp/x GIT_CONFIG_GLOBAL=/tmp/x GIT_CONFIG_SYSTEM=/tmp/x GIT_CONFIG_NOSYSTEM=0 \
+    GIT_CONFIG_PARAMETERS="'core.autocrlf=true'" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Wrong \
+    GIT_DIR=/tmp/x GIT_WORK_TREE=/tmp/x GIT_AUTHOR_NAME=Wrong bash "$runner" gitiso 2>&1) \
+    || fail "caller git config variables must not reach the tests: $out"
+rm -f "$scratch/tests/gitiso.test.sh"
 
 # Several patterns run the union of the files they select, each file once; one that selects nothing is an error.
 printf '#!/usr/bin/env bash\necho one >> "%s"\n' "$scratch/multi-ran" > "$scratch/tests/mone.test.sh"

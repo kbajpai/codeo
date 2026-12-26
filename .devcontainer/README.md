@@ -264,7 +264,7 @@ Ask `codeo` for help three ways: `codeo --help` (or `codeo -h`) prints the overv
 
 | Command | Long form | What it does |
 |---|---|---|
-| `codeo home [--rebuild] [--verbose]` | `bash codeo-container.sh home [--rebuild]` | Opens the home container; controller or unconfigured host only. |
+| `codeo home [--rebuild] [--verbose] [--engine claude\|agy]` | `bash codeo-container.sh home [--rebuild]` | Opens the home container; controller or unconfigured host only. |
 | `codeo issue <N> [<branch>] [--rebuild] [--container\|--sandbox] [--engine claude\|agy] [--yes] [--verbose] [--allow-privileged] [--override <words>]` | `bash codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--allow-privileged] [--override <words>]` | Opens the issue container `codeo-<owner>-<N>`, or the issue's sandbox with `--sandbox` or when the saved default is a sandbox. Reads optional `container.*` settings (resource limits, ports, `envFile`, shared `cacheVolumes`, privileged options gated on `privileged.json` or `--allow-privileged`, and per-issue `composeFile` sidecars) strictly from the committed base branch. |
 | `codeo shell home` or `codeo shell <N> [--container\|--sandbox] [--override <words>]` | `bash codeo-container.sh shell home` or `shell <N> [--override <words>]` | Opens a shell in the home container, or in the issue's container or sandbox. |
 | `codeo open home` or `codeo open <N> [--container\|--sandbox] [--override <words>]` | `bash codeo-container.sh open home` or `open <N> [--override <words>]`; `bash codeo-sandbox.sh open <N>` | Opens the home container, or the issue's container or sandbox, in VS Code; a container opens attached, at its clone folder, in one window load. |

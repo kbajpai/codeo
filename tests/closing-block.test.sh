@@ -2,6 +2,8 @@
 # Every skill ends with the closing block docs/handoff.md defines, so each SKILL.md must cite it,
 # and the section it cites must exist with the three labels the block is made of.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 status=0

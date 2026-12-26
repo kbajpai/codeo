@@ -7,6 +7,8 @@
 #       Exits non-zero naming each tracked file and line that matches a forbidden word; prints
 #       "all cases passed" otherwise. Add a word to `forbidden` when a new project starts using codeo.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"

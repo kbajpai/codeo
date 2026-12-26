@@ -30,6 +30,8 @@
 # Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
 # line per problem and exits 1 otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 # The developer's own engine selection (the suite may run inside agy) must not reach any case; a case that wants one sets it.
 unset CODEO_HOST_MODE CODEO_AGY_PLUGINS_DIR ANTIGRAVITY_AGENT ANTIGRAVITY_CONVERSATION_ID

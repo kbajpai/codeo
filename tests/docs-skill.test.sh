@@ -6,6 +6,8 @@
 #
 #   bash tests/docs-skill.test.sh
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 skill="$repo/skills/docs/SKILL.md"

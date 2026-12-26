@@ -3,6 +3,8 @@
 # stand in. Run: bash tests/run.sh agy-spike-fixtures
 # shellcheck disable=SC2016  # the bash -c bodies are single-quoted on purpose
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 fx="$here/fixtures/agy"
 script="$fx/spike-capture.sh"

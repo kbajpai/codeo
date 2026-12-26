@@ -8,6 +8,8 @@
 #   inventory-pin.test.sh
 #       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
@@ -28,7 +30,7 @@ new_repo() {
     local r="$scratch_root/$1"
     mkdir -p "$r/docs" "$r/tests/fixtures"
     cp "$src/docs/skills-inventory.md" "$r/docs/"
-    cp "$src/tests/inventory.test.sh" "$r/tests/"
+    cp "$src/tests/inventory.test.sh" "$src/tests/git-env.sh" "$r/tests/"
     cp "$src/tests/fixtures/skills-inventory.rules.sha256" "$r/tests/fixtures/"
     git -C "$r" init -q -b main
     git -C "$r" add -A

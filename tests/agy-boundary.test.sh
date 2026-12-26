@@ -10,6 +10,8 @@
 # The variables the library sets (boundary_*) are not visible to shellcheck here.
 # shellcheck disable=SC2154
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 # Mode assertions below (755 / 750) assume a 022 umask rather than a host's 002 umask.
 umask 022
 

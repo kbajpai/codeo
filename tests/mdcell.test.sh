@@ -4,6 +4,8 @@
 #   mdcell.test.sh
 #       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 lib=$repo/lib/mdcell.sh

@@ -10,6 +10,8 @@
 # Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
 # line per problem and exits 1 otherwise.
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 serve="$repo/.devcontainer/codeo-serve.sh"
@@ -189,6 +191,7 @@ cat >"$scratch/home/codeo-container.sh" <<'STUB'
 echo "codeo-container.sh $*" >>"$SERVE_CALLS"
 echo "env REPO=${CODEO_REPO_URL-unset} CONTEXT=${CODEO_CONTEXT-} CHECKOUT=${CODEO_CHECKOUT-} TRACK=${CODEO_TRACK-} HOST=${CODEO_HOST-} OWNER=${CODEO_OWNER-unset}" >>"$SERVE_CALLS"
 echo "trackhost=${CODEO_TRACK_HOST-unset}" >>"$SERVE_CALLS"
+echo "host_mode=${CODEO_HOST_MODE-unset}" >>"$SERVE_CALLS"
 echo "env HOSTMODE=${CODEO_HOST_MODE-unset} VERBOSE=${CODEO_VERBOSE-unset}" >>"$SERVE_CALLS"
 if read -r _; then echo "stdin=data" >>"$SERVE_CALLS"; else echo "stdin=eof" >>"$SERVE_CALLS"; fi
 cat "$SERVE_CTL/container_out" 2>/dev/null || true
@@ -491,7 +494,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker_env2 ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^host_mode=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker_env2 ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -502,11 +505,12 @@ t_start_container_gets_the_service_repo_and_a_clean_env() {
     : >"$SERVE_CTL/lock"
     : >"$calls"
     rc=0
-    CODEO_CONTEXT=/evil CODEO_CHECKOUT=/evil CODEO_TRACK=/evil CODEO_HOST=/evil CODEO_REPO_URL=https://evil.invalid/x.git \
+    CODEO_CONTEXT=/evil CODEO_CHECKOUT=/evil CODEO_TRACK=/evil CODEO_HOST=/evil CODEO_HOST_MODE=agy CODEO_REPO_URL=https://evil.invalid/x.git \
         SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
     grep -qx 'env REPO=https://example.invalid/codeo.git CONTEXT= CHECKOUT= TRACK= HOST= OWNER=unset' "$calls" || fail "container script env: $(grep '^env ' "$calls")"
+    grep -qx 'host_mode=unset' "$calls" || fail "container script host_mode: $(grep '^host_mode=' "$calls")"
     grep -q '^git_env ' "$calls" || fail "no git call"
     ! grep -qv -e GIT_TERMINAL_PROMPT=0 <(grep "^git_env " "$calls") || fail "git ran without GIT_TERMINAL_PROMPT=0"
 }
@@ -2793,6 +2797,38 @@ t_start_accepts_engine_and_verbose_and_clears_inherited_env() {
     done
 }
 
+t_start_drops_stray_host_mode() {
+    local m
+    for m in agy claude; do
+        : >"$SERVE_CTL/lock"
+        : >"$calls"
+        rc=0
+        CODEO_HOST_MODE=$m SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+            PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+        [[ "$rc" == 0 ]] || fail "start ($m): rc=$rc err=$(<"$scratch/err")"
+        grep -qx 'host_mode=unset' "$calls" || fail "start ($m): CODEO_HOST_MODE leaked: $(grep '^host_mode=' "$calls")"
+    done
+    # start-worktree also drops a stray CODEO_HOST_MODE
+    cat >"$scratch/home/codeo-worktree.sh" <<'WTSTUB'
+#!/bin/bash
+if [[ "$1" == issue ]]; then
+    echo "wt_host_mode=${CODEO_HOST_MODE-unset}" >>"$SERVE_CALLS"
+    exit 0
+elif [[ "$1" == status ]]; then
+    echo "serve: codeo-5 running lock taken"
+    exit 0
+fi
+WTSTUB
+    chmod +x "$scratch/home/codeo-worktree.sh"
+    : >"$calls"
+    rc=0
+    CODEO_HOST_MODE=agy SSH_ORIGINAL_COMMAND="start-worktree 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    rm -f "$scratch/home/codeo-worktree.sh"
+    [[ "$rc" == 0 ]] || fail "start-worktree: rc=$rc err=$(<"$scratch/err")"
+    grep -qx 'wt_host_mode=unset' "$calls" || fail "start-worktree: CODEO_HOST_MODE leaked: $(<"$calls")"
+}
+
 cases=(
     t_start_accepts_engine_and_verbose_and_clears_inherited_env
     t_f27_install_uninstall_legacy_worker_reads_as_worker
@@ -2989,6 +3025,7 @@ cases=(
     t_check_on_an_unconfigured_host
     t_check_reports_a_second_codeo_serve_line_on_a_controller
     t_serve_default_home_xdg_and_legacy_precedence
+    t_start_drops_stray_host_mode
 )
 
 for current in "${cases[@]}"; do

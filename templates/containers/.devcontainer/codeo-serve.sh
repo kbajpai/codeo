@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 75
+# codeo-template: 76
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -542,7 +542,7 @@ do_start() {
     trap '' HUP PIPE
     set +e
     # The repository is the one serve.conf names (the one the branch was checked against); anything inherited that could
-    # redirect the build or the tracking is dropped.
+    # redirect the build, the tracking or the engine is dropped.
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional words are validated tokens

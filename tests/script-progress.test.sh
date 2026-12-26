@@ -5,6 +5,8 @@
 #
 #   bash tests/script-progress.test.sh
 set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=portable-helpers.sh
@@ -366,7 +368,7 @@ STUB
     cat >"$d/run_tty.sh" <<DRV
 #!/usr/bin/env bash
 set -euo pipefail
-export PATH="$d/bin:\$PATH" HOME="$d/home"
+export PATH="$d/bin:\$PATH" HOME="$d/home" GIT_CONFIG_GLOBAL="$d/home/.gitconfig"
 export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
 unset NO_COLOR CODEO_PROGRESS
 cd "$d/proj"
@@ -393,7 +395,7 @@ DRV
     printf 'not markdown\n' >"$d/wclone/extra.txt"
     cat >"$d/run_pub_fail.sh" <<DRV
 #!/usr/bin/env bash
-export PATH="$d/bin:\$PATH" HOME="$d/home"
+export PATH="$d/bin:\$PATH" HOME="$d/home" GIT_CONFIG_GLOBAL="$d/home/.gitconfig"
 export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
 unset NO_COLOR CODEO_PROGRESS
 cd "$d/proj"
@@ -412,7 +414,7 @@ DRV
 
     # 3. Plain non-TTY stage: zero ANSI/CR, zero progress stderr.
     (
-        export HOME="$d/home"
+        export HOME="$d/home" GIT_CONFIG_GLOBAL="$d/home/.gitconfig"
         unset CODEO_PROGRESS NO_COLOR
         cd "$d/proj"
         "$bash_abs" "$repo/scripts/wiki.sh" stage "$d/stage" >"$d/out" 2>"$d/err"
