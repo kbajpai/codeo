@@ -42,6 +42,15 @@ The engineer asked for these to be noted for triage:
 - Later work: run `/codeo:doctor` on the host, where the `gate` checks skipped in the container are judged.
 - Later work: `main` now requires 1 approval with code-owner review and the repository has one collaborator; `codeo gate` merges without `--admin`, so its merge is expected to be blocked (not tried).
 
+### Footprint
+
+```
+files:      scripts/doctor.sh, tests/doctor-3.test.sh, tests/fixtures/doctor-lib.sh, docs/troubleshooting.md, docs/skills.md, docs/configuration.md, docs/plans/2026-12-26-doctor-solo-ruleset-review.md, docs/plans/2026-12-26-doctor-solo-approval-rule.md, changelog.d/**
+wiki:       none
+exclusive:  none
+sequenced:  beside #665 — docs/skills.md and glob:changelog.d/** (Q1); beside #677 — docs/configuration.md and glob:changelog.d/** (Q2)
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-26-doctor-solo-ruleset-review.md` (a scoped plan under `docs/plans`), approved by the engineer and left unstaged.
@@ -53,15 +62,6 @@ Plan: `docs/plans/2026-12-26-doctor-solo-ruleset-review.md` (a scoped plan under
 **Documentation.** `docs/troubleshooting.md` (the `ruleset-review` paragraph) and `changelog.d/676.md`.
 
 **Found while planning.** The live `main` ruleset now requires 1 approval with code-owner review, so this repository no longer reproduces the issue.
-
-### Footprint
-
-```
-files:      scripts/doctor.sh, tests/doctor-3.test.sh, tests/fixtures/doctor-lib.sh, docs/troubleshooting.md, docs/plans/2026-12-26-doctor-solo-ruleset-review.md, changelog.d/**
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 
