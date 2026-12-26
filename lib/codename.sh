@@ -29,7 +29,7 @@ codeo_derive_codename() {
 
 codeo_latest_release() {
     local t
-    t=$(git ls-remote --tags --refs "$1" 'v*' 2>/dev/null | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+    t=$(GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs "$1" 'v*' 2>/dev/null | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
     [[ -n $t ]] || return 1
     printf '%s\n' "$t"
 }
