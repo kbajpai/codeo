@@ -270,6 +270,18 @@ set_tip '| `qc:3:N1` | deferred | 2026-01-14 |
 assert_eq "open-n5-firm" "" "$(run open)"
 assert_eq "settle-n5-firm" "$(row 3)" "$(settle 3)"
 
+case_desc="row escapes pipes and newlines in cells and rejects malformed fingerprints or dates"
+out=$(cd "$REPO_WORK" && CODEO_TODAY=2026-01-02 bash "$script" row 'qc:15:N1' $'uses a | b\nand line 2' $'filed #9 | note\nline2' 2>"$scratch_root/rerr.txt")
+assert_eq "row escaped" '| `qc:15:N1` | uses a \| b and line 2 | filed #9 \| note line2 | 2026-01-02 |' "$out"
+set_tip "$out"
+assert_eq "escaped pipe row parsed as firm" "" "$(run open)"
+rc=0
+(cd "$REPO_WORK" && bash "$script" row 'qc:15|bad' 'item' 'file' 2026-01-02 >/dev/null 2>"$scratch_root/rerr.txt") || rc=$?
+assert_eq "pipe in fp rejected" 1 "$rc"
+rc=0
+(cd "$REPO_WORK" && CODEO_TODAY='2026-01-02 | evil' bash "$script" settle 5 >/dev/null 2>"$scratch_root/rerr.txt") || rc=$?
+assert_eq "pipe in CODEO_TODAY rejected by settle" 1 "$rc"
+
 case_desc="an unreachable origin is exit 1 and nothing on stdout"
 git -C "$REPO_WORK" remote set-url origin "$scratch_root/does-not-exist"
 rc=0

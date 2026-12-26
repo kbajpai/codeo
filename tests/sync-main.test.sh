@@ -194,6 +194,24 @@ assert_eq "second run: exit" 0 "$status"
 assert_eq "second run: stdout" "sync-main: the branch already contains origin/develop" "$out"
 base=main
 
+setup
+case_desc="clean merge reports plugin.ref and plugin.sha bumps on base"
+mkdir -p "$origin/.codeo"
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","plugin":{"repo":"kbajpai/codeo","ref":"v1.0.0","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}\n' > "$origin/.codeo/config.json"
+git -C "$origin" add .codeo/config.json
+git -C "$origin" commit -q -m "add plugin pin"
+git -C "$clone" fetch -q origin main
+rm -f "$clone/.codeo/config.json"
+git -C "$clone" checkout -q -B feat/x origin/main
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main","plugin":{"repo":"kbajpai/codeo","ref":"v1.1.0","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}\n' > "$origin/.codeo/config.json"
+git -C "$origin" add .codeo/config.json
+git -C "$origin" commit -q -m "bump plugin pin"
+run_sync
+assert_eq "exit" 0 "$status"
+assert_eq "stderr" "" "$err"
+assert_contains "reports ref bump" "plugin.ref: v1.0.0 -> v1.1.0" "$out"
+assert_contains "reports sha bump" "plugin.sha: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa -> bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" "$out"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

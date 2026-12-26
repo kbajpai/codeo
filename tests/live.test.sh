@@ -285,7 +285,24 @@ assert_eq "web" refs/heads/codeo-live/104/alice/web-abcdef01 "$(git -C "$origin"
 host_label=$({ hostname || uname -n; } 2>/dev/null | sed 's/[^A-Za-z0-9._-]/-/g')
 new_world; clone_with_lock 104 local
 run beat --force
-assert_eq "local" "refs/codeo/live/104/alice/$host_label" "$(refs)"
+local_ref=$(refs)
+if [[ ! $local_ref =~ ^refs/codeo/live/104/alice/${host_label:0:55}-[0-9a-f]{8}$ ]]; then
+    echo "FAIL: $case_desc — local ref missing physical-path hash: got [$local_ref]"
+    failures=$((failures + 1))
+fi
+other_local=$(clone_of "$origin")
+mkdir -p "$other_local/.codeo"
+printf 'issue:   104\nbranch:  feat/x\nstarted: 2026-11-15\nhost:    local\n' > "$other_local/.codeo/active"
+label1=$(cd "$clone" && CODEO_STATE_DIR="$clone/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label local' _ "$plugin")
+label2=$(cd "$other_local" && CODEO_STATE_DIR="$other_local/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label local' _ "$plugin")
+if [[ $label1 == "$label2" ]]; then
+    echo "FAIL: $case_desc — two local checkouts produced identical labels: [$label1]"
+    failures=$((failures + 1))
+fi
+ln -s "$clone" "$scratch_root/clone-link"
+label_link=$(cd "$scratch_root/clone-link" && CODEO_STATE_DIR="$scratch_root/clone-link/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label local' _ "$plugin")
+assert_eq "symlink to same checkout gets same physical-path label" "$label1" "$label_link"
+rm -f "$scratch_root/clone-link"
 new_world; clone_with_lock 104 container unknown
 run beat --force
 assert_eq "container, volume unknown" "refs/codeo/live/104/alice/$host_label" "$(refs)"
@@ -528,49 +545,51 @@ case_desc=list_hides_an_expired_signal_and_shows_it_again_inside_the_ttl
 new_world
 other=$(clone_of "$origin")
 now=$(date +%s)
-plant refs/codeo/live/1/old "$(signal 1 alice old container $((now - 1000)))"
-plant refs/codeo/live/2/young "$(signal 2 alice young container $((now - 800)))"
+plant refs/codeo/live/1/alice/old "$(signal 1 alice old container $((now - 1000)))"
+plant refs/codeo/live/2/alice/young "$(signal 2 alice young container $((now - 800)))"
 live "$other" fetch
 tsv=$(live "$other" list --tsv)
 assert_not_contains "1000 s hidden" "1"$'\t'alice "$tsv"
 assert_contains "800 s shown" "2"$'\t'alice$'\t'young "$tsv"
-plant refs/codeo/live/3/short "$(signal 3 alice short container $((now - 70)))"
-plant refs/codeo/live/4/fresh "$(signal 4 alice fresh container $((now - 30)))"
+plant refs/codeo/live/3/alice/short "$(signal 3 alice short container $((now - 70)))"
+plant refs/codeo/live/4/alice/fresh "$(signal 4 alice fresh container $((now - 30)))"
 live "$other" fetch
 tsv=$(CODEO_LIVE_TTL_SECONDS=60 live "$other" list --tsv)
 assert_not_contains "ttl 60 hides 70 s" "3"$'\t'alice "$tsv"
 assert_contains "ttl 60 shows 30 s" "4"$'\t'alice$'\t'fresh "$tsv"
 
-case_desc=list_treats_a_future_beat_as_age_0
-new_world
-other=$(clone_of "$origin")
-plant refs/codeo/live/5/ahead "$(signal 5 alice ahead local $(( $(date +%s) + 120 )))"
-live "$other" fetch
-assert_eq "age" "$(printf '5\talice\tahead\tlocal\t0')" "$(live "$other" list --tsv)"
-
-case_desc=list_skips_a_beat_further_ahead_than_the_ttl
+case_desc=list_treats_a_future_beat_within_60s_as_age_0_and_skips_over_60s
 new_world
 other=$(clone_of "$origin")
 now=$(date +%s)
-plant refs/codeo/live/5/far "$(signal 5 alice far local $((now + 1000)))"
-plant refs/codeo/live/6/near "$(signal 6 alice near local $((now + 120)))"
+plant refs/codeo/live/5/alice/ahead "$(signal 5 alice ahead local $((now + 45)))"
+plant refs/codeo/live/6/alice/too-far "$(signal 6 alice too-far local $((now + 65)))"
+live "$other" fetch
+assert_eq "only <=60s future beat listed at age 0" "$(printf '5\talice\tahead\tlocal\t0')" "$(live "$other" list --tsv)"
+
+case_desc=list_skips_a_beat_further_ahead_than_60s_or_ttl
+new_world
+other=$(clone_of "$origin")
+now=$(date +%s)
+plant refs/codeo/live/5/alice/far "$(signal 5 alice far local $((now + 1000)))"
+plant refs/codeo/live/6/alice/near "$(signal 6 alice near local $((now + 50)))"
 live "$other" fetch
 assert_eq "only the near one, age 0" "$(printf '6\talice\tnear\tlocal\t0')" "$(live "$other" list --tsv)"
-plant refs/codeo/live/7/over "$(signal 7 alice over local $((now + 100)))"
-plant refs/codeo/live/8/under "$(signal 8 alice under local $((now + 50)))"
+plant refs/codeo/live/7/alice/over "$(signal 7 alice over local $((now + 50)))"
+plant refs/codeo/live/8/alice/under "$(signal 8 alice under local $((now + 20)))"
 live "$other" fetch
-tsv=$(CODEO_LIVE_TTL_SECONDS=60 live "$other" list --tsv)
-assert_not_contains "ttl 60 hides +100 s" "7"$'\t'alice "$tsv"
-assert_contains "ttl 60 shows +50 s" "8"$'\t'alice$'\t'under "$tsv"
+tsv=$(CODEO_LIVE_TTL_SECONDS=30 live "$other" list --tsv)
+assert_not_contains "ttl 30 hides +50 s" "7"$'\t'alice "$tsv"
+assert_contains "ttl 30 shows +20 s" "8"$'\t'alice$'\t'under "$tsv"
 
 case_desc=list_cleans_hostile_fields_and_skips_unknown_hosts
 new_world
 other=$(clone_of "$origin")
 now=$(date +%s)
-plant refs/codeo/live/8/tabby "$(signal 8 "$(printf 'ev\til\033[31m@x')" "$(printf 'm\tach')" local "$now")"
-plant refs/codeo/live/9/evil "$(signal 9 alice evil evil "$now")"
-plant refs/codeo/live/10/bad "$(signal 12x alice bad local "$now")"
-plant refs/codeo/live/11/good "$(signal 11 alice good web "$now")"
+plant refs/codeo/live/8/ev-il--31m-x/m-ach "$(signal 8 "$(printf 'ev\til\033[31m@x')" "$(printf 'm\tach')" local "$now")"
+plant refs/codeo/live/9/alice/evil "$(signal 9 alice evil evil "$now")"
+plant refs/codeo/live/10/alice/bad "$(signal 12x alice bad local "$now")"
+plant refs/codeo/live/11/alice/good "$(signal 11 alice good web "$now")"
 live "$other" fetch
 tsv=$(live "$other" list --tsv)
 assert_eq "two signals survive" 1 "$(( $(grep -c . <<< "$tsv") == 2 ? 1 : 0 ))"
@@ -584,8 +603,8 @@ assert_contains "good signal kept" "11"$'\t'alice$'\t'good$'\t'web "$tsv"
 case_desc=list_skips_a_malformed_signal
 new_world
 other=$(clone_of "$origin")
-plant refs/codeo/live/6/nobeat "$(printf 'codeo live signal\n\nissue: 6\nuser: alice\nmachine: nobeat\nhost: local')"
-plant refs/codeo/live/7/soon "$(signal 7 alice soon local soon)"
+plant refs/codeo/live/6/alice/nobeat "$(printf 'codeo live signal\n\nissue: 6\nuser: alice\nmachine: nobeat\nhost: local')"
+plant refs/codeo/live/7/alice/soon "$(signal 7 alice soon local soon)"
 live "$other" fetch
 assert_eq "nothing listed" "" "$(live "$other" list --tsv)"
 live "$other" list > /dev/null
@@ -595,10 +614,10 @@ case_desc=list_skips_zero_padded_beat_and_issue_and_keeps_the_rest
 new_world
 other=$(clone_of "$origin")
 now=$(date +%s)
-plant refs/codeo/live/1/first "$(signal 1 alice first local "$now")"
-plant refs/codeo/live/2/badbeat "$(signal 2 alice badbeat local "0$now")"
-plant refs/codeo/live/2/badissue "$(signal 0104 alice badissue local "$now")"
-plant refs/codeo/live/3/last "$(signal 3 alice last local "$now")"
+plant refs/codeo/live/1/alice/first "$(signal 1 alice first local "$now")"
+plant refs/codeo/live/2/alice/badbeat "$(signal 2 alice badbeat local "0$now")"
+plant refs/codeo/live/2/alice/badissue "$(signal 0104 alice badissue local "$now")"
+plant refs/codeo/live/3/alice/last "$(signal 3 alice last local "$now")"
 live "$other" fetch
 rc=0
 tsv=$(live "$other" list --tsv) || rc=$?
@@ -703,12 +722,17 @@ other=$(clone_of "$origin")
 live "$other" fetch
 assert_eq "bob's row remains" "$(printf '12\tbob\tshared-vol')" "$(live "$other" list --tsv | cut -f1-3)"
 
-case_desc=old_layout_still_listed
+case_desc=list_ignores_mismatched_ref_paths_and_legacy_two_segment_refs
 new_world; clone_with_lock 12 container codeo-12
-plant refs/codeo/live/12/codeo-12 "$(signal 12 carol codeo-12 container "$(date +%s)")"
+now=$(date +%s)
+plant refs/codeo/live/12/codeo-12 "$(signal 12 carol codeo-12 container "$now")"
+plant refs/codeo/live/99/alice/box-a "$(signal 12 alice box-a container "$now")"
+plant refs/codeo/live/12/mallory/box-a "$(signal 12 alice box-a container "$now")"
+plant refs/codeo/live/12/alice/box-b "$(signal 12 alice box-a container "$now")"
+plant refs/codeo/live/12/Alice/box-a "$(signal 12 alice box-a container "$now")"
 other=$(clone_of "$origin")
 live "$other" fetch
-assert_eq "old row listed" "$(printf '12\tcarol\tcodeo-12')" "$(live "$other" list --tsv | cut -f1-3)"
+assert_eq "only exact ref-bound signal listed (case-insensitive login)" "$(printf '12\talice\tbox-a')" "$(live "$other" list --tsv | cut -f1-3)"
 
 case_desc=clear_leaves_old_layout_ref
 new_world; clone_with_lock 12 container codeo-12
@@ -778,8 +802,8 @@ assert_eq "both listed" "$(printf '104\talice\tweb-abcdef01\tweb\n105\talice\tco
 case_desc=fetch_survives_a_web_and_a_container_signal_with_equal_labels
 new_world
 now=$(date +%s)
-plant refs/codeo/live/104/same "$(signal 104 alice same container "$now")"
-plant refs/heads/codeo-live/104/same "$(signal 104 bob same web "$now")"
+plant refs/codeo/live/104/alice/same "$(signal 104 alice same container "$now")"
+plant refs/heads/codeo-live/104/bob/same "$(signal 104 bob same web "$now")"
 other=$(clone_of "$origin")
 rc=0; live "$other" fetch 2> /dev/null || rc=$?
 assert_eq "fetch exit" 0 "$rc"
@@ -789,7 +813,7 @@ assert_contains "web row" "$(printf '104\tbob\tsame\tweb')" "$tsv"
 
 case_desc=fetch_prunes_a_web_copy_the_old_refspec_left_in_refs_codeo_live
 new_world
-plant refs/heads/codeo-live/104/web-old "$(signal 104 bob web-old web "$(date +%s)")"
+plant refs/heads/codeo-live/104/bob/web-old "$(signal 104 bob web-old web "$(date +%s)")"
 other=$(clone_of "$origin")
 git -C "$other" fetch -q origin '+refs/heads/codeo-live/*:refs/codeo/live/*'
 live "$other" fetch

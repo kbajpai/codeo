@@ -55,6 +55,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/identity.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/time.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 # The dossier globs and git pathspecs below are relative to the repo root, not the caller's cwd.
 [[ -z $CODEO_PROJECT_ROOT ]] || cd "$CODEO_PROJECT_ROOT"
@@ -65,31 +66,39 @@ state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 
 say() { echo "lock: $*"; }
 
-# The park rule of claim.sh --stash-live (same regexes and trimming), read from the working tree:
+# The park rule of claim.sh --stash-live (same regexes, trimming, and fence-aware sections):
 # parked while the park headings in <dossier>/close.md outnumber the resume lines in <dossier>/init.md.
 park_re='^### Round [0-9]+ — (.+ — )?(stashed|abandoned)([^[:alnum:]].*)?$'
 resume_re='^- .* — resumed: by .* after the (stash|abandon) of '
 is_parked() {
     local parks=0 resumes=0
-    [[ ! -f $1/close.md ]] || parks=$(sed 's/[[:space:]]*$//' "$1/close.md" | grep -cE "$park_re" || true)
-    [[ ! -f $1/init.md ]] || resumes=$(sed 's/[[:space:]]*$//' "$1/init.md" | grep -cE "$resume_re" || true)
+    [[ ! -f $1/close.md ]] || parks=$(codeo_md_section_or_all Outcome < "$1/close.md" | sed 's/[[:space:]]*$//' | grep -cE "$park_re" || true)
+    [[ ! -f $1/init.md ]] || resumes=$(codeo_md_section_or_all Log < "$1/init.md" | sed 's/[[:space:]]*$//' | grep -cE "$resume_re" || true)
     ((parks > resumes))
 }
 
-# The issue whose init.md names <branch>: the live dossier at <state>/<N>/ first, else one
-# archived under done/ by close while its PR is open — but only an archive the base branch does
-# not have yet, since every branch carries the base branch's archive of issues long merged.
+# The issue whose init.md header table (before the first `## ` heading, ignoring fences) names <branch>:
+# the live dossier at <state>/<N>/ first, else one archived under done/ by close while its PR is open —
+# but only an archive the base branch does not have yet, since every branch carries the base branch's
+# archive of issues long merged.
 find_issue() {
-    local branch=$1 path re
-    # Anchored at column 0, as lock.sh reads the header table elsewhere: an indented line (a context
-    # map's) is never the row. The branch is escaped, since it may hold . / + and the like.
+    local branch=$1 path re pre
+    # Anchored at column 0 in the preamble: an indented line or anything in a fence/section never counts.
     re="^[|] Branch [|] \`$(printf '%s' "$branch" | sed 's/[][\.*^$+?(){}|]/\\&/g')\`"
-    mapfile -t found < <(grep -l -E "$re" "$state_rel"/[0-9]*/init.md 2>/dev/null || true)
+    for path in "$state_rel"/[0-9]*/init.md; do
+        [[ -f $path ]] || continue
+        pre=$(codeo_md_preamble < "$path")
+        if grep -qE "$re" <<<"$pre"; then found+=("$path"); fi
+    done
     if ((${#found[@]} == 0)); then
         git fetch -q origin "$base" 2>/dev/null || true
-        while IFS= read -r path; do
-            git cat-file -e "origin/$base:$path" 2>/dev/null || found+=("$path")
-        done < <(grep -l -E "$re" "$state_rel"/done/[0-9]*/init.md 2>/dev/null || true)
+        for path in "$state_rel"/done/[0-9]*/init.md; do
+            [[ -f $path ]] || continue
+            pre=$(codeo_md_preamble < "$path")
+            if grep -qE "$re" <<<"$pre"; then
+                git cat-file -e "origin/$base:$path" 2>/dev/null || found+=("$path")
+            fi
+        done
     fi
 }
 
@@ -101,22 +110,43 @@ stale_local() {
         ! git merge-base --is-ancestor "$branch" "$target"
 }
 
-same_login() { [[ ${1,,} == "${2,,}" ]]; }
+same_login() { [[ $(printf '%s' "$1" | tr '[:upper:]' '[:lower:]') == "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" ]]; }
 
-# recorded_override <file> <login>: succeeds when a line under ## Notes of <file> reads
-# `- <date> — override: <login> over unverified: "...` for this login (compared by same_login).
-# Fails closed: an unreadable file, no ## Notes or no such line is a failure. Writes nothing.
+# recorded_override <file> <login>: succeeds when a non-fenced line under `## Notes` of <file> reads
+# `- <YYYY-MM-DD> — override: <login> over unverified: "...` for this login (compared by same_login)
+# and its date is valid, not in the future, and within CODEO_OVERRIDE_TTL_DAYS (default 7) of today.
+# Fails closed: an unreadable file, no ## Notes, expired/future date, or no matching line fails.
 recorded_override() {
-    local file=$1 login=$2 lines=() l in_notes= re='^- [0-9-]+ — override: ([^ ]+) over unverified: "'
+    local file=$1 login=$2 notes l d d_epoch today now_epoch ttl_days
+    local re='^- ([0-9]{4}-[0-9]{2}-[0-9]{2}) — override: ([^ ]+) over unverified: "'
     [[ -f $file && -r $file ]] || return 1
-    mapfile -t lines < "$file" || return 1
-    for l in ${lines[@]+"${lines[@]}"}; do
-        if [[ $l == '## '* ]]; then
-            if [[ $l == '## Notes' ]]; then in_notes=1; else in_notes=; fi
-            continue
+    ttl_days=${CODEO_OVERRIDE_TTL_DAYS:-7}
+    [[ $ttl_days =~ ^[0-9]+$ ]] || ttl_days=7
+    today=${CODEO_TODAY:-$(date -u +%F)}
+    now_epoch=$(time_epoch_of_date "$today") || return 1
+    notes=$(codeo_md_section Notes < "$file") || return 1
+    while IFS= read -r l; do
+        if [[ $l =~ $re ]] && same_login "${BASH_REMATCH[2]}" "$login"; then
+            d=${BASH_REMATCH[1]}
+            time_valid_date "$d" || continue
+            d_epoch=$(time_epoch_of_date "$d") || continue
+            if ((d_epoch <= now_epoch && now_epoch - d_epoch <= ttl_days * 86400)); then
+                return 0
+            fi
         fi
-        if [[ -n $in_notes && $l =~ $re ]] && same_login "${BASH_REMATCH[1]}" "$login"; then return 0; fi
-    done
+    done <<<"$notes"
+    return 1
+}
+
+# write_active_atomic: writes stdin atomically to $CODEO_STATE_DIR/active via temp file + mv.
+write_active_atomic() {
+    local tmp
+    mkdir -p "$CODEO_STATE_DIR"
+    tmp=$(mktemp "$CODEO_STATE_DIR/.active.tmp.XXXXXX") || return 1
+    if cat > "$tmp" && mv -f "$tmp" "$CODEO_STATE_DIR/active"; then
+        return 0
+    fi
+    rm -f "$tmp"
     return 1
 }
 
@@ -156,8 +186,8 @@ verify_conflict() {
 # branch on origin, or no origin remote at all, means the local dossier; a branch on origin without
 # a dossier, or any other failure to reach origin, fails closed.
 check_owner() {
-    local n=$1 branch=$2 login=$3 type=$4 rc=0 src= p tmp owner date when assignees out ref nofh= ferr conflict
-    refusal= refused_owner= note=
+    local n=$1 branch=$2 login=$3 type=$4 rc=0 src= p tmp owner date when assignees out ref nofh= ferr conflict login_lc
+    refusal= refused_owner= note= owner_src= owner_origin_ref= owner_origin_path=
     [[ $type != unverified ]] || note="not independently verified: hosted web session"
     ref="refs/codeo/verify/$branch"
     if [[ $(git fetch -h 2>&1) == *write-fetch-head* ]]; then nofh=--no-write-fetch-head; fi
@@ -184,7 +214,13 @@ check_owner() {
                 rm -f "$tmp"; return 2
             fi
             for p in "$state_rel/$n/init.md" "$state_rel/done/$n/init.md"; do
-                if git show "$ref:$p" > "$tmp" 2>/dev/null; then src=origin; break; fi
+                if git show "$ref:$p" > "$tmp" 2>/dev/null; then
+                    src=origin
+                    owner_src=origin
+                    owner_origin_ref=$ref
+                    owner_origin_path=$p
+                    break
+                fi
             done
             if [[ -z $src ]]; then
                 refusal="codeo: could not check who owns #$n: no dossier on origin's $branch"
@@ -196,6 +232,7 @@ check_owner() {
         fi
     fi
     if [[ -z $src ]]; then
+        owner_src=local
         p=$(local_init "$n")
         if [[ -n $p ]]; then cp "$p" "$tmp"; fi
         note="${note:+$note; }branch not on origin: read the local dossier"
@@ -215,7 +252,8 @@ check_owner() {
         refusal="codeo: could not check who owns #$n: cannot read the issue's assignees"
         return 2
     fi
-    if [[ -n $assignees ]] && ! jq -e --arg l "${login,,}" '.assignees | map(ascii_downcase) | index($l)' <<< "$out" >/dev/null; then
+    login_lc=$(printf '%s' "$login" | tr '[:upper:]' '[:lower:]')
+    if [[ -n $assignees ]] && ! jq -e --arg l "$login_lc" '.assignees | map(ascii_downcase) | index($l)' <<< "$out" >/dev/null; then
         refused_owner=${owner:-$assignees}
         if [[ -n $owner ]] && same_login "$owner" "$login"; then
             refusal="codeo: #$n is assigned to $assignees, not $login, though you are its recorded owner — add yourself: github.sh issue assignee-add $n $login"
@@ -231,18 +269,57 @@ check_owner() {
     return 0
 }
 
-# Appends one override line to the local dossier's ## Notes (created before ## Outcome when absent).
+# Appends one override line to the local dossier's ## Notes (created before ## Outcome when absent),
+# ignoring headings inside fenced code blocks.
 record_override() {
-    local file=$1 line=$2 i notes=-1 outcome=-1 end lines=()
+    local file=$1 line=$2 i notes=-1 outcome=-1 end lines=() fch= flen=0 r ch n rest
     mapfile -t lines < "$file"
     for i in "${!lines[@]}"; do
+        r=${lines[i]%$'\r'}
+        r=${r#   }; r=${r#  }; r=${r# }
+        # Track CommonMark fences so headings inside code blocks are never matched.
+        if [[ -z $fch ]]; then
+            if [[ $r =~ ^(\`{3,}|~{3,})(.*)$ ]]; then
+                ch=${BASH_REMATCH[1]:0:1}
+                n=${#BASH_REMATCH[1]}
+                rest=${BASH_REMATCH[2]}
+                if [[ $ch == '~' || $rest != *'`'* ]]; then
+                    fch=$ch flen=$n
+                    continue
+                fi
+            fi
+        else
+            if [[ $r =~ ^(${fch}{3,})[[:space:]]*$ && ${#BASH_REMATCH[1]} -ge $flen ]]; then
+                fch= flen=0
+            fi
+            continue
+        fi
         if [[ ${lines[i]} == '## Notes' && $notes -lt 0 ]]; then notes=$i; fi
         if [[ ${lines[i]} == '## Outcome' && $outcome -lt 0 ]]; then outcome=$i; fi
     done
     {
         if ((notes >= 0)); then
             end=${#lines[@]}
+            fch= flen=0
             for ((i = notes + 1; i < ${#lines[@]}; i++)); do
+                r=${lines[i]%$'\r'}
+                r=${r#   }; r=${r#  }; r=${r# }
+                if [[ -z $fch ]]; then
+                    if [[ $r =~ ^(\`{3,}|~{3,})(.*)$ ]]; then
+                        ch=${BASH_REMATCH[1]:0:1}
+                        n=${#BASH_REMATCH[1]}
+                        rest=${BASH_REMATCH[2]}
+                        if [[ $ch == '~' || $rest != *'`'* ]]; then
+                            fch=$ch flen=$n
+                            continue
+                        fi
+                    fi
+                else
+                    if [[ $r =~ ^(${fch}{3,})[[:space:]]*$ && ${#BASH_REMATCH[1]} -ge $flen ]]; then
+                        fch= flen=0
+                    fi
+                    continue
+                fi
                 if [[ ${lines[i]} == '## '* ]]; then end=$i; break; fi
             done
             while ((end - 1 > notes)) && [[ -z ${lines[end - 1]} ]]; do end=$((end - 1)); done
@@ -261,17 +338,33 @@ record_override() {
     } > "$file.tmp.$$" && mv "$file.tmp.$$" "$file"
 }
 
+# is_live_confirmed <file> <issue> <user> <machine> <now> <ttl>: succeeds when <file> has a fresh
+# (non-expired, timestamped) confirmation entry for (<issue>, <user>, <machine>).
+is_live_confirmed() {
+    local file=$1 n=$2 u=$3 m=$4 now=$5 ttl=$6 fn fu fm fts
+    [[ -f $file ]] || return 1
+    while IFS=$'\t' read -r fn fu fm fts; do
+        [[ $fn == "$n" && $fu == "$u" && $fm == "$m" ]] || continue
+        [[ $fts =~ ^[0-9]+$ ]] || continue
+        if ((now - fts <= ttl && fts - now <= 60)); then return 0; fi
+    done < "$file"
+    return 1
+}
+
 # Sets live_rows (user<TAB>machine<TAB>host<TAB>age) to the other sessions live on <issue> that this
-# checkout has not confirmed, or live_unreadable when live.sh could not say.
+# checkout has not confirmed (or whose confirmation expired), or live_unreadable when live.sh could not say.
 pending_live() {
-    local n=$1 out confirmed u m h a
+    local n=$1 out confirmed u m h a now ttl
     live_rows=()
     live_unreadable=
     out=$(bash "$CODEO_PLUGIN_ROOT/scripts/live.sh" others 2>/dev/null) || { live_unreadable=1; return 0; }
     confirmed=$(git rev-parse --git-path codeo-live-confirmed)
+    now=$(date -u +%s)
+    ttl=${CODEO_LIVE_CONFIRMED_TTL_SECONDS:-86400}
+    [[ $ttl =~ ^[0-9]+$ ]] || ttl=86400
     while IFS=$'\t' read -r u m h a; do
         [[ -n $u && -n $m ]] || continue
-        if [[ -f $confirmed ]] && grep -qxF -- "$n"$'\t'"$u"$'\t'"$m" "$confirmed"; then continue; fi
+        if is_live_confirmed "$confirmed" "$n" "$u" "$m" "$now" "$ttl"; then continue; fi
         live_rows+=("$u"$'\t'"$m"$'\t'"$h"$'\t'"$a")
     done <<< "$out"
 }
@@ -286,17 +379,18 @@ report_live() {
     done
 }
 
-# For each pending session: a confirmed: line in the dossier's ## Notes, and its entry in the confirmed file.
+# For each pending session: a confirmed: line in the dossier's ## Notes, and its timestamped entry in the confirmed file.
 record_confirmed() {
-    local n=$1 login=$2 file=$3 words=$4 r u m h a confirmed line
+    local n=$1 login=$2 file=$3 words=$4 r u m h a confirmed line now
     words=${words//$'\r\n'/ }; words=${words//$'\r'/ }; words=${words//$'\n'/ }
     confirmed=$(git rev-parse --git-path codeo-live-confirmed)
+    now=$(date -u +%s)
     for r in ${live_rows[@]+"${live_rows[@]}"}; do
         IFS=$'\t' read -r u m h a <<< "$r"
         line="- $(date -u +%Y-%m-%d) — confirmed: $login alongside $u on $m: \"$words\""
         record_override "$file" "$line"
         echo "$line"
-        printf '%s\t%s\t%s\n' "$n" "$u" "$m" >> "$confirmed"
+        printf '%s\t%s\t%s\t%s\n' "$n" "$u" "$m" "$now" >> "$confirmed"
     done
 }
 
@@ -359,17 +453,23 @@ verify() {
         return 1
     fi
 
-    # --recorded-override: the unverified refusal alone is lifted by an override this login already
-    # recorded in the local init.md; it writes nothing, and a version refusal still stops here.
+    # --recorded-override: the unverified refusal alone is lifted by a non-expired override this login
+    # already recorded on origin/<branch>'s init.md (never solely a local uncommitted init.md); it
+    # writes nothing, and a version refusal still stops here.
     if [[ -n $recorded && -z $have_override && $refused_owner == unverified && $refusal == *"is not verified (hosted web session)"* ]]; then
         if skew=$(version_skew "$n"); then
             echo "$skew" >&2
             return 1
         fi
-        file=$(local_init "$n")
-        if [[ -n $file ]] && recorded_override "$file" "$login"; then
-            say "verified #$n as $login (by recorded override)"
-            return 0
+        if [[ $owner_src == origin && -n $owner_origin_ref && -n $owner_origin_path ]]; then
+            local tmp_ov
+            tmp_ov=$(mktemp)
+            if git show "$owner_origin_ref:$owner_origin_path" > "$tmp_ov" 2>/dev/null && recorded_override "$tmp_ov" "$login"; then
+                rm -f "$tmp_ov"
+                say "verified #$n as $login (by recorded override)"
+                return 0
+            fi
+            rm -f "$tmp_ov"
         fi
     fi
 
@@ -424,7 +524,12 @@ verify() {
 # printing nothing, when there is no stamp, none is newer, or this codeo's own version is unreadable or not X.Y.Z.
 version_skew() {
     local n=$1 mine stamp newest= cmp unreadable= file
-    codeo_version_stampable && mine=$(codeo_version) || return 1
+    if ! codeo_version_stampable; then
+        mine=$(codeo_version 2>/dev/null || true)
+        echo "codeo: version skew check skipped (plugin version '${mine:-unreadable}' is not X.Y.Z)" >&2
+        return 1
+    fi
+    mine=$(codeo_version)
     while IFS= read -r stamp; do
         [[ -n $stamp ]] || continue
         cmp=$(codeo_version_cmp "$stamp" "$mine")
@@ -481,7 +586,7 @@ take() {
             return 0
         fi
         if ((${#live_dirs[@]} == 1)) && [[ -f "${live_dirs[0]}/init.md" ]]; then
-            dossier_branch=$(sed -n 's/^| Branch | `\([^`]*\)`.*/\1/p' "${live_dirs[0]}/init.md" | head -n1)
+            dossier_branch=$(codeo_md_preamble < "${live_dirs[0]}/init.md" 2>/dev/null | sed -n 's/^| Branch | `\([^`]*\)`.*/\1/p' | head -n1 || true)
             current=$(git branch --show-current)
             if [[ -n $dossier_branch && $dossier_branch != "$current" ]]; then
                 # What HEAD holds that origin/<branch> does not decides the checkout. Nothing:
@@ -544,11 +649,11 @@ take() {
             # first and written back in place only when awk succeeded, so a failed refresh is
             # reported as one — and the file keeps its inode and mode, with no temp file to leave
             # behind.
-            if new=$(awk -v id="$session" '$0 == "session: unknown" { print "session: " id; next } { print }' "$CODEO_STATE_DIR/active"); then
-                printf '%s\n' "$new" > "$CODEO_STATE_DIR/active"
+            if new=$(awk -v id="$session" '$0 == "session: unknown" { print "session: " id; next } { print }' "$CODEO_STATE_DIR/active") &&
+                printf '%s\n' "$new" | write_active_atomic; then
                 say "refreshed the lock's session id to $session"
             else
-                todo+=("could not refresh the lock's session id to $session (awk failed): the lock still says session: unknown")
+                todo+=("could not refresh the lock's session id to $session: the lock still says session: unknown")
             fi
         fi
         say "lock already taken: $(tr -s ' \n' ' ' < "$CODEO_STATE_DIR/active")"
@@ -573,6 +678,8 @@ take() {
             todo+=("no lock taken: ${refusal#codeo: }")
         else
             n=$(basename "$(dirname "${found[0]}")")
+            local active_tmp
+            active_tmp=$(mktemp "$CODEO_STATE_DIR/.active.tmp.XXXXXX")
             {
                 printf 'issue:   %s\nbranch:  %s\nstarted: %s\nhost:    %s\n' \
                     "$n" "$branch" "$(date -u +%Y-%m-%d)" "$host"
@@ -597,7 +704,7 @@ take() {
                 else
                     printf 'session: %s\n' "${session:-unknown}"
                 fi
-            } > "$CODEO_STATE_DIR/active"
+            } > "$active_tmp" && mv -f "$active_tmp" "$CODEO_STATE_DIR/active" || { rm -f "$active_tmp"; todo+=("could not write $CODEO_STATE_DIR/active"); }
             say "took the lock for #$n on $branch"
             bash "$CODEO_PLUGIN_ROOT/scripts/intake.sh" restore "$n" >/dev/null 2>&1 || true
         fi
