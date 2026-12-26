@@ -1,0 +1,106 @@
+# Issue #665 — qc
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/665 |
+| Branch | `fix/665-close-codeo-docs-docs-branch` |
+| Updated | 2026-12-26 |
+
+## Where this stands
+
+Round 1 is run and waits on Q3; no verdict yet. There are blocking findings (F1, F2, F4), all of them
+the plan's, so the round is expected to go back to `/codeo:plan`.
+
+## Questions
+
+### Q1 — How does #665 go on beside #676 (`docs/skills.md`, `changelog.d/**`)?
+
+**Why it matters:** decides whether QC carries on, waits for #676, or the change is re-scoped.
+#676 (`fix/676-doctor-do-not-fail-ruleset`, kbajpai, step qc) overlaps: `docs/skills.md`,
+`glob:docs/skills.md`, `changelog.d/665.md`, `changelog.d/676.md`, `glob:changelog.d/**`. A test
+merge has no conflict.
+**Options:** proceed and coordinate · sequence after #676 · re-scope.
+
+**Answer:**
+(chosen at the question prompt, 2026-12-26) Proceed and coordinate.
+
+### Q2 — How does #665 go on beside #677 (`changelog.d/**`)?
+
+**Why it matters:** as Q1. #677 (`fix/677-gate-cannot-merge-solo-repository`, kbajpai, step plan)
+overlaps: `changelog.d/665.md`, `glob:changelog.d/**`. A test merge has no conflict.
+**Options:** proceed and coordinate · sequence after #677 · re-scope.
+
+**Answer:**
+(chosen at the question prompt, 2026-12-26) Proceed and coordinate.
+
+### Q3 — Do the suite failures that also happen on the base branch block #665?
+
+**Why it matters:** the last acceptance criterion requires `mac-check` and `tests/run.sh` to pass,
+and they do not. `authz`, `manpage` and `worktree-pool` fail the same way on a clean clone of
+`a624fb84`. If they do not block, they are filed as their own issue; if they do, the next plan
+round has to fix them.
+**Options:** pre-existing, not blocking #665 (recommended) · #665 must fix them before it passes.
+
+**Answer:**
+
+## Notes
+
+Round 1 evidence, to move into `## Outcome` once Q3 is answered.
+
+Graded base: a624fb84d01cf99a61970b5455cde831dc79bdc4
+
+Head graded: `4bb872e7`. No shared environment, no invariants file, no overlay rules.
+`overlap.sh --outside 665` printed nothing. `scope.sh` printed `suite.containers=true`,
+`suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`.
+
+**Commands**
+- build, all four suites (`true`): exit 0.
+- `bash scripts/containers.sh --check`: exit 0.
+- `bash tools/shellcheck.sh`: exit 0.
+- `bash tests/run.sh`: exit 1, `failed: authz.test.sh manpage.test.sh serve-multiproject.test.sh worktree-pool.test.sh`.
+- `bash tests/mac-check.sh`: exit 1, `failed: worktree-pool.test.sh`.
+- `authz`, `manpage`, `worktree-pool` on a clean clone of `a624fb84`: each fails.
+- `serve-multiproject` alone: `all cases passed` here and on the base clone; it failed only in the
+  full run (`t_pool_add_auto_registers_projects_and_holder_forwards_codename`), in code this branch
+  does not touch.
+
+**Criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Wiki not advised when publishing is off or only `docs`/`man` | met | `skills/docs/SKILL.md` skip paragraph and closing block; `docs/wiki.md` agrees; `tests/docs-skill.test.sh` |
+| Failing `post-checkout` hook leaves no worktree or branch, cause non-empty | not met | cleanup holds (`open_cleans_up_when_post_checkout_fails`); a spaces-only message gives an empty cause (F4) |
+| Revert after exit 22 does not silently orphan the branch | met | `diff_names_a_pushed_branch_with_nothing_to_carry`; see F2 for discard |
+| Exit 1 and exit 2 distinguished | met | R5 text; `publish_reports_a_refusing_commit_hook` |
+| Four F16 leftovers | met | skill, test and `docs/clock.md` diff |
+| shellcheck, mac-check, run.sh pass | not met | commands above; Q3 |
+
+**Documentation:** the five pages match the code, apart from the path in F3.
+
+**Findings** (independent review by Claude; F1, F2 and F4 reproduced in scratch repositories)
+- F1 — blocking, `/codeo:plan`'s. `docs-branch.sh` `add_failed` runs an unscoped
+  `git worktree prune`; another worktree whose directory is only temporarily missing loses its
+  registration (`fatal: not a git repository`). The plan asked for the prune.
+- F2 — blocking, `/codeo:plan`'s. Exit 22, then an edit and *discard*: no `left on origin` line,
+  `remove` deletes the local branch silently, the pushed branch stays, and the "A failure" closing
+  case says to merge the discarded change. R6 also says both to run after *discard* and never after
+  exit 22.
+- F3 — non-blocking, `/codeo:plan`'s. After exit 22 and a revert, the skill still prints that the
+  wiki waits for a docs pull request that does not exist, then drops the wiki step.
+- F4 — blocking, `/codeo:plan`'s. A hook message starting with an empty line is reported as "no
+  message"; a spaces-only one gives an empty cause.
+- F5 — non-blocking, `/codeo:plan`'s. With origin unreachable and no tracking ref (single-branch
+  clone), the orphan is not named.
+- F6 — non-blocking, `/codeo:plan`'s. A worktree the hook locked is not removed; the message says so.
+- F7 — non-blocking, `/codeo:implement`'s. No test covers F1-F4.
+
+Later work, not in this change (file with `/codeo:issue` in the home checkout; the role check
+refuses it here): `serve-multiproject.test.sh` fails under a full parallel run and passes alone.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-26 — Q3 raised · cost: codeo 1.12.0 · 36m · opus-5-6 355k in + 2.2M cached / 18k out · sonnet-5-6 276k in + 2.1M cached / 8k out · time: model 4m11s · tools 0m23s · network 0m06s · engineer 31m01s · idle 0m00s · wall 35m41s · on linux-x86_64
