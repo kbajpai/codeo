@@ -24,6 +24,15 @@ The engineer asked for these to be noted for triage:
 - Later work: run `/codeo:doctor` on the host, where the `gate` checks skipped in the container are judged.
 - Later work: `main` now requires 1 approval with code-owner review and the repository has one collaborator; `codeo gate` merges without `--admin`, so its merge is expected to be blocked (not tried).
 
+### Footprint
+
+```
+files:      scripts/doctor.sh, tests/doctor-3.test.sh, tests/fixtures/doctor-lib.sh, docs/troubleshooting.md, docs/plans/2026-12-26-doctor-solo-ruleset-review.md, changelog.d/**
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
