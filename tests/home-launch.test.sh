@@ -239,7 +239,7 @@ t_ssh_options_pin_the_key_and_host() {
     hl_setup opts
     echo "serve: started codeo-5" >"$hl_dir/ssh_out"
     hl_run start 5 feat/5-x
-    local want="-i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts -p 2222 eng@host.docker.internal start 5 feat/5-x"
+    local want="-i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts -p 2222 eng@host.docker.internal start 5 feat/5-x --engine claude"
     [[ "$(cat "$hl_dir/calls")" == "$want" ]] || fail "call: $(cat "$hl_dir/calls")"
 }
 
@@ -472,7 +472,7 @@ t_no_pool_file_behaves_as_before() {
     hl_run start 5 feat/5-x
     expect_rc 0
     [[ "$hl_out" == "serve: started codeo-5"$'\n'"home-launch: started on host.docker.internal" ]] || fail "stdout: $hl_out"
-    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal start 5 feat/5-x" ]] || fail "call: $(cat "$hl_dir/calls")"
+    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal start 5 feat/5-x --engine claude" ]] || fail "call: $(cat "$hl_dir/calls")"
     [[ "$(wc -l <"$hl_dir/calls" | tr -d ' ')" == 1 ]] || fail "more than one call"
 }
 
@@ -735,7 +735,112 @@ t_single_host_start_names_the_host() {
     [[ "$hl_out" != *"started on"* ]] || fail "status named a host: $hl_out"
 }
 
+t_start_forwards_engine_from_flag_env_and_antigravity() {
+    hl_setup eng_flag
+    echo "serve: started codeo-5" >"$hl_dir/ssh_out"
+    hl_run start 5 feat/5-x --engine agy
+    expect_rc 0
+    [[ "$(cat "$hl_dir/calls")" == *" start 5 feat/5-x --engine agy" ]] || fail "flag agy: $(cat "$hl_dir/calls")"
+
+    : >"$hl_dir/calls"
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_HOST_MODE=agy \
+        "$bash_abs" "$script" start 5 feat/5-x >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    expect_rc 0
+    [[ "$(cat "$hl_dir/calls")" == *" start 5 feat/5-x --engine agy" ]] || fail "env agy: $(cat "$hl_dir/calls")"
+
+    : >"$hl_dir/calls"
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" ANTIGRAVITY_AGENT=1 \
+        "$bash_abs" "$script" start 5 feat/5-x >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    expect_rc 0
+    [[ "$(cat "$hl_dir/calls")" == *" start 5 feat/5-x --engine agy" ]] || fail "antigravity agy: $(cat "$hl_dir/calls")"
+
+    : >"$hl_dir/calls"
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_HOST_MODE=claude ANTIGRAVITY_AGENT=1 \
+        "$bash_abs" "$script" start 5 feat/5-x >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    expect_rc 0
+    [[ "$(cat "$hl_dir/calls")" == *" start 5 feat/5-x --engine claude" ]] || fail "env claude over antigravity: $(cat "$hl_dir/calls")"
+
+    : >"$hl_dir/calls"
+    hl_run start 5 feat/5-x --engine gemini
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: invalid engine 'gemini'"* ]] || fail "bad flag engine: $hl_err"
+    no_calls
+
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_HOST_MODE=bogus \
+        "$bash_abs" "$script" start 5 feat/5-x >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    hl_err=$(cat "$hl_dir/err")
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: CODEO_HOST_MODE must be claude or agy"* ]] || fail "bad env engine: $hl_err"
+    no_calls
+}
+
+t_start_forwards_verbose_from_flag_and_env() {
+    hl_setup verb_single
+    echo "serve: started codeo-5" >"$hl_dir/ssh_out"
+    hl_run start 5 feat/5-x --verbose
+    expect_rc 0
+    [[ "$(cat "$hl_dir/calls")" == *" start 5 feat/5-x --engine claude --verbose" ]] || fail "flag verbose: $(cat "$hl_dir/calls")"
+
+    : >"$hl_dir/calls"
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_VERBOSE=1 \
+        "$bash_abs" "$script" start 5 feat/5-x >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    expect_rc 0
+    [[ "$(cat "$hl_dir/calls")" == *" start 5 feat/5-x --engine claude --verbose" ]] || fail "env verbose: $(cat "$hl_dir/calls")"
+
+    : >"$hl_dir/calls"
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_VERBOSE=0 \
+        "$bash_abs" "$script" start 5 feat/5-x >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    expect_rc 0
+    [[ "$(cat "$hl_dir/calls")" == *" start 5 feat/5-x --engine claude" ]] || fail "CODEO_VERBOSE=0 sent --verbose: $(cat "$hl_dir/calls")"
+
+    hp_three verb_pool
+    hp_run start 5 feat/5-x --engine agy --verbose
+    expect_rc 0
+    grep -q ' ua@ha start 5 feat/5-x --engine agy --verbose$' "$hl_dir/calls" || fail "pool call: $(cat "$hl_dir/calls")"
+}
+
+t_start_refuses_allow_privileged_and_rebuild() {
+    hl_setup refuse_flags
+    hl_run start 5 feat/5-x --allow-privileged --host worker1
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: --allow-privileged cannot be sent through the host service to worker1"* ]] || fail "allow-priv err: $hl_err"
+    no_calls
+
+    hl_run start 5 feat/5-x --rebuild --host worker1
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: --rebuild cannot be sent through the host service to worker1"* ]] || fail "rebuild err: $hl_err"
+    no_calls
+}
+
+t_start_older_host_refusal_names_host() {
+    hl_setup older_single
+    printf 'user=eng\nhost=build1\nport=2222\n' >"$hl_dir/serve/client.conf"
+    echo "serve: refused: usage: start <N> <branch> [<project>]" >"$hl_dir/ssh_err"
+    echo 2 >"$hl_dir/ssh_rc"
+    hl_run start 5 feat/5-x --engine agy
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: build1 rejected the start flags (it may be running an older codeo; run codeo update on build1)"* ]] || fail "single older err: $hl_err"
+
+    hp_three older_pool
+    echo "serve: refused: usage: start <N> <branch> [<project>]" >"$hl_dir/ans/ua@ha.start.err"
+    : >"$hl_dir/ans/ua@ha.start"
+    echo 2 >"$hl_dir/ans/ua@ha.start.rc"
+    hp_run start 5 feat/5-x --engine agy
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: a rejected the start flags (it may be running an older codeo; run codeo update on a)"* ]] || fail "pool older err: $hl_err"
+}
+
 cases=(
+    t_start_forwards_engine_from_flag_env_and_antigravity
+    t_start_forwards_verbose_from_flag_and_env
+    t_start_refuses_allow_privileged_and_rebuild
+    t_start_older_host_refusal_names_host
     t_stub_logs_a_call
     t_no_config_falls_back
     t_unreachable_falls_back

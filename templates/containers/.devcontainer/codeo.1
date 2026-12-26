@@ -1,4 +1,4 @@
-.\" codeo-template: 124
+.\" codeo-template: 125
 .TH CODEO 1 "2026-12-26" "codeo 1.10.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -106,11 +106,15 @@ Without \fB\-\-caps\fR the tags are those of \fBworkspace.capabilities\fR in
 It exits 1 when no host matches.
 Neither applies to a sandbox: there the flags, and tags from the config,
 are a usage error.
-A start on a remote pool host sends the worker only the project, the kind,
-the issue and the branch (plus \-\-yes), so \-\-rebuild,
-\-\-allow\-privileged, \-\-engine and \-\-verbose do not reach it;
-likewise the last three do not reach a start that \fBcodeo go\fR makes
-through a host service or on a pool host.
+A start on a remote pool host forwards the engine in effect
+(\fB\-\-engine\fR), \fB\-\-rebuild\fR, \fB\-\-allow\-privileged\fR
+and \fB\-\-verbose\fR (including \fBCODEO_VERBOSE\fR) over ssh.
+A start that \fBcodeo go\fR makes through a host service forwards
+the engine in effect and \fB\-\-verbose\fR, and refuses
+\fB\-\-allow\-privileged\fR (naming the host; configure
+\fBprivileged.json\fR there or use \fBcodeo issue \-\-allow\-privileged\fR).
+An older host that rejects the forwarded flags fails with a message
+naming it and advising \fBcodeo update\fR.
 .IP
 With no \fB\-\-host\fR and no tags the workspace starts on this machine.
 For a container or worktree, \fBcodeo issue\fR refuses
@@ -430,7 +434,8 @@ when \fBANTIGRAVITY_AGENT\fR or \fBANTIGRAVITY_CONVERSATION_ID\fR is set,
 or \fBagy\fR is on \fBPATH\fR and \fBclaude\fR is not; else \fBclaude\fR.
 Under \fBagy\fR the dev container's scripts run for \fBagy\fR;
 \fBcodeo shell\fR does not pass the engine into the shell.
-A host service or pool host uses its own engine.
+The engine in effect travels to a host service or pool host on start
+(an older host refuses until updated).
 .TP
 \fBcodeo project\fR \fBadd\fR [\fIpath\fR] [\fB\-\-codename\fR \fIname\fR] \c
 [\fB\-\-repo\fR \fIowner/name\fR] [\fB\-\-base\fR \fIbranch\fR]
@@ -865,8 +870,9 @@ End of options; an argument after it that begins with \- is a usage error
 Allow committed base\-branch privileged \fBcontainer.*\fR options
 (\fBdockerSocket\fR, \fBdevices\fR, \fBmounts\fR) for this run,
 without the opt\-in in \fBcodeo/privileged.json\fR
-(see \fBFILES\fR) (\fBissue\fR,
-\fBgo\fR local fallback); a container only.
+(see \fBFILES\fR) (\fBissue\fR, including over ssh to a pool host, and
+\fBgo\fR local fallback; refused when \fBgo\fR starts through a host service);
+a container only.
 .TP
 \fB\-\-base\fR \fIbranch\fR
 Supply or override the base branch (\fBproject add\fR, default \fBmain\fR).
@@ -990,12 +996,9 @@ Clear the saved default project (\fBproject use\fR).
 \fB\-\-verbose\fR, \fB\-\-full\fR
 With \fBhome\fR, \fBissue\fR and \fBgo\fR,
 \fB\-\-verbose\fR streams the raw build
-and start output live instead of capturing it.
-That applies to the local \fBcodeo issue\fR that \fBcodeo go\fR falls back to
-and to \fBcodeo issue\fR and \fBcodeo home\fR;
-a container started through a host service (a pool host,
-or a single\-host service on this machine) keeps the service's own default,
-and its failure output comes back through ssh into the capture.
+and start output live instead of capturing it,
+including on a remote pool host or through a host service
+(an older host refuses until updated).
 .IP
 With \fBlist\fR and \fBls\fR, either name shows extra columns (image, freshness,
 resources, lock), per\-container label and mount lines,

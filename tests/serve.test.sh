@@ -192,6 +192,7 @@ echo "codeo-container.sh $*" >>"$SERVE_CALLS"
 echo "env REPO=${CODEO_REPO_URL-unset} CONTEXT=${CODEO_CONTEXT-} CHECKOUT=${CODEO_CHECKOUT-} TRACK=${CODEO_TRACK-} HOST=${CODEO_HOST-} OWNER=${CODEO_OWNER-unset}" >>"$SERVE_CALLS"
 echo "trackhost=${CODEO_TRACK_HOST-unset}" >>"$SERVE_CALLS"
 echo "host_mode=${CODEO_HOST_MODE-unset}" >>"$SERVE_CALLS"
+echo "env HOSTMODE=${CODEO_HOST_MODE-unset} VERBOSE=${CODEO_VERBOSE-unset}" >>"$SERVE_CALLS"
 if read -r _; then echo "stdin=data" >>"$SERVE_CALLS"; else echo "stdin=eof" >>"$SERVE_CALLS"; fi
 cat "$SERVE_CTL/container_out" 2>/dev/null || true
 if [[ -f "$SERVE_CTL/slow" ]]; then for _ in 1 2 3; do sleep 0.5; echo "late line"; done; fi
@@ -2767,6 +2768,35 @@ t_f29_check_prints_platform_and_role_before_gh() {
     [[ "$out" == *"platform: linux"* && "$out" == *"role: worker (box1)"* ]] || fail "missing platform/role before gh failure: out=$out err=$err"
 }
 
+t_start_accepts_engine_and_verbose_and_clears_inherited_env() {
+    : >"$SERVE_CTL/lock"
+    req "start 5 feat/5-x --engine agy"
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "agy start: rc=$rc out=$out err=$err"
+    grep -qxF "env HOSTMODE=agy VERBOSE=unset" "$calls" || fail "agy env not passed: $(<"$calls")"
+
+    req "start 5 feat/5-x --engine claude --verbose"
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "claude verbose: rc=$rc out=$out err=$err"
+    grep -qxF "env HOSTMODE=claude VERBOSE=1" "$calls" || fail "claude+verbose env not passed: $(<"$calls")"
+
+    # Older client without flags: inherited CODEO_HOST_MODE and CODEO_VERBOSE must be stripped (unset).
+    CODEO_HOST_MODE=agy CODEO_VERBOSE=1 req "start 5 feat/5-x"
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "compat start: rc=$rc out=$out err=$err"
+    grep -qxF "env HOSTMODE=unset VERBOSE=unset" "$calls" || fail "inherited env leaked: $(<"$calls")"
+
+    # Disallowed/malformed options remain refused with zero docker/git/container execution.
+    local bad
+    for bad in \
+        "start 5 feat/5-x --allow-privileged" \
+        "start 5 feat/5-x --rebuild" \
+        "start 5 feat/5-x --engine gemini" \
+        "start 5 feat/5-x --engine" \
+        "start 5 feat/5-x --engine claude --engine agy" \
+        "start 5 feat/5-x --verbose --verbose" \
+        "start 5 feat/5-x --engine agy extra"; do
+        expect_refused "$bad"
+    done
+}
+
 t_start_drops_stray_host_mode() {
     local m
     for m in agy claude; do
@@ -2800,6 +2830,7 @@ WTSTUB
 }
 
 cases=(
+    t_start_accepts_engine_and_verbose_and_clears_inherited_env
     t_f27_install_uninstall_legacy_worker_reads_as_worker
     t_f28_unnamed_worker_authorize_never_prints_remove_unnamed
     t_f29_check_prints_platform_and_role_before_gh

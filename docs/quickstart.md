@@ -151,7 +151,7 @@ host: local
 
 **`codeo go` under `agy`.** The init step runs `agy --print` unattended, only in the home container; with a home checkout `go` stops and tells you to run `agy` there yourself or to use the home container. That run allows every shell command and replaces your saved `ask` rules with `command(sudo)`. The saved `deny` rules stay: a `command()` deny still stops the shell command, but a file-read deny stops only `agy`'s file tool, so a shell command there can read the container's `gh` token, as under Claude Code. Init reads the issue body, which is untrusted text: run `go` on issues you have read.
 
-When a step fails, the captured output is printed. Add `--verbose` (or set `CODEO_VERBOSE=1`) to stream the build and start output of the local `codeo issue` that `codeo go` falls back to; a container a host service starts keeps the service's own default.
+When a step fails, the captured output is printed. Add `--verbose` (or set `CODEO_VERBOSE=1`) to stream the build and start output live, both on local fallback and through a host service or pool host.
 
 Alternatively, when you have started the issue yourself with `/codeo:init` in the home container and the host service is not set up, start only its container:
 
