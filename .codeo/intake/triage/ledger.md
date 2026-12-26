@@ -1384,7 +1384,7 @@
 | `qc:594:worktree-script-provisioning` | codeo-worktree.sh not installed or refreshed | already #609 | 2026-12-25 |
 | `implement:606:update-worktree-script` | codeo-worktree.sh not installed or refreshed | already #609 | 2026-12-25 |
 | `qc:594:pool-pick-unreachable` | Pool pick skipping unreachable hosts | already #622 | 2026-12-25 |
-| `qc:594:client-conf-capabilities` | Single-host client.conf capabilities propagation | deferred | 2026-12-25 |
+| `qc:594:client-conf-capabilities` | Single-host client.conf capabilities= propagation | dismissed — engineer pick: optional single-host edge case; multi-host pools already use pool.conf caps= | 2026-12-26 |
 | `qc:592:cache-owner-override` | Container runtime leftovers | filed #630 | 2026-12-25 |
 | `qc:592:sidecars-after-clone-fail` | Container runtime leftovers | filed #630 | 2026-12-25 |
 | `qc:592:sidecar-name-hint` | Container runtime leftovers | filed #630 | 2026-12-25 |
@@ -1431,3 +1431,39 @@
 | `scan:598` | every item decided | scanned | 2026-12-25 |
 | `scan:601` | every item decided | scanned | 2026-12-25 |
 | `scan:606` | every item decided | scanned | 2026-12-25 |
+| `qc:607:F12` | /codeo:docs advises /codeo:docs wiki when wiki.publish is off or only docs/man requested | filed #665 | 2026-12-26 |
+| `qc:607:F13` | docs-branch.sh open leaves orphan worktree and branch on post-checkout hook failure | filed #665 | 2026-12-26 |
+| `qc:607:F14` | Reverting edits after exit 22 in /codeo:docs leaves pushed branch orphaned on origin | filed #665 | 2026-12-26 |
+| `qc:607:F15` | skills/docs/SKILL.md misstates commit-hook exit codes (exit 1 vs exit 2) | filed #665 | 2026-12-26 |
+| `qc:607:F16` | Minor /codeo:docs wording and test-assertion leftovers | filed #665 | 2026-12-26 |
+| `implement:607:github-pr-files-unused` | scripts/github.sh pr files has no production caller left | dismissed — engineer pick: harmless tested read helper; revisit only if github.sh is pruned | 2026-12-26 |
+| `qc:607:F4` | tests/script-progress.test.sh (t_wiki_progress) fails when GIT_CONFIG_GLOBAL is set | already #624 | 2026-12-26 |
+| `issue:665` | Filed by this triage run | backlog | 2026-12-26 |
+| `scan:594` | every item decided | scanned | 2026-12-26 |
+| `scan:607` | every item decided | scanned | 2026-12-26 |
+| `scan:608` | every item decided | scanned | 2026-12-26 |
+| `scan:609` | every item decided | scanned | 2026-12-26 |
+| `scan:610` | every item decided | scanned | 2026-12-26 |
+| `scan:611` | every item decided | scanned | 2026-12-26 |
+| `scan:612` | every item decided | scanned | 2026-12-26 |
+| `scan:613` | every item decided | scanned | 2026-12-26 |
+| `scan:614` | every item decided | scanned | 2026-12-26 |
+| `scan:615` | every item decided | scanned | 2026-12-26 |
+| `scan:616` | every item decided | scanned | 2026-12-26 |
+| `scan:617` | every item decided | scanned | 2026-12-26 |
+| `scan:618` | every item decided | scanned | 2026-12-26 |
+| `scan:619` | every item decided | scanned | 2026-12-26 |
+| `scan:620` | every item decided | scanned | 2026-12-26 |
+| `scan:622` | every item decided | scanned | 2026-12-26 |
+| `scan:623` | every item decided | scanned | 2026-12-26 |
+| `scan:624` | every item decided | scanned | 2026-12-26 |
+| `scan:625` | every item decided | scanned | 2026-12-26 |
+| `scan:626` | every item decided | scanned | 2026-12-26 |
+| `scan:627` | every item decided | scanned | 2026-12-26 |
+| `scan:628` | every item decided | scanned | 2026-12-26 |
+| `scan:629` | every item decided | scanned | 2026-12-26 |
+| `scan:630` | every item decided | scanned | 2026-12-26 |
+| `scan:631` | every item decided | scanned | 2026-12-26 |
+| `scan:632` | every item decided | scanned | 2026-12-26 |
+| `scan:635` | every item decided | scanned | 2026-12-26 |
+| `scan:642` | every item decided | scanned | 2026-12-26 |
