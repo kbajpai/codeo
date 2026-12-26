@@ -1195,6 +1195,8 @@ enter_project() {
 
 plugins_changed=0
 agy_changed=0
+claude_failed=0
+agy_failed=0
 
 # with_git_auth <cmd...>: run the command, never reading the script from stdin. With a token held, git inside
 # it receives a temporary scoped credential helper for https://github.com while GH_TOKEN and GITHUB_TOKEN are
@@ -1567,8 +1569,52 @@ ensure_agy_codeo() {
 }
 
 # install_plugins: the plugin half: superpowers, then codeo, for each engine asked for.
+# When both engines are requested, each runs in its own subshell so a failure in one does not stop the other;
+# single-engine runs stay in the main shell and behave as before.
 install_plugins() {
+    local st="" rc=0
     inst_step_start "plugins" "installing plugins..."
+    if [[ $want_claude -eq 1 && $want_agy -eq 1 ]]; then
+        st=$(mktemp "${TMPDIR:-/tmp}/codeo-eng.XXXXXX") || die "could not create a temporary file"
+        cli_tmps+=("$st")
+        inst_spin_stop
+        set +e
+        (
+            set -euo pipefail
+            trap - INT TERM
+            inst_spin_pid=""
+            inst_step_tag=""
+            trap 'printf "%s\n" "$plugins_changed" >"$st"' EXIT
+            ensure_superpowers
+            ensure_codeo
+        )
+        rc=$?
+        set -e
+        [[ $rc -eq 0 ]] || claude_failed=1
+        [[ $(cat "$st" 2>/dev/null || true) != 1 ]] || plugins_changed=1
+        : >"$st"
+        set +e
+        (
+            set -euo pipefail
+            trap - INT TERM
+            inst_spin_pid=""
+            inst_step_tag=""
+            trap 'printf "%s\n" "$agy_changed" >"$st"' EXIT
+            ensure_agy_superpowers
+            ensure_agy_codeo
+        )
+        rc=$?
+        set -e
+        [[ $rc -eq 0 ]] || agy_failed=1
+        [[ $(cat "$st" 2>/dev/null || true) != 1 ]] || agy_changed=1
+        rm -f "$st"
+        if [[ $claude_failed -eq 0 && $agy_failed -eq 0 ]]; then
+            inst_step_done "installed"
+        else
+            inst_step_fail "failed"
+        fi
+        return 0
+    fi
     if [[ $want_claude -eq 1 ]]; then
         ensure_superpowers
         ensure_codeo
@@ -1581,22 +1627,50 @@ install_plugins() {
 }
 
 # summary: the one closing line, and the restart hint after a plugin change. The CLI part leads when the
-# CLI half ran; a --plugin-only run prints exactly what it always did.
+# CLI half ran; a --plugin-only run prints exactly what it always did. When both engines were requested and
+# at least one failed, names which succeeded and which failed.
 summary() {
-    local parts="" codeo_v sp_v verb who=""
-    if [[ $want_claude -eq 1 && $want_plugins -eq 1 ]]; then
-        codeo_v=$(installed_version codeo@codeo "$scope") || exit 1
-        sp_v=$(installed_version 'superpowers@*' "$scope") || exit 1
-        parts="codeo v$codeo_v, $scope scope, superpowers $sp_v"
+    local parts="" failed_parts="" codeo_v sp_v verb who=""
+    if [[ $claude_failed -ne 0 || $agy_failed -ne 0 ]]; then
+        if [[ $want_cli -eq 1 ]]; then
+            parts="codeo command v$cli_version"
+        fi
+        if [[ $want_claude -eq 1 && $want_plugins -eq 1 ]]; then
+            if [[ $claude_failed -eq 0 ]]; then
+                codeo_v=$(installed_version codeo@codeo "$scope") || exit 1
+                sp_v=$(installed_version 'superpowers@*' "$scope") || exit 1
+                parts="${parts:+$parts, }Claude Code: codeo v$codeo_v ($scope scope, superpowers $sp_v)"
+            else
+                failed_parts="Claude Code failed"
+            fi
+        fi
+        if [[ $want_agy -eq 1 && $want_plugins -eq 1 ]]; then
+            if [[ $agy_failed -eq 0 ]]; then
+                parts="${parts:+$parts, }agy: codeo v$(agy_codeo_version)"
+            else
+                failed_parts="${failed_parts:+$failed_parts; }agy failed"
+            fi
+        fi
+        if [[ -n $parts ]]; then
+            say "partial - $parts; $failed_parts"
+        else
+            say "failed - $failed_parts"
+        fi
+    else
+        if [[ $want_claude -eq 1 && $want_plugins -eq 1 ]]; then
+            codeo_v=$(installed_version codeo@codeo "$scope") || exit 1
+            sp_v=$(installed_version 'superpowers@*' "$scope") || exit 1
+            parts="codeo v$codeo_v, $scope scope, superpowers $sp_v"
+        fi
+        if [[ $want_agy -eq 1 && $want_plugins -eq 1 ]]; then
+            parts="${parts:+$parts, }codeo v$(agy_codeo_version) in agy"
+        fi
+        if [[ $want_cli -eq 1 ]]; then
+            parts="codeo command v$cli_version${parts:+, $parts}"
+        fi
+        if [[ $cli_changed -eq 1 || $plugins_changed -eq 1 || $agy_changed -eq 1 ]]; then verb="done"; else verb="nothing changed"; fi
+        say "$verb - $parts"
     fi
-    if [[ $want_agy -eq 1 && $want_plugins -eq 1 ]]; then
-        parts="${parts:+$parts, }codeo v$(agy_codeo_version) in agy"
-    fi
-    if [[ $want_cli -eq 1 ]]; then
-        parts="codeo command v$cli_version${parts:+, $parts}"
-    fi
-    if [[ $cli_changed -eq 1 || $plugins_changed -eq 1 || $agy_changed -eq 1 ]]; then verb="done"; else verb="nothing changed"; fi
-    say "$verb - $parts"
     [[ $plugins_changed -eq 0 ]] || who="Claude Code"
     [[ $agy_changed -eq 0 ]] || who="${who:+$who and }agy"
     if [[ -n $who ]]; then
@@ -1624,6 +1698,9 @@ main() {
     [[ $want_cli -eq 0 ]] || install_cli
     [[ $want_plugins -eq 0 ]] || install_plugins
     summary
+    if [[ $claude_failed -ne 0 || $agy_failed -ne 0 ]]; then
+        exit 1
+    fi
     local next_cmd=""
     if [[ $want_cli -eq 1 && $want_plugins -eq 0 ]]; then
         next_cmd="codeo --help"
