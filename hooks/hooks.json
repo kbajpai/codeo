@@ -1,5 +1,5 @@
 {
-  "description": "While a codeo workflow holds .codeo/active, subagents run on the configured models (the QC reviewer on its own) and the session publishes a short-lived live signal, and a home checkout's project edits are refused unless CODEO_HOME_EDITS=allow",
+  "description": "While a codeo workflow holds .codeo/active, subagents run on the configured models (the QC reviewer on its own) and the session publishes a short-lived live signal; project edits in guarded/base-branch checkouts are refused unless CODEO_HOME_EDITS=allow, and agent merges, approvals, merge-queueing, and direct base-branch pushes are blocked unless CODEO_ALLOW_AGENT_MERGE=allow",
   "hooks": {
     "PreToolUse": [
       {

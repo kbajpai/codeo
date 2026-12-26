@@ -216,6 +216,44 @@ doctor_codename_ok_when_not_set() {
     [[ $rc -eq 0 ]] || fail "expected exit 0 without a codename, got $rc"
 }
 
+doctor_codename_fails_when_not_set_and_role_sh_present() {
+    mkdir -p .devcontainer/scripts
+    printf '#!/usr/bin/env bash\necho home\n' >.devcontainer/scripts/role.sh
+    codename_line ""
+    rm -rf .devcontainer
+    [[ $rc -ne 0 ]] || fail "expected non-zero when role.sh exists without codename"
+    grep -q '^fail codename: not set, but \.devcontainer/scripts/role\.sh is present' <<<"$out" || fail "role.sh codename check: $out"
+}
+
+doctor_home_guard_flags_committed_allow_overrides() {
+    printf '%s\n' "$healthy" >.codeo/config.json
+    mkdir -p .claude .devcontainer
+    # Commented-out occurrences and untracked .claude/settings.local.json must not trigger.
+    printf '{"env":{"CODEO_HOME_EDITS":"allow"}}\n' >.claude/settings.local.json
+    printf '# ENV CODEO_HOME_EDITS=allow\nFROM ubuntu\n' >.devcontainer/Dockerfile
+    run
+    ! grep -q ' home-guard:' <<<"$out" || fail "clean repo should not print home-guard row: $out"
+    rm -f .claude/settings.local.json .devcontainer/Dockerfile
+    # Committed .claude/settings.json with CODEO_HOME_EDITS=allow fails.
+    printf '{"env":{"CODEO_HOME_EDITS":"allow"}}\n' >.claude/settings.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero for CODEO_HOME_EDITS=allow in .claude/settings.json"
+    grep -q '^fail home-guard: CODEO_HOME_EDITS=allow is set in \.claude/settings\.json;' <<<"$out" || fail "settings.json: $out"
+    rm -f .claude/settings.json
+    # .devcontainer/devcontainer.json with CODEO_HOME_EDITS=allow fails.
+    printf '{"containerEnv":{"CODEO_HOME_EDITS":"allow"}}\n' >.devcontainer/devcontainer.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero for CODEO_HOME_EDITS=allow in devcontainer.json"
+    grep -q '^fail home-guard: CODEO_HOME_EDITS=allow is set in \.devcontainer/devcontainer\.json;' <<<"$out" || fail "devcontainer.json: $out"
+    rm -f .devcontainer/devcontainer.json
+    # .devcontainer/Dockerfile with CODEO_ALLOW_AGENT_MERGE=allow fails.
+    printf 'FROM ubuntu\nENV CODEO_ALLOW_AGENT_MERGE=allow\n' >.devcontainer/Dockerfile
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero for CODEO_ALLOW_AGENT_MERGE=allow in Dockerfile"
+    grep -q '^fail home-guard: CODEO_ALLOW_AGENT_MERGE=allow is set in \.devcontainer/Dockerfile;' <<<"$out" || fail "Dockerfile: $out"
+    rm -rf .claude .devcontainer
+}
+
 doctor_codename_fails_when_malformed() {
     local c
     for c in '""' '7' 'null' '["a"]' '"Widgets"' '"a--b"' '"-ab"' '"ab-"' '"9lives"' '"a"' '"abcdefghijklmnopqrstuvwxyzabcde"'; do
@@ -803,6 +841,8 @@ cases=(
     doctor_superpowers_undetectable_is_not_a_fail
     doctor_codename_ok_when_valid
     doctor_codename_ok_when_not_set
+    doctor_codename_fails_when_not_set_and_role_sh_present
+    doctor_home_guard_flags_committed_allow_overrides
     doctor_codename_fails_when_malformed
     doctor_codename_is_skipped_when_the_config_is_unusable
     doctor_priority_labels_ok_when_all_four_exist

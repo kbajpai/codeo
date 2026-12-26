@@ -59,6 +59,9 @@
 #                    directory; ok when a host answers, unverified when none does, fail on a malformed or refused
 #                    configuration.
 #   image            inside a container, whether the image was built from the Dockerfile in the clone.
+#   home-guard       only when committed settings or container files set CODEO_HOME_EDITS=allow or
+#                    CODEO_ALLOW_AGENT_MERGE=allow (keep break-glass overrides in personal environment or
+#                    untracked local settings only).
 #   workspace        only when .workspace is present in .codeo/config.json: validates workspace.runtime and
 #                    workspace.capabilities[].
 #   qc-config        only when .qc is present in .codeo/config.json: validates qc.requireDossier,
@@ -493,12 +496,17 @@ else
 fi
 
 # codename: the project's own key, used by projects that derive their tooling names from it. Absent is
-# fine (codeo itself does not need one); present, it must be a string of lower-case letters and digits
+# fine when .devcontainer/scripts/role.sh is absent, but required whenever role.sh is present (role.sh
+# fails closed to stray without codename); present, it must be a string of lower-case letters and digits
 # with single hyphens between them, starting with a letter, 2 to 30 characters.
 if [[ $config_ok -eq 0 ]]; then
     report fail codename "skipped: config is unusable"
 elif [[ $(cfg 'has("codename")') != true ]]; then
-    report ok codename "not set"
+    if [[ -f "$CODEO_PROJECT_ROOT/.devcontainer/scripts/role.sh" ]]; then
+        report fail codename "not set, but .devcontainer/scripts/role.sh is present (role.sh returns stray without codename); set codename in .codeo/config.json"
+    else
+        report ok codename "not set"
+    fi
 elif [[ $(cfg '.codename | type') != string ]]; then
     report fail codename "must be a string, found $(cfg '.codename | type')"
 else
@@ -1794,6 +1802,43 @@ if [[ $config_ok -eq 1 ]]; then
         report ok workspace "$ws_out"
     elif [[ $ws_rc -eq 1 ]]; then
         report fail workspace "$ws_out"
+    fi
+fi
+
+# home-guard: flag committed settings or container files that set CODEO_HOME_EDITS=allow or
+# CODEO_ALLOW_AGENT_MERGE=allow (bypassing hooks/home-guard.sh for every contributor).
+if [[ -n ${CODEO_PROJECT_ROOT:-} && -d $CODEO_PROJECT_ROOT ]]; then
+    hg_bad_files=()
+    hg_bad_vars=()
+    hg_json_files=(.claude/settings.json .gemini/settings.json .agents/settings.json
+        .devcontainer/devcontainer.json templates/containers/.devcontainer/devcontainer.json)
+    if git -C "$CODEO_PROJECT_ROOT" ls-files --error-unmatch .claude/settings.local.json >/dev/null 2>&1; then
+        hg_json_files+=(.claude/settings.local.json)
+    fi
+    hg_sh_files=(.devcontainer/Dockerfile templates/containers/.devcontainer/Dockerfile
+        .devcontainer/scripts/devcontainer-start.sh .sbx/codeo-sandbox.sh)
+    for hg_var in CODEO_HOME_EDITS CODEO_ALLOW_AGENT_MERGE; do
+        hg_json_re="\"$hg_var\"[[:space:]]*:[[:space:]]*\"allow\"|(^|[^A-Za-z0-9_])$hg_var=allow([^A-Za-z0-9_]|$)"
+        hg_sh_re="(^|[^A-Za-z0-9_])$hg_var([[:space:]]*=[[:space:]]*[\"']?allow[\"']?|[[:space:]]+[\"']?allow[\"']?)([^A-Za-z0-9_]|$)"
+        hg_var_hit=0
+        for hg_f in "${hg_json_files[@]}"; do
+            [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
+            if grep -v '^[[:space:]]*//' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_json_re"; then
+                hg_var_hit=1
+                [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
+            fi
+        done
+        for hg_f in "${hg_sh_files[@]}"; do
+            [[ -f "$CODEO_PROJECT_ROOT/$hg_f" ]] || continue
+            if grep -v '^[[:space:]]*#' "$CODEO_PROJECT_ROOT/$hg_f" 2>/dev/null | grep -qE "$hg_sh_re"; then
+                hg_var_hit=1
+                [[ " ${hg_bad_files[*]} " == *" $hg_f "* ]] || hg_bad_files+=("$hg_f")
+            fi
+        done
+        ((hg_var_hit == 0)) || hg_bad_vars+=("$hg_var=allow")
+    done
+    if [[ ${#hg_bad_files[@]} -gt 0 ]]; then
+        report fail home-guard "$(printf '%s, ' "${hg_bad_vars[@]}" | sed 's/, $//') is set in ${hg_bad_files[*]}; remove it from committed settings/container files (keep break-glass overrides in your personal environment or untracked .claude/settings.local.json only)"
     fi
 fi
 

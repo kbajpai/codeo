@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # What role this checkout plays, and whether a codeo skill may run in it. The role comes from the
 # clone folder (the container's Docker name, see folder-check.sh), the workflow lock and the branch,
-# with the codename and the lock's issue number taken from container-name.sh. No container-engine
+# with codename and baseBranch read from origin/<defaultBranch>:.codeo/config.json (falling back to
+# HEAD:.codeo/config.json, then the working tree only when neither ref carries it). No container-engine
 # command is run. A container is told from the host by the marker files /.dockerenv and /run/.containerenv.
 #
 #   role.sh [dir]
 #       Prints one line: unguarded | home | issue:<N> | stale:<N> | stale:? | mismatch:<N>:<folder> | stray.
-#         unguarded  not guarded: CLAUDE_CODE_REMOTE=true, or a container (a marker file exists:
-#                    CODEO_DOCKERENV, default /.dockerenv, or CODEO_CONTAINERENV, default
-#                    /run/.containerenv, which Podman creates) in a folder that is neither
-#                    '<codename>-home' nor '<codename>-<digits>'.
+#         unguarded  not guarded: CLAUDE_CODE_REMOTE=true (hosted web session).
 #         issue:<N>  locked for N. In a container: in the folder '<codename>-<N>'. On the host: in any folder.
-#         mismatch   in a container, locked for N, in any other folder.
+#         mismatch   in a container, locked for N, in another shaped folder ('<codename>-home' or '<codename>-<M>').
 #         home       no lock, on the base branch (baseBranch in .codeo/config.json, else main), in
 #                    the folder '<codename>-home' (the host clone, or the home container).
 #         stale      no lock otherwise: stale:<N> in a container's folder '<codename>-<N>', else stale:?
@@ -21,7 +19,9 @@
 #                    finished (the base branch carries .codeo/done/<N>), stashed or abandoned (more parks than
 #                    resumes), a lost lock (the workflow is live, an archive the base lacks included), or unknown;
 #                    stale:? is a home checkout off the base branch.
-#         stray      a host checkout that is neither home nor an issue's (no lock, not '<codename>-home').
+#         stray      a checkout whose codename is unset/unreadable, a container whose folder matches neither
+#                    '<codename>-home' nor '<codename>-<digits>', or a host checkout that is neither home nor
+#                    an issue's (no lock, not '<codename>-home').
 #   role.sh --check <skill> [dir]
 #       Exits 0 printing nothing when the skill may run here, 1 printing one refusal line when it
 #       may not. The home-only skills (issue init triage cleanup docs release) run on unguarded and home; the lock
@@ -29,8 +29,6 @@
 #   dir is anywhere inside the clone (default: the current directory). Exits 2 with one "role: ..."
 #   line on stderr for an unknown skill (doctor, meta and setup are not guarded) or a non-repository.
 set -euo pipefail
-
-here=$(dirname "${BASH_SOURCE[0]}")
 
 die() { echo "role: $*" >&2; exit 2; }
 
@@ -47,12 +45,39 @@ dir=${1:-.}
 
 root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || die "$dir is not inside a git repository"
 folder=$(basename "$root")
-codename=$(bash "$here/container-name.sh" --codename "$dir") || die "container-name.sh failed for '$dir'"
-want=$(bash "$here/container-name.sh" --docker "$dir") || die "container-name.sh failed for '$dir'"
-lock=${want#"$codename-"}
-[[ $lock != home ]] || lock=
-base=$(jq -r '.baseBranch // empty' "$root/.codeo/config.json" 2>/dev/null || true)
+
+# Read .codeo/config.json from trusted git refs first so working-tree tampering or deletion cannot
+# disarm the guard: origin/<defaultBranch>, else HEAD, else working-tree (unborn test clones only).
+cfg_json=""
+default_ref=""
+if origin_head=$(git -C "$root" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null) && [[ -n $origin_head ]]; then
+    default_ref=${origin_head#refs/remotes/}
+elif git -C "$root" rev-parse -q --verify refs/remotes/origin/main >/dev/null 2>&1; then
+    default_ref=origin/main
+elif git -C "$root" rev-parse -q --verify refs/remotes/origin/master >/dev/null 2>&1; then
+    default_ref=origin/master
+fi
+if [[ -n $default_ref ]] && tmp_cfg=$(git -C "$root" show "$default_ref:.codeo/config.json" 2>/dev/null) && [[ -n $tmp_cfg ]]; then
+    cfg_json=$tmp_cfg
+elif tmp_cfg=$(git -C "$root" show "HEAD:.codeo/config.json" 2>/dev/null) && [[ -n $tmp_cfg ]]; then
+    cfg_json=$tmp_cfg
+elif [[ -f $root/.codeo/config.json ]]; then
+    cfg_json=$(cat "$root/.codeo/config.json" 2>/dev/null || true)
+fi
+
+codename=""
+base=""
+if [[ -n $cfg_json ]] && command -v jq >/dev/null 2>&1; then
+    codename=$(jq -r 'if type == "object" and (.codename | type) == "string" then .codename else empty end' <<<"$cfg_json" 2>/dev/null || true)
+    base=$(jq -r 'if type == "object" and (.baseBranch | type) == "string" then .baseBranch else empty end' <<<"$cfg_json" 2>/dev/null || true)
+fi
 [[ -n $base ]] || base=main
+
+lock=""
+if [[ -f $root/.codeo/active ]]; then
+    lock=$(sed -n 's/^issue:[[:space:]]*#*\([0-9]\{1,\}\).*/\1/p' "$root/.codeo/active" | head -n 1 || true)
+fi
+
 suffix=${folder#"$codename-"}
 
 in_container=0
@@ -63,8 +88,10 @@ branch_now=$(git -C "$dir" branch --show-current 2>/dev/null || true)
 
 if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
     role=unguarded
+elif [[ -z $codename ]]; then
+    role=stray
 elif ((in_container)) && [[ $suffix == "$folder" || ( $suffix != home && ! $suffix =~ ^[0-9]+$ ) ]]; then
-    role=unguarded
+    role=stray
 elif [[ -n $lock ]]; then
     if ((! in_container)) || [[ $folder == "$codename-$lock" ]]; then role=issue:$lock; else role=mismatch:$lock:$folder; fi
 elif [[ $suffix == home && $branch_now == "$base" ]]; then
@@ -176,7 +203,13 @@ case $role in
         exit 1 ;;
 esac
 if [[ $role == stray ]]; then
-    echo "/codeo:$skill can't run here: this host checkout is neither the home clone (a folder named $codename-home on $base, holding no lock) nor an issue's (it holds no lock) (role stray); $([[ $kind == home ]] && echo "run it in a home checkout (the host clone named $codename-home, or the home container)" || echo "it runs in an issue's checkout")."
+    if [[ -z $codename ]]; then
+        echo "/codeo:$skill can't run here: .codeo/config.json has no codename (role stray); set codename in .codeo/config.json and $([[ $kind == home ]] && echo "run it in a home checkout" || echo "run it in an issue's checkout")."
+    elif ((in_container)); then
+        echo "/codeo:$skill can't run here: this container checkout's folder '$folder' is neither $codename-home nor $codename-<N> (role stray); $([[ $kind == home ]] && echo "run it in a home checkout (the host clone named $codename-home, or the home container)" || echo "it runs in an issue's checkout")."
+    else
+        echo "/codeo:$skill can't run here: this host checkout is neither the home clone (a folder named $codename-home on $base, holding no lock) nor an issue's (it holds no lock) (role stray); $([[ $kind == home ]] && echo "run it in a home checkout (the host clone named $codename-home, or the home container)" || echo "it runs in an issue's checkout")."
+    fi
     exit 1
 fi
 if [[ $kind == home ]]; then

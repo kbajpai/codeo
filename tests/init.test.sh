@@ -41,6 +41,16 @@ export PATH="$work/bin:$(path_without "$work/realpath" agy)"
 # no case reads the host's state; the row is covered by tests/doctor-2.test.sh and tests/image-check.test.sh.
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 
+# Local bare plugin repo so no test makes a network call to GitHub when resolving plugin.ref / plugin.sha.
+default_plugin_bare="$work/default-plugin.git"
+git init -q --bare "$default_plugin_bare"
+git init -q "$work/default-plugin-seed"
+git -C "$work/default-plugin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m release
+git -C "$work/default-plugin-seed" tag v9.9.9
+git -C "$work/default-plugin-seed" push -q "$default_plugin_bare" v9.9.9
+default_plugin_sha=$(git -C "$work/default-plugin-seed" rev-parse v9.9.9)
+export CODEO_PLUGIN_URL="$default_plugin_bare"
+
 fail() { echo "FAIL: $1" >&2; exit 1; }
 
 new_clone() { # <name> [origin]
@@ -333,7 +343,7 @@ the_wizard_fills_only_the_missing_plugin_key() {
     [[ $(jq -c .plugin "$d/.codeo/config.json") == '{"ref":"v1.0.0","repo":"kbajpai/codeo"}' ]] || fail "ref-only: $(jq -c .plugin "$d/.codeo/config.json")"
     d=$(new_clone wizfork git@github.com:acme-co/shop.git)
     mkdir "$d/.codeo"; echo '{"schema":1,"codename":"shop","repo":{"owner":"acme-co","name":"shop"},"baseBranch":"main","plugin":{"repo":"fork/codeo","ref":""}}' >"$d/.codeo/config.json"
-    (cd "$d" && bash "$init" --yes --skip-install --env containers --version v9.9.9 >"$work/out" 2>&1) || true
+    (cd "$d" && CODEO_PLUGIN_URL="$work/none.git" bash "$init" --yes --skip-install --env containers --version v9.9.9 >"$work/out" 2>&1) || true
     [[ $(jq -c .plugin "$d/.codeo/config.json") == '{"repo":"fork/codeo","ref":"v9.9.9"}' ]] || fail "fork: $(jq -c .plugin "$d/.codeo/config.json")"
     (cd "$d" && bash "$init" --yes --skip-install --env containers --version v9.9.9 >"$work/out" 2>&1) || true
     ! grep -q 'plugin pin' "$work/out" || fail "a pin line for a complete pin"
@@ -551,7 +561,17 @@ the_wizard_github_flag_installs_portable_templates() {
     grep -q '^init: skip github: 8 kept, none written$' "$work/out2" || fail "github rerun step: $(cat "$work/out2")"
 }
 
-for c in the_wizard_installs_the_plugins_only refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
+the_wizard_pins_plugin_for_env_none() {
+    local d; d=$(new_clone envnonepin git@github.com:acme-co/shop.git)
+    (cd "$d" && bash "$init" --yes --skip-install --env none >"$work/out" 2>&1) || true
+    [[ $(jq -r .plugin.repo "$d/.codeo/config.json") == kbajpai/codeo ]] || fail "env none plugin.repo: $(cat "$d/.codeo/config.json")"
+    [[ $(jq -r .plugin.ref "$d/.codeo/config.json") == v9.9.9 ]] || fail "env none plugin.ref: $(cat "$d/.codeo/config.json")"
+    [[ $(jq -r .plugin.sha "$d/.codeo/config.json") == "$default_plugin_sha" ]] || fail "env none plugin.sha: $(cat "$d/.codeo/config.json")"
+    grep -q '^init: ok config: plugin pin v9\.9\.9$' "$work/out" || fail "env none pin line: $(cat "$work/out")"
+    [[ ! -e $d/.devcontainer ]] || fail "env none should not create .devcontainer"
+}
+
+for c in the_wizard_installs_the_plugins_only the_wizard_pins_plugin_for_env_none refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
     refuses_when_gh_is_not_logged_in an_unattended_run_adopts_another_project a_rerun_keeps_the_config \
     questions_are_asked_only_for_what_flags_left an_unattended_run_never_asks \
     a_lone_script_fetches_its_release a_lone_script_uses_scoped_git_auth_for_private_repo a_lone_script_with_no_release_fails_in_one_line \

@@ -326,8 +326,7 @@ if [[ -f .codeo/config.json ]]; then
             say fail "suite: $n: could not write .codeo/config.json"
         fi
     done
-    pin_missing=
-    [[ $env != containers && $github != 1 ]] || pin_missing=$(codeo_pin_missing .codeo/config.json)
+    pin_missing=$(codeo_pin_missing .codeo/config.json)
     if [[ -n $pin_missing ]]; then
         ui_spin_start "[4/6] suites  resolving plugin pin..."
         pin=
@@ -351,9 +350,17 @@ if [[ -f .codeo/config.json ]]; then
             fi
             if codeo_pin_fill .codeo/config.json "$pin_repo" "$pin" "$pin_sha"; then
                 if [[ -n $pin ]]; then
-                    say ok "config: plugin pin $pin (the container installs it)"
+                    if [[ $env == containers ]]; then
+                        say ok "config: plugin pin $pin (the container installs it)"
+                    else
+                        say ok "config: plugin pin $pin"
+                    fi
                 else
-                    say ok "config: plugin.repo $pin_repo (the container installs it)"
+                    if [[ $env == containers ]]; then
+                        say ok "config: plugin.repo $pin_repo (the container installs it)"
+                    else
+                        say ok "config: plugin.repo $pin_repo"
+                    fi
                 fi
             else
                 step4_fail=1

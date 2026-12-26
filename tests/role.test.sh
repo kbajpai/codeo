@@ -303,11 +303,45 @@ remote_is_unguarded() {
     role_is unguarded
 }
 
-container_unshaped_stays_unguarded() {
+container_unshaped_is_stray() {
     mk plain codeo main || return 0
-    role_is unguarded
+    role_is stray
+    check_matrix stray ""
     mk othernum other-70 feat/x 'issue: 70' || return 0
-    role_is unguarded
+    role_is stray
+    check_matrix stray ""
+}
+
+unset_codename_is_stray() {
+    mk nocn codeo-home main || return 0
+    printf '%s\n' '{"baseBranch":"main"}' >"$dir/.codeo/config.json"
+    role_is stray
+    run --check init "$dir"
+    ((rc == 1)) || fail "init without codename wanted exit 1, got $rc"
+    [[ $out == *"no codename"* && $out == *"role stray"* ]] || fail "unexpected refusal: '$out'"
+    # Host checkout without codename is also stray.
+    dockerenv="$root/missing"
+    role_is stray
+}
+
+reads_trusted_config_over_working_tree_tampering() {
+    mk trusted codeo-home main || return 0
+    git -C "$dir" add -A
+    git -C "$dir" -c user.name=t -c user.email=t@t commit -q -m init
+    git -C "$dir" update-ref refs/remotes/origin/main HEAD
+    git -C "$dir" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+    # Deleting working-tree .codeo/config.json cannot disarm role.sh when origin/main holds it.
+    rm -f "$dir/.codeo/config.json"
+    role_is home
+    # Tampering with working-tree codename or baseBranch is ignored when origin/main holds it.
+    printf '%s\n' '{"codename":"evil","baseBranch":"other"}' >"$dir/.codeo/config.json"
+    role_is home
+    # Without an origin remote, HEAD:.codeo/config.json still prevents working-tree deletion from disarming it.
+    mk headcfg codeo-home main || return 0
+    git -C "$dir" add -A
+    git -C "$dir" -c user.name=t -c user.email=t@t commit -q -m init
+    rm -f "$dir/.codeo/config.json"
+    role_is home
 }
 
 not_a_clone_fails() {
@@ -457,7 +491,9 @@ cases=(
     containerenv_alone_is_guarded
     both_markers_present_is_guarded
     remote_is_unguarded
-    container_unshaped_stays_unguarded
+    container_unshaped_is_stray
+    unset_codename_is_stray
+    reads_trusted_config_over_working_tree_tampering
     not_a_clone_fails
 )
 
