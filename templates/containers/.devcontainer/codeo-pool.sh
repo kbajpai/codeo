@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 45
+# codeo-template: 46
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -220,18 +220,40 @@ owner_raw() {
 }
 
 owner_slug() {
+    local lower s sum
+    lower=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || lower=''
+    s=$(printf '%s' "$lower" | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | sha256sum) || sum=''
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | shasum -a 256) || sum=''
+    else
+        sum=''
+    fi
+    sum=${sum%% *}
+    [[ -n "$sum" ]] || die "need sha256sum or shasum to name a container for '$1'"
+    s=${s:0:15}
+    s=${s%-}
+    printf '%s-%s\n' "$s" "${sum:0:8}"
+}
+legacy_owner_slug() {
     local s
     s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    [[ -n "$s" ]] || return 1
     printf '%s\n' "$s"
 }
 serve_volume=""
 home_image=""
+legacy_slug_home_image=""
 legacy_home_image="@CODENAME@-dev:@CODENAME@-home"
+serve_util_image="ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 # serve_suffix <serve home>: empty for a standard default home ($HOME/@CODENAME@ or $HOME/.local/share/@CODENAME@), else
 # "-" and the first 8 hex characters of the SHA-256 of the home's path, so installs with different homes keep separate
 # volumes. The same text is in codeo-serve.sh, codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
@@ -252,24 +274,33 @@ serve_suffix() {
     printf -- '-%s' "${sum:0:8}"
 }
 init_names() {
-    local slug raw sfx
+    local slug lslug="" raw sfx
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
+    lslug=$(legacy_owner_slug "$raw" 2>/dev/null) || lslug=""
     sfx=$(serve_suffix "$(serve_home)") || exit 1
     serve_volume="@CODENAME@-serve-$slug$sfx"
     home_image="@CODENAME@-dev:@CODENAME@-$slug-home"
+    if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+        legacy_slug_home_image="@CODENAME@-dev:@CODENAME@-$lslug-home"
+    else
+        legacy_slug_home_image=""
+    fi
 }
 choose_image() {
     docker image inspect "$home_image" >/dev/null 2>&1 && return 0
+    if [[ -n "$legacy_slug_home_image" ]] && docker image inspect "$legacy_slug_home_image" >/dev/null 2>&1; then
+        home_image=$legacy_slug_home_image
+        return 0
+    fi
     if docker image inspect "$legacy_home_image" >/dev/null 2>&1; then home_image=$legacy_home_image; return 0; fi
     return 1
 }
 
-# need_docker: set the volume and image names, or die when docker or the home image is missing.
+# need_docker: set the volume and image names, or die when docker is missing.
 need_docker() {
     command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
     init_names
-    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
 }
 
 # The fixed script that writes the pool to the volume. A constant: the pool and the host keys reach it only on stdin.
@@ -432,7 +463,7 @@ cmd_sync() {
         printf '%s\n' "$count"
         printf '%s' "$lines"
         printf '%s' "$hosts_text"
-    } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$sync_script" >/dev/null; then
+    } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$serve_util_image" -c "$sync_script" >/dev/null; then
         die "could not write the pool to the volume $serve_volume"
     fi
     # Keep already-synced secondary project serve volumes in step whenever workers are added or removed.
@@ -465,30 +496,39 @@ cmd_sync() {
                 printf '%s\n' "$count"
                 printf '%s' "$lines"
                 printf '%s' "$hosts_text"
-            } | docker run --rm -i -u 0 -v "$pvol":/d --entrypoint bash "$home_image" -c "$sync_script" >/dev/null ||
+            } | docker run --rm -i -u 0 -v "$pvol":/d --entrypoint bash "$serve_util_image" -c "$sync_script" >/dev/null ||
                 echo "pool: warning: could not update pool on volume $pvol" >&2
         done <"$pf"
     fi
 }
 
-# public_key: set pk_type and pk_blob to the public key of the volume's private key, derived inside a container; the
-# private key never leaves the volume.
+# public_key: set pk_type and pk_blob from /d/id_ed25519.pub via the digest-pinned utility image (falling back to
+# ssh-keygen -y in $home_image only for older volumes that predate id_ed25519.pub); the private key never leaves the volume.
 pk_type="" pk_blob=""
 public_key() {
-    local out _rest
-    out=$(docker run --rm -v "$serve_volume":/d:ro --entrypoint ssh-keygen "$home_image" -y -f /d/id_ed25519 </dev/null 2>/dev/null) ||
-        die "cannot read the key on the volume $serve_volume; run codeo-serve.sh install first"
+    local out="" _rest
+    out=$(docker run --rm -v "$serve_volume":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
     read -r pk_type pk_blob _rest <<<"$out" || true
+    if [[ ! "$pk_type" =~ ^[a-z0-9@.-]+$ || ! "$pk_blob" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+        pk_type="" pk_blob=""
+        if choose_image; then
+            out=$(docker run --rm -v "$serve_volume":/d:ro --entrypoint ssh-keygen "$home_image" -y -f /d/id_ed25519 </dev/null 2>/dev/null) ||
+                die "cannot read the key on the volume $serve_volume; run codeo-serve.sh install first"
+            read -r pk_type pk_blob _rest <<<"$out" || true
+        else
+            die "cannot read the key on the volume $serve_volume; run codeo-serve.sh install first"
+        fi
+    fi
     [[ "$pk_type" =~ ^[a-z0-9@.-]+$ && "$pk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the volume's key is not a public key"
 }
 
 # remote <user> <address> <port> <words>: run `bash -lc 'codeo serve <words>'` on the host with the engineer's own
-# login, no prompt and a ten second limit. The words are validated by the caller.
+# login, no prompt, no agent/port forwarding, and a ten second limit. The words are validated by the caller.
 remote() {
     if [[ "$3" == 22 ]]; then
-        ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
+        ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
     else
-        ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$3" -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
+        ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
     fi
 }
 
@@ -584,23 +624,27 @@ cmd_add() {
     case "$platform" in linux | macos | wsl2) ;; *) die "$address did not answer with a platform ($manual)" ;; esac
     [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "$address did not answer with a host key ($manual)"
     [[ "$authorized" == "$name" ]] || die "$address did not confirm the name $name ($manual)"
-    mkdir -p "$(serve_home)"
+    (umask 077 && mkdir -p "$(serve_home)" && chmod 700 "$(serve_home)")
     # Snapshot both files; any failure after the append (the sync, or an interrupt) puts them back byte for byte.
     local snap pc pk
     pc=$(pool_conf)
     pk=$(pool_known_hosts)
-    snap=$(mktemp -d "$(serve_home)/.pool-snap.XXXXXX")
+    snap=$(umask 077 && mktemp -d "$(serve_home)/.pool-snap.XXXXXX")
     [[ ! -f "$pc" ]] || cp -p "$pc" "$snap/conf"
     [[ ! -f "$pk" ]] || cp -p "$pk" "$snap/known"
     trap 'restore_pool "$snap" "$pc" "$pk"; exit 1' INT TERM HUP
     end_newline "$pc"
     end_newline "$pk"
-    if [[ -n "$caps" ]]; then
-        printf '%s %s %s %s caps=%s\n' "$name" "$user" "$address" "$port" "$caps" >>"$pc"
-    else
-        printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
-    fi
-    printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$pk"
+    (
+        umask 077
+        if [[ -n "$caps" ]]; then
+            printf '%s %s %s %s caps=%s\n' "$name" "$user" "$address" "$port" "$caps" >>"$pc"
+        else
+            printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
+        fi
+        printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$pk"
+        chmod 600 "$pc" "$pk" 2>/dev/null || true
+    )
     if ! (cmd_sync); then
         restore_pool "$snap" "$pc" "$pk"
         echo "pool: $name was not added, but its key is already authorized on $user@$address; remove it there with: codeo serve deauthorize $pk_type $pk_blob (run it through ssh on that host)" >&2
@@ -638,20 +682,22 @@ cmd_remove() {
         echo "pool: warning: $u@$a did not take the removal (it did not answer, or refused it); the entry is removed here, so run this there: codeo serve deauthorize $pk_type $pk_blob" >&2
     fi
     spec=$(spec_of "$a" "$p")
-    new=$(mktemp "$(pool_conf).XXXXXX")
+    new=$(umask 077 && mktemp "$(pool_conf).XXXXXX")
     while IFS= read -r line || [[ -n "$line" ]]; do
         line2=${line#"${line%%[![:space:]]*}"}
         line2=${line2%%[[:space:]]*}
         [[ "$line2" != "$name" ]] && printf '%s\n' "$line" >>"$new"
     done <"$(pool_conf)"
+    chmod 600 "$new" 2>/dev/null || true
     mv -f "$new" "$(pool_conf)"
     f=$(pool_known_hosts)
     if [[ "$shared" == 0 && -f "$f" ]]; then
-        new=$(mktemp "$f.XXXXXX")
+        new=$(umask 077 && mktemp "$f.XXXXXX")
         while IFS= read -r line || [[ -n "$line" ]]; do
             line2=${line%% *}
             [[ "$line2" != "$spec" ]] && printf '%s\n' "$line" >>"$new"
         done <"$f"
+        chmod 600 "$new" 2>/dev/null || true
         mv -f "$new" "$f"
     fi
     cmd_sync
@@ -794,16 +840,16 @@ run_ssh() {
     local u=$1 a=$2 p=$3 req=$4 outf=$5 errf=$6 rc=0 pid wd fired=""
     if [ -n "$tbin" ]; then
         if [ "$p" = 22 ]; then
-            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
+            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
         else
-            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
+            "$tbin" -k 2 "$tmo" ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" || rc=$?
         fi
         return "$rc"
     fi
     if [ "$p" = 22 ]; then
-        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
+        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
     else
-        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
+        ssh -F /dev/null -i /d/id_ed25519 -o UserKnownHostsFile=/d/known_hosts -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout="$ctmo" -o ForwardAgent=no -o ClearAllForwardings=yes -p "$p" -- "$u@$a" "$req" </dev/null >"$outf" 2>"$errf" &
     fi
     pid=$!
     exec 9< <(bash -c '\''sleep "$1" & sp=$!; trap "kill \$sp 2>/dev/null; exit 1" TERM; echo "$$"; wait "$sp" || exit 1; echo fired; kill "$2" 2>/dev/null; exit 0'\'' watchdog "$tmo" "$pid" 2>/dev/null)
@@ -1004,8 +1050,15 @@ cmd_hosts() {
             elif ! sfx=$(serve_suffix "$(serve_home)" 2>/dev/null); then
                 reason="cannot name serve volume (shasum/sha256sum missing)"
             else
+                local lslug=""
+                lslug=$(legacy_owner_slug "$owner" 2>/dev/null) || lslug=""
                 serve_volume="@CODENAME@-serve-$slug$sfx"
                 home_image="@CODENAME@-dev:@CODENAME@-$slug-home"
+                if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+                    legacy_slug_home_image="@CODENAME@-dev:@CODENAME@-$lslug-home"
+                else
+                    legacy_slug_home_image=""
+                fi
                 if ! docker volume inspect "$serve_volume" >/dev/null 2>&1 </dev/null; then
                     reason="serve volume $serve_volume is missing"
                 elif ! choose_image; then
@@ -1090,18 +1143,24 @@ local_has() {
     command -v docker >/dev/null 2>&1 || return 1
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
+    local lslug="" cand
+    lslug=$(legacy_owner_slug "$raw" 2>/dev/null) || lslug=""
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 2
     if grep -qxF -e "$cn-$slug-$1" <<<"$listing"; then return 0; fi
-    grep -qxF -e "$cn-$1" <<<"$listing" || return 1
-    # the legacy container exists: its owner label says whose it is
-    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "$cn-$1" 2>/dev/null </dev/null) || return 2
-    label=${label//$'\r'/}
-    label=${label//$'\n'/}
-    if [[ "$label" == '<no value>' ]]; then label=''; fi
-    [[ -n "$label" ]] || return 1
-    a=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')
-    b=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
-    [[ "$a" == "$b" ]]
+    for cand in ${lslug:+"$cn-$lslug-$1"} "$cn-$1"; do
+        [[ -n "$cand" && "$cand" != "$cn-$slug-$1" ]] || continue
+        grep -qxF -e "$cand" <<<"$listing" || continue
+        # the legacy container exists: its owner label says whose it is
+        label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "$cand" 2>/dev/null </dev/null) || return 2
+        label=${label//$'\r'/}
+        label=${label//$'\n'/}
+        if [[ "$label" == '<no value>' ]]; then label=''; fi
+        [[ -n "$label" ]] || continue
+        a=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')
+        b=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
+        if [[ "$a" == "$b" ]]; then return 0; fi
+    done
+    return 1
 }
 
 # tracked_holder <N>: print the Host the tracking comment records for the issue's container, or nothing. The tracker is
@@ -1158,9 +1217,9 @@ holds_on() {
     # ssh itself is the backgrounded command (not the remote function around it), so the bound kills it and nothing keeps
     # the output open; no pkill is needed.
     if [[ "$3" == 22 ]]; then
-        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
     else
-        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$3" -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
     fi
     if [[ "$brc" == 124 ]]; then return 6; fi
     if [[ "$brc" != 0 ]]; then return 2; fi
@@ -1335,7 +1394,7 @@ cmd_run() {
         esac
     done <<<"$envout"
     # Positional parameters hold the ssh options (bash 3.2 has no portable array append): -t for shell, -p unless 22.
-    set -- -o BatchMode=yes -o ConnectTimeout=10
+    set -- -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     if [[ "$verb" == shell ]]; then
         ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}shell $n $rflag'"
@@ -1503,7 +1562,7 @@ cmd_start() {
         extra_flags="${extra_flags} --verbose"
         forwarded="${forwarded:+$forwarded, }--verbose"
     fi
-    set -- -o BatchMode=yes -o ConnectTimeout=10
+    set -- -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     local rc=0
     ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}issue $n $branch --$runtime --yes${extra_flags}'" </dev/null || rc=$?
@@ -1545,9 +1604,9 @@ cmd_list() {
         exports=""
         erc=0
         if [[ "$port" == 22 ]]; then
-            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
+            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
         else
-            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
+            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$port" -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
         fi
         if [[ "$erc" == 124 ]]; then
             echo "codeo: skipped $name: docker did not answer" >&2
@@ -1590,9 +1649,9 @@ cmd_list() {
         errf=$(mktemp) || die "could not create a temporary file"
         lrc=0
         if [[ "$port" == 22 ]]; then
-            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
         else
-            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$port" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$port" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
         fi
         if [[ "$lrc" == 124 ]]; then
             rm -f "$errf"

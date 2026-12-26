@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # OS-neutral native git-worktree issue workspace runtime (macOS and Linux, bash 3.2 and BSD portable).
-# Maintains one bare mirror per project under ${CODEO_WORKTREE_ROOT:-$(home_dir)/worktrees} and creates
-# isolated per-issue worktrees at <root>/<codename>-<N> with out-of-tree 0600 metadata (.meta-<codename>-<N>)
-# and a .codeo/active workflow lock compatible with role.sh (issue:<N>).
+# Maintains one owner-scoped bare mirror per project under ${CODEO_WORKTREE_ROOT:-$(home_dir)/worktrees} (mode 0700)
+# and creates isolated per-issue worktrees at <root>/<codename>-<owner-slug>-<N> (mode 0700) with out-of-tree 0600
+# metadata (.meta-<codename>-<owner-slug>-<N>) and a .codeo/active workflow lock compatible with role.sh (issue:<N>).
 #
 #   codeo-worktree.sh issue <N> <branch> [--yes] [--override <words>] [--login-from-serve]
 #   codeo-worktree.sh shell <N> [--override <words>]
@@ -47,10 +47,10 @@ SYNOPSIS
   codeo-worktree.sh path <N> [--login-from-serve]
 
 DESCRIPTION
-  Creates and manages per-issue git worktrees backed by a single bare mirror per project
-  under CODEO_WORKTREE_ROOT (default <home-dir>/worktrees). Each worktree sits at
-  <root>/<codename>-<N>, holds .codeo/active (so role.sh reports issue:<N>), and stores
-  out-of-tree ownership metadata in <root>/.meta-<codename>-<N> (mode 0600).
+  Creates and manages per-issue git worktrees backed by an owner-scoped bare mirror per project
+  under CODEO_WORKTREE_ROOT (default <home-dir>/worktrees, mode 0700). Each worktree sits at
+  <root>/<codename>-<owner-slug>-<N> (mode 0700), holds .codeo/active (so role.sh reports issue:<N>),
+  and stores out-of-tree ownership metadata in <root>/.meta-<codename>-<owner-slug>-<N> (mode 0600).
 
 OPTIONS
   --yes               do not prompt when confirming duplicate workspaces
@@ -151,13 +151,42 @@ conf_value() {
 caller_login=''
 owner_raw() {
     local o=$caller_login
-    if [[ -z "$o" ]]; then
-        o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''
-    fi
+    if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
     o=${o//$'\r'/}
-    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] ||
-        die 'cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)'
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)'
     printf '%s\n' "$o"
+}
+
+owner_slug() {
+    local lower s sum
+    lower=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || lower=''
+    s=$(printf '%s' "$lower" | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | sha256sum) || sum=''
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | shasum -a 256) || sum=''
+    else
+        sum=''
+    fi
+    sum=${sum%% *}
+    [[ -n "$sum" ]] || die "need sha256sum or shasum to name a container for '$1'"
+    s=${s:0:15}
+    s=${s%-}
+    printf '%s-%s\n' "$s" "${sum:0:8}"
+}
+
+legacy_owner_slug() {
+    local s
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    s=${s:0:24}
+    s=${s%-}
+    [[ -n "$s" ]] || return 1
+    printf '%s\n' "$s"
 }
 
 request_login() {
@@ -245,8 +274,8 @@ track_confirm() {
 }
 
 # Metadata helpers (out-of-tree 0600 key=value file, never sourced).
-meta_path() {
-    printf '%s/.meta-%s-%s\n' "$1" "$proj_codename" "$2"
+meta_path_for() {
+    printf '%s/.meta-%s\n' "$1" "$2"
 }
 
 meta_get() {
@@ -263,8 +292,8 @@ meta_get() {
 }
 
 meta_write() {
-    local root=$1 n=$2 owner=$3 branch=$4 created=$5 file tmp
-    file=$(meta_path "$root" "$n")
+    local root=$1 wt_name=$2 n=$3 owner=$4 branch=$5 created=$6 file tmp
+    file=$(meta_path_for "$root" "$wt_name")
     [[ ! -L "$file" ]] || die "metadata path $file is a symbolic link; refusing to write"
     (
         umask 077
@@ -281,34 +310,51 @@ meta_write() {
     ) || die "could not write metadata file $file"
 }
 
-# Lock file inside worktree for role.sh compatibility (role.sh reports issue:<N>). Refuses symlinks and writes atomically.
+# Lock file inside worktree for role.sh compatibility (role.sh reports issue:<N>). Refuses symlinks and writes atomically under umask 077.
 write_active_lock() {
     local wt_dir=$1 n=$2 branch=$3 owner=$4 started=$5 tmp
     [[ ! -L "$wt_dir" ]] || die "worktree path $wt_dir is a symbolic link; refusing to write lock"
     [[ ! -L "$wt_dir/.codeo" ]] || die "$wt_dir/.codeo is a symbolic link; refusing to write lock"
-    mkdir -p "$wt_dir/.codeo" || die "could not create $wt_dir/.codeo"
-    [[ ! -L "$wt_dir/.codeo/active" ]] || die "$wt_dir/.codeo/active is a symbolic link; refusing to write lock"
-    tmp=$(mktemp "$wt_dir/.codeo/.active.XXXXXX") || die "could not create temporary lock file in $wt_dir/.codeo"
-    {
-        printf 'issue: %s\n' "$n"
-        printf 'branch: %s\n' "$branch"
-        printf 'user: %s\n' "$owner"
-        printf 'host: worktree\n'
-        printf 'started: %s\n' "$started"
-    } >"$tmp"
-    mv -f "$tmp" "$wt_dir/.codeo/active" || { rm -f "$tmp"; die "could not write $wt_dir/.codeo/active"; }
+    (
+        umask 077
+        mkdir -p "$wt_dir/.codeo" || exit 1
+        [[ ! -L "$wt_dir/.codeo/active" ]] || exit 2
+        tmp=$(mktemp "$wt_dir/.codeo/.active.XXXXXX") || exit 1
+        {
+            printf 'issue: %s\n' "$n"
+            printf 'branch: %s\n' "$branch"
+            printf 'user: %s\n' "$owner"
+            printf 'host: worktree\n'
+            printf 'started: %s\n' "$started"
+        } >"$tmp"
+        chmod 600 "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$wt_dir/.codeo/active" || { rm -f "$tmp"; exit 1; }
+    ) || {
+        local wrc=$?
+        if ((wrc == 2)); then die "$wt_dir/.codeo/active is a symbolic link; refusing to write lock"; fi
+        die "could not write $wt_dir/.codeo/active"
+    }
 }
 
 ensure_mirror_exclude() {
     local mirror=$1 ex
     ex="$mirror/info/exclude"
-    mkdir -p "$mirror/info" 2>/dev/null || true
-    if [[ ! -f "$ex" ]] || ! grep -qxF '.codeo/active' "$ex" 2>/dev/null; then
-        printf '.codeo/active\n' >>"$ex" 2>/dev/null || true
-    fi
+    (
+        umask 077
+        mkdir -p "$mirror/info" 2>/dev/null || true
+        if [[ ! -f "$ex" ]] || ! grep -qxF '.codeo/active' "$ex" 2>/dev/null; then
+            printf '.codeo/active\n' >>"$ex" 2>/dev/null || true
+        fi
+    )
 }
 
-# GitHub auth for HTTPS fetches (bash 3.2 safe; never alters local file:// or path URLs).
+# git_safe <git args...>: run host git with hooks and fsmonitor disabled so untrusted repo config cannot execute.
+git_safe() {
+    git -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
+}
+
+# GitHub auth for HTTPS fetches (bash 3.2 safe; never alters local file:// or path URLs). Hardened against repo
+# hook/fsmonitor/proxy/TLS tampering.
 git_run_auth() {
     local tok="" name v
     case "$repo_url" in
@@ -335,7 +381,7 @@ git_run_auth() {
             ;;
     esac
     if [[ -z "$tok" ]]; then
-        GIT_TERMINAL_PROMPT=0 git "$@"
+        GIT_TERMINAL_PROMPT=0 git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c http.proxy= -c http.sslVerify=true "$@"
         return $?
     fi
     (
@@ -350,11 +396,11 @@ git_run_auth() {
         else
             export GIT_CONFIG_VALUE_1='!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
         fi
-        git "$@"
+        git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c http.proxy= -c http.sslVerify=true "$@"
     )
 }
 
-# Mirror lock (mkdir with stale-pid recovery; portable across Linux and macOS).
+# Mirror lock (mkdir with stale-pid recovery; portable across Linux and macOS; owner-scoped and mode 0700).
 mirror_lock=""
 release_mirror_lock() {
     [[ -z "$mirror_lock" ]] || rm -rf "$mirror_lock"
@@ -362,14 +408,21 @@ release_mirror_lock() {
 }
 trap release_mirror_lock EXIT
 
+ensure_root_dir() {
+    local root=$1
+    if [[ ! -d "$root" ]]; then
+        (umask 077 && mkdir -p "$root" && chmod 700 "$root") || die "could not create worktree root $root"
+    fi
+}
+
 take_mirror_lock() {
-    local root=$1 lock moved holder="" again="" i
-    lock="$root/.mirror-$proj_codename.lock"
-    moved="$root/.mirror-$proj_codename.lock.stale.$$"
-    mkdir -p "$root" || die "could not create worktree root $root"
+    local root=$1 slug=$2 lock moved holder="" again="" i
+    lock="$root/.mirror-$proj_codename-$slug.lock"
+    moved="$root/.mirror-$proj_codename-$slug.lock.stale.$$"
+    ensure_root_dir "$root"
     for ((i = 0; i < 30; i++)); do
-        if mkdir "$lock" 2>/dev/null; then
-            echo "$$" >"$lock/pid" || { rm -rf "$lock"; die "could not record mirror lock"; }
+        if (umask 077 && mkdir "$lock" 2>/dev/null); then
+            (umask 077 && echo "$$" >"$lock/pid") || { rm -rf "$lock"; die "could not record mirror lock"; }
             mirror_lock=$lock
             return 0
         fi
@@ -392,21 +445,22 @@ take_mirror_lock() {
 }
 
 ensure_mirror() {
-    local root=$1 mirror="$1/.mirror-$proj_codename.git" tmp
+    local root=$1 slug=$2 mirror="$1/.mirror-$proj_codename-$2.git" tmp
     [[ ! -L "$mirror" ]] || die "mirror path $mirror is a symbolic link; refusing to use"
     if [[ ! -d "$mirror" ]]; then
-        tmp=$(mktemp -d "$root/.mirror-init.XXXXXX") || die "could not create temp directory in $root"
-        if ! git_run_auth clone --bare -q "$repo_url" "$tmp" >/dev/null 2>&1; then
+        tmp=$(umask 077 && mktemp -d "$root/.mirror-init.XXXXXX") || die "could not create temp directory in $root"
+        if ! (umask 077 && git_run_auth clone --bare -q "$repo_url" "$tmp" >/dev/null 2>&1); then
             rm -rf "$tmp"
             die "could not clone bare mirror from $repo_url"
         fi
-        git -C "$tmp" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || true
+        chmod 700 "$tmp" 2>/dev/null || true
+        git_safe -C "$tmp" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || true
         mv "$tmp" "$mirror" || { rm -rf "$tmp"; die "could not move bare mirror into place"; }
     else
-        git -C "$mirror" remote set-url origin "$repo_url" >/dev/null 2>&1 || die "could not set origin URL on $mirror"
-        git -C "$mirror" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || true
+        git_safe -C "$mirror" remote set-url origin "$repo_url" >/dev/null 2>&1 || die "could not set origin URL on $mirror"
+        git_safe -C "$mirror" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*' || true
     fi
-    git_run_auth -C "$mirror" fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null ||
+    (umask 077 && git_run_auth -C "$mirror" fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' 2>/dev/null) ||
         die "could not fetch origin into mirror $mirror"
     ensure_mirror_exclude "$mirror"
 }
@@ -418,24 +472,60 @@ take_override() {
     override_words=$1
 }
 
-# owner_gate <root> <N> <caller>: verify repository and ownership of an existing worktree; cross-repo is always
+# resolve_wt <root> <N> <caller> [<mode:create|access>]: resolve wt_name, wt_dir, wt_meta, and wt_slug for issue N.
+# Prefers owner-scoped <codename>-<slug>-<N>; falls back to legacy-slug or bare <codename>-<N> when owned by caller
+# (or on access/override so owner_gate can handle or refuse foreign/unowned legacy worktrees cleanly).
+wt_name="" wt_dir="" wt_meta="" wt_slug=""
+resolve_wt() {
+    local root=$1 n=$2 me=$3 mode=${4:-access} lslug="" cand="" cm="" crec=""
+    wt_slug=$(owner_slug "$me") || exit 1
+    wt_name="$proj_codename-$wt_slug-$n"
+    wt_dir="$root/$wt_name"
+    wt_meta=$(meta_path_for "$root" "$wt_name")
+    if [[ -e "$wt_dir" || -L "$wt_dir" ]]; then
+        return 0
+    fi
+    lslug=$(legacy_owner_slug "$me" 2>/dev/null) || lslug=""
+    for cand in ${lslug:+"$proj_codename-$lslug-$n"} "$proj_codename-$n"; do
+        [[ -n "$cand" && "$cand" != "$wt_name" ]] || continue
+        if [[ -e "$root/$cand" || -L "$root/$cand" ]]; then
+            cm=$(meta_path_for "$root" "$cand")
+            crec=$(meta_get "$cm" owner)
+            if [[ -n "$crec" ]] && owner_matches "$crec" "$me"; then
+                wt_name=$cand
+                wt_dir="$root/$cand"
+                wt_meta=$cm
+                return 0
+            fi
+            if [[ "$mode" == access || -n "$override_words" ]]; then
+                wt_name=$cand
+                wt_dir="$root/$cand"
+                wt_meta=$cm
+                return 0
+            fi
+        fi
+    done
+    return 0
+}
+
+# owner_gate <root> <wt_name> <N> <caller>: verify repository and ownership of an existing worktree; cross-repo is always
 # refused (never bypassable by --override or --force); cross-owner requires --override (fail-closed).
 need_override_commit=0
 override_target_owner=""
 owner_gate() {
-    local root=$1 n=$2 me=$3 mfile recorded recorded_repo
+    local root=$1 wname=$2 n=$3 me=$4 mfile recorded recorded_repo
     need_override_commit=0
     override_target_owner=""
-    mfile=$(meta_path "$root" "$n")
+    mfile=$(meta_path_for "$root" "$wname")
     [[ ! -L "$mfile" ]] || die "metadata file $mfile is a symbolic link; refusing"
     recorded_repo=$(meta_get "$mfile" repo)
     if [[ -n "$recorded_repo" ]] && ! repo_matches "$recorded_repo" "$repo_url"; then
-        die "worktree $proj_codename-$n belongs to repository $recorded_repo, not $repo_url; refusing"
+        die "worktree $wname belongs to repository $recorded_repo, not $repo_url; refusing"
     fi
     recorded=$(meta_get "$mfile" owner)
     if [[ -z "$recorded" ]]; then
         if [[ -z "$override_words" ]]; then
-            die "worktree $proj_codename-$n has no recorded owner; pass --override <words> to take over"
+            die "worktree $wname has no recorded owner; pass --override <words> to take over"
         fi
         need_override_commit=1
         override_target_owner=unowned
@@ -445,7 +535,7 @@ owner_gate() {
         return 0
     fi
     if [[ -z "$override_words" ]]; then
-        die "worktree $proj_codename-$n belongs to $recorded, not $me; pass --override <words> to take over"
+        die "worktree $wname belongs to $recorded, not $me; pass --override <words> to take over"
     fi
     need_override_commit=1
     override_target_owner=$recorded
@@ -478,13 +568,13 @@ branch_checked_out_elsewhere() {
                 ;;
             '') cur_wt="" cur_br="" ;;
         esac
-    done < <(git -C "$mirror" worktree list --porcelain 2>/dev/null || true)
+    done < <(git_safe -C "$mirror" worktree list --porcelain 2>/dev/null || true)
     return 1
 }
 
 cmd_issue() {
     [[ $# -ge 2 ]] || usage
-    local n=$1 branch=$2 yes=0 from_serve=0 root mirror wt_dir now_ts other_wt
+    local n=$1 branch=$2 yes=0 from_serve=0 root mirror now_ts other_wt
     shift 2
     valid_number "$n" || usage
     valid_branch "$branch" || usage
@@ -508,19 +598,19 @@ cmd_issue() {
         caller_login=$(owner_raw) || exit 1
     fi
     root=$(worktree_root) || exit 1
-    mirror="$root/.mirror-$proj_codename.git"
-    wt_dir="$root/$proj_codename-$n"
+    resolve_wt "$root" "$n" "$caller_login" create
+    mirror="$root/.mirror-$proj_codename-$wt_slug.git"
     now_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
     if [[ -e "$wt_dir" || -L "$wt_dir" ]]; then
         valid_wt_dir "$wt_dir" || die "$wt_dir exists but is not a regular git worktree"
-        owner_gate "$root" "$n" "$caller_login"
+        owner_gate "$root" "$wt_name" "$n" "$caller_login"
         commit_override "$n"
         if [[ ! -f "$wt_dir/.codeo/active" || -L "$wt_dir/.codeo/active" ]]; then
             write_active_lock "$wt_dir" "$n" "$branch" "$caller_login" "$now_ts"
         fi
         if [[ "$override_target_owner" != "" ]]; then
-            meta_write "$root" "$n" "$caller_login" "$branch" "$now_ts"
+            meta_write "$root" "$wt_name" "$n" "$caller_login" "$branch" "$now_ts"
         fi
         echo "worktree: ready $wt_dir"
         return 0
@@ -530,27 +620,28 @@ cmd_issue() {
         track_confirm "$n" "$yes"
     fi
 
-    take_mirror_lock "$root"
-    ensure_mirror "$root"
-    git -C "$mirror" rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null 2>&1 ||
+    take_mirror_lock "$root" "$wt_slug"
+    ensure_mirror "$root" "$wt_slug"
+    git_safe -C "$mirror" rev-parse -q --verify "refs/remotes/origin/$branch" >/dev/null 2>&1 ||
         die "branch $branch is not on origin ($repo_url)"
-    git -C "$mirror" worktree prune >/dev/null 2>&1 || true
+    git_safe -C "$mirror" worktree prune >/dev/null 2>&1 || true
     if other_wt=$(branch_checked_out_elsewhere "$mirror" "$branch" "$wt_dir"); then
         die "branch $branch is already checked out in worktree $other_wt"
     fi
-    git -C "$mirror" worktree add -q -B "$branch" "$wt_dir" "refs/remotes/origin/$branch" ||
+    (umask 077 && git_safe -C "$mirror" worktree add -q -B "$branch" "$wt_dir" "refs/remotes/origin/$branch") ||
         die "could not create worktree $wt_dir for branch $branch"
-    git -C "$wt_dir" branch --set-upstream-to="origin/$branch" "$branch" >/dev/null 2>&1 || true
+    chmod 700 "$wt_dir" 2>/dev/null || true
+    git_safe -C "$wt_dir" branch --set-upstream-to="origin/$branch" "$branch" >/dev/null 2>&1 || true
     write_active_lock "$wt_dir" "$n" "$branch" "$caller_login" "$now_ts"
-    meta_write "$root" "$n" "$caller_login" "$branch" "$now_ts"
+    meta_write "$root" "$wt_name" "$n" "$caller_login" "$branch" "$now_ts"
     release_mirror_lock
-    track_call add "$n" worktree "$proj_codename-$n"
+    track_call add "$n" worktree "$wt_name"
     echo "worktree: ready $wt_dir"
 }
 
 cmd_shell() {
     [[ $# -ge 1 ]] || usage
-    local n=$1 root wt_dir sh_bin
+    local n=$1 root sh_bin
     shift
     valid_number "$n" || usage
     while [[ $# -gt 0 ]]; do
@@ -566,9 +657,9 @@ cmd_shell() {
     done
     caller_login=$(owner_raw) || exit 1
     root=$(worktree_root) || exit 1
-    wt_dir="$root/$proj_codename-$n"
-    valid_wt_dir "$wt_dir" || die "no worktree $proj_codename-$n found"
-    owner_gate "$root" "$n" "$caller_login"
+    resolve_wt "$root" "$n" "$caller_login" access
+    valid_wt_dir "$wt_dir" || die "no worktree $wt_name found"
+    owner_gate "$root" "$wt_name" "$n" "$caller_login"
     commit_override "$n"
     sh_bin=${CODEO_WORKTREE_SHELL:-${SHELL:-/bin/bash}}
     cd "$wt_dir" || die "cannot enter $wt_dir"
@@ -577,7 +668,7 @@ cmd_shell() {
 
 cmd_open() {
     [[ $# -ge 1 ]] || usage
-    local n=$1 root wt_dir
+    local n=$1 root
     shift
     valid_number "$n" || usage
     while [[ $# -gt 0 ]]; do
@@ -593,9 +684,9 @@ cmd_open() {
     done
     caller_login=$(owner_raw) || exit 1
     root=$(worktree_root) || exit 1
-    wt_dir="$root/$proj_codename-$n"
-    valid_wt_dir "$wt_dir" || die "no worktree $proj_codename-$n found"
-    owner_gate "$root" "$n" "$caller_login"
+    resolve_wt "$root" "$n" "$caller_login" access
+    valid_wt_dir "$wt_dir" || die "no worktree $wt_name found"
+    owner_gate "$root" "$wt_name" "$n" "$caller_login"
     commit_override "$n"
     command -v code >/dev/null 2>&1 || die "VS Code CLI 'code' is not on PATH; open $wt_dir directly"
     code "$wt_dir"
@@ -608,22 +699,22 @@ check_worktree() {
     git_run_auth -C "$wt_dir" fetch -q --prune origin >/dev/null 2>&1 || return 2
     # Pull-request heads hold squash-merged commits after origin branch deletion; best-effort when origin has PR refs.
     git_run_auth -C "$wt_dir" fetch -q origin '+refs/pull/*/head:refs/remotes/origin/pr/*' >/dev/null 2>&1 || true
-    st=$(git -C "$wt_dir" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null) || return 2
-    br=$(git -C "$wt_dir" branch --show-current 2>/dev/null) || return 2
+    st=$(git_safe -C "$wt_dir" --no-optional-locks status --porcelain --untracked-files=normal 2>/dev/null) || return 2
+    br=$(git_safe -C "$wt_dir" branch --show-current 2>/dev/null) || return 2
     if [[ -n "$st" ]]; then
         dirty=1
         echo "uncommitted or untracked files:"
         printf '%s\n' "$st" | awk 'NR <= 10 { print "  " $0 }'
     fi
     if [[ -z "$br" ]]; then
-        out=$(git -C "$wt_dir" branch -r --contains HEAD 2>/dev/null) || return 2
+        out=$(git_safe -C "$wt_dir" branch -r --contains HEAD 2>/dev/null) || return 2
         if [[ -z "$out" ]]; then
             dirty=1
             echo "detached HEAD:"
             echo "  HEAD is detached"
         fi
     fi
-    revs=$(git -C "$wt_dir" rev-list HEAD --not --remotes=origin 2>/dev/null) || return 2
+    revs=$(git_safe -C "$wt_dir" rev-list HEAD --not --remotes=origin 2>/dev/null) || return 2
     if [[ -n "$revs" ]]; then
         dirty=1
         echo "commits not pushed to origin:"
@@ -634,19 +725,21 @@ check_worktree() {
 
 cmd_check() {
     [[ $# -eq 1 ]] || usage
-    local n=$1 root wt_dir rc=0
+    local n=$1 root rc=0
     valid_number "$n" || usage
+    caller_login=$(owner_raw) || exit 1
     root=$(worktree_root) || exit 1
-    wt_dir="$root/$proj_codename-$n"
-    valid_wt_dir "$wt_dir" || die "no worktree $proj_codename-$n found" 3
-    take_mirror_lock "$root"
+    resolve_wt "$root" "$n" "$caller_login" access
+    valid_wt_dir "$wt_dir" || die "no worktree $wt_name found" 3
+    owner_gate "$root" "$wt_name" "$n" "$caller_login"
+    take_mirror_lock "$root" "$wt_slug"
     check_worktree "$wt_dir" || rc=$?
     release_mirror_lock
     return "$rc"
 }
 
 cmd_rm() {
-    local n="" force=0 root mirror wt_dir mfile br="" rc=0 report=""
+    local n="" force=0 root mirror legacy_mirror br="" rc=0 report=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --force) force=1 ;;
@@ -666,18 +759,18 @@ cmd_rm() {
     [[ -n "$n" ]] && valid_number "$n" || usage
     caller_login=$(owner_raw) || exit 1
     root=$(worktree_root) || exit 1
-    mirror="$root/.mirror-$proj_codename.git"
-    wt_dir="$root/$proj_codename-$n"
-    mfile=$(meta_path "$root" "$n")
-    [[ ! -L "$wt_dir" && -d "$wt_dir" ]] || die "no worktree $proj_codename-$n found; nothing removed"
+    resolve_wt "$root" "$n" "$caller_login" access
+    mirror="$root/.mirror-$proj_codename-$wt_slug.git"
+    legacy_mirror="$root/.mirror-$proj_codename.git"
+    [[ ! -L "$wt_dir" && -d "$wt_dir" ]] || die "no worktree $wt_name found; nothing removed"
     # Ownership and repository gate ALWAYS runs; --force never bypasses it.
-    owner_gate "$root" "$n" "$caller_login"
+    owner_gate "$root" "$wt_name" "$n" "$caller_login"
     commit_override "$n"
-    br=$(meta_get "$mfile" branch)
+    br=$(meta_get "$wt_meta" branch)
     if [[ -z "$br" && -e "$wt_dir/.git" ]]; then
-        br=$(git -C "$wt_dir" branch --show-current 2>/dev/null || true)
+        br=$(git_safe -C "$wt_dir" branch --show-current 2>/dev/null || true)
     fi
-    take_mirror_lock "$root"
+    take_mirror_lock "$root" "$wt_slug"
     if ((force == 0)); then
         report=$(check_worktree "$wt_dir") || rc=$?
         case "$rc" in
@@ -685,119 +778,122 @@ cmd_rm() {
             1)
                 release_mirror_lock
                 printf '%s\n' "$report" >&2
-                die "worktree $proj_codename-$n holds work that exists only there; nothing removed (codeo rm $n --force removes it anyway)"
+                die "worktree $wt_name holds work that exists only there; nothing removed (codeo rm $n --force removes it anyway)"
                 ;;
             *)
                 release_mirror_lock
-                die "could not check worktree $proj_codename-$n for unsaved work; nothing removed (codeo rm $n --force removes it anyway)"
+                die "could not check worktree $wt_name for unsaved work; nothing removed (codeo rm $n --force removes it anyway)"
                 ;;
         esac
     else
         report=$(check_worktree "$wt_dir" 2>/dev/null) || rc=$?
         if [[ "$rc" -eq 1 && -n "$report" ]]; then
-            echo "--force: not kept from worktree $proj_codename-$n:"
+            echo "--force: not kept from worktree $wt_name:"
             printf '%s\n' "$report"
         fi
     fi
+    local use_mirror=""
     if [[ ! -L "$mirror" && -d "$mirror" ]]; then
-        if ! git -C "$mirror" worktree remove --force "$wt_dir" >/dev/null 2>&1; then
+        use_mirror=$mirror
+    elif [[ ! -L "$legacy_mirror" && -d "$legacy_mirror" ]]; then
+        use_mirror=$legacy_mirror
+    fi
+    if [[ -n "$use_mirror" ]]; then
+        if ! git_safe -C "$use_mirror" worktree remove --force "$wt_dir" >/dev/null 2>&1; then
             rm -rf "$wt_dir"
         fi
-        git -C "$mirror" worktree prune >/dev/null 2>&1 || true
-        if [[ -n "$br" ]] && ! branch_checked_out_elsewhere "$mirror" "$br" "$wt_dir" >/dev/null; then
-            git -C "$mirror" branch -D "$br" >/dev/null 2>&1 || true
+        git_safe -C "$use_mirror" worktree prune >/dev/null 2>&1 || true
+        if [[ -n "$br" ]] && ! branch_checked_out_elsewhere "$use_mirror" "$br" "$wt_dir" >/dev/null; then
+            git_safe -C "$use_mirror" branch -D "$br" >/dev/null 2>&1 || true
         fi
     else
         rm -rf "$wt_dir"
     fi
     release_mirror_lock
-    rm -f "$mfile"
-    track_call mark "$n" worktree "$proj_codename-$n" removed
-    echo "removed worktree $proj_codename-$n"
+    rm -f "$wt_meta"
+    track_call mark "$n" worktree "$wt_name" removed
+    echo "removed worktree $wt_name"
 }
 
 cmd_holds() {
     [[ $# -eq 1 || $# -eq 2 ]] || usage
-    local n=$1 from_serve=0 root wt_dir mfile recorded recorded_repo
+    local n=$1 from_serve=0 root recorded recorded_repo
     valid_number "$n" || usage
     if [[ $# -eq 2 ]]; then
         [[ "$2" == --login-from-serve ]] || usage
         from_serve=1
     fi
     root=$(worktree_root) || exit 1
-    wt_dir="$root/$proj_codename-$n"
-    valid_wt_dir "$wt_dir" || return 1
     if ((from_serve)); then
         caller_login=$(request_login) || return 1
     else
         caller_login=$(owner_raw) || return 1
     fi
-    mfile=$(meta_path "$root" "$n")
-    recorded=$(meta_get "$mfile" owner)
-    recorded_repo=$(meta_get "$mfile" repo)
+    resolve_wt "$root" "$n" "$caller_login" access
+    valid_wt_dir "$wt_dir" || return 1
+    recorded=$(meta_get "$wt_meta" owner)
+    recorded_repo=$(meta_get "$wt_meta" repo)
     [[ -n "$recorded" ]] && owner_matches "$recorded" "$caller_login" || return 1
     [[ -z "$recorded_repo" ]] || repo_matches "$recorded_repo" "$repo_url" || return 1
-    printf '%s\n' "$proj_codename-$n"
+    printf '%s\n' "$wt_name"
     return 0
 }
 
 cmd_status() {
     [[ $# -eq 1 || $# -eq 2 ]] || usage
-    local n=$1 from_serve=0 root wt_dir mfile recorded recorded_repo
+    local n=$1 from_serve=0 root recorded recorded_repo
     valid_number "$n" || usage
     if [[ $# -eq 2 ]]; then
         [[ "$2" == --login-from-serve ]] || usage
         from_serve=1
     fi
     root=$(worktree_root) || exit 1
-    wt_dir="$root/$proj_codename-$n"
-    if ! valid_wt_dir "$wt_dir"; then
-        echo "serve: $proj_codename-$n missing"
-        return 0
-    fi
     if ((from_serve)); then
         caller_login=$(request_login) || exit 1
     else
         caller_login=$(owner_raw) || exit 1
     fi
-    mfile=$(meta_path "$root" "$n")
-    recorded=$(meta_get "$mfile" owner)
-    recorded_repo=$(meta_get "$mfile" repo)
+    resolve_wt "$root" "$n" "$caller_login" access
+    if ! valid_wt_dir "$wt_dir"; then
+        echo "serve: $wt_name missing"
+        return 0
+    fi
+    recorded=$(meta_get "$wt_meta" owner)
+    recorded_repo=$(meta_get "$wt_meta" repo)
     if [[ -z "$recorded" ]] || ! owner_matches "$recorded" "$caller_login" || { [[ -n "$recorded_repo" ]] && ! repo_matches "$recorded_repo" "$repo_url"; }; then
-        echo "serve: $proj_codename-$n missing"
+        echo "serve: $wt_name missing"
         return 0
     fi
     if [[ ! -L "$wt_dir/.codeo/active" && -f "$wt_dir/.codeo/active" ]] && grep -Eq "^issue:[[:space:]]*#?${n}[[:space:]]*$" "$wt_dir/.codeo/active" 2>/dev/null; then
-        echo "serve: $proj_codename-$n running lock taken"
+        echo "serve: $wt_name running lock taken"
     else
-        echo "serve: $proj_codename-$n running lock not taken"
+        echo "serve: $wt_name running lock not taken"
     fi
 }
 
 cmd_path() {
     [[ $# -eq 1 || $# -eq 2 ]] || usage
-    local n=$1 from_serve=0 root wt_dir mfile recorded recorded_repo
+    local n=$1 from_serve=0 root recorded recorded_repo
     valid_number "$n" || usage
     if [[ $# -eq 2 ]]; then
         [[ "$2" == --login-from-serve ]] || usage
         from_serve=1
     fi
     root=$(worktree_root) || exit 1
-    wt_dir="$root/$proj_codename-$n"
-    valid_wt_dir "$wt_dir" || die "no worktree $proj_codename-$n found"
     if ((from_serve)); then
         caller_login=$(request_login) || exit 1
     else
         caller_login=$(owner_raw) || exit 1
     fi
-    mfile=$(meta_path "$root" "$n")
-    recorded=$(meta_get "$mfile" owner)
-    recorded_repo=$(meta_get "$mfile" repo)
+    resolve_wt "$root" "$n" "$caller_login" access
+    valid_wt_dir "$wt_dir" || die "no worktree $wt_name found"
+    recorded=$(meta_get "$wt_meta" owner)
+    recorded_repo=$(meta_get "$wt_meta" repo)
     if [[ -n "$recorded_repo" ]] && ! repo_matches "$recorded_repo" "$repo_url"; then
-        die "worktree $proj_codename-$n belongs to repository $recorded_repo, not $repo_url; refusing"
+        die "worktree $wt_name belongs to repository $recorded_repo, not $repo_url; refusing"
     fi
     [[ -n "$recorded" ]] && owner_matches "$recorded" "$caller_login" ||
-        die "worktree $proj_codename-$n belongs to ${recorded:-unowned}, not $caller_login"
+        die "worktree $wt_name belongs to ${recorded:-unowned}, not $caller_login"
     printf '%s\n' "$wt_dir"
 }
 
@@ -826,7 +922,7 @@ read_lock_summary() {
 }
 
 cmd_list() {
-    local verbose=0 root d base n mfile recorded br tree cnt st created lock
+    local verbose=0 root d base n mfile recorded br tree cnt st created lock slug lslug seen_nums=" "
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --verbose) verbose=1 ;;
@@ -840,44 +936,49 @@ cmd_list() {
     local found_any=0
     for d in "$root/$proj_codename-"*; do
         valid_wt_dir "$d" || continue
-        base=${d##*/}
-        n=${base#"$proj_codename-"}
-        valid_number "$n" || continue
         found_any=1
         break
     done
     ((found_any == 1)) || return 0
     caller_login=$(owner_raw) || exit 1
-    for d in "$root/$proj_codename-"*; do
-        valid_wt_dir "$d" || continue
-        base=${d##*/}
-        n=${base#"$proj_codename-"}
-        valid_number "$n" || continue
-        mfile=$(meta_path "$root" "$n")
-        recorded=$(meta_get "$mfile" owner)
-        local recorded_repo
-        recorded_repo=$(meta_get "$mfile" repo)
-        [[ -n "$recorded" ]] && owner_matches "$recorded" "$caller_login" || continue
-        [[ -z "$recorded_repo" ]] || repo_matches "$recorded_repo" "$repo_url" || continue
-        br=$(git -C "$d" branch --show-current 2>/dev/null || true)
-        br=$(clean_cell "$br")
-        [[ -n "$br" ]] || br='-'
-        st=$(git -C "$d" --no-optional-locks status --porcelain 2>/dev/null || true)
-        if [[ -n "$st" ]]; then tree=dirty; else tree=clean; fi
-        cnt=$(git -C "$d" rev-list HEAD --not --remotes=origin 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)
-        [[ "$cnt" =~ ^[0-9]+$ ]] || cnt=0
-        if ((cnt > 0)); then tree="$tree +$cnt"; fi
-        created=$(meta_get "$mfile" created)
-        created=$(clean_cell "$created")
-        [[ -n "$created" ]] || created='-'
-        if ((verbose)); then
-            lock=$(read_lock_summary "$d/.codeo/active")
-            printf '1\t%s\t#%s\tworktree\t%s\t%s\tready\t%s\t%s\t-\t-\t-\t%s\t%s\n' \
-                "$n" "$n" "$base" "$d" "$created" "$tree" "$lock" "$br"
-        else
-            printf '1\t%s\t#%s\tworktree\t%s\t%s\tready\t%s\t%s\t%s\n' \
-                "$n" "$n" "$base" "$d" "$created" "$tree" "$br"
-        fi
+    slug=$(owner_slug "$caller_login") || exit 1
+    lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=""
+    # Scan owner-scoped worktrees first so they take precedence over any legacy path for the same issue.
+    local pat
+    for pat in "$proj_codename-$slug-" ${lslug:+"$proj_codename-$lslug-"} "$proj_codename-"; do
+        for d in "$root/${pat}"*; do
+            valid_wt_dir "$d" || continue
+            base=${d##*/}
+            n=${base#"$pat"}
+            valid_number "$n" || continue
+            case "$seen_nums" in *" $n "*) continue ;; esac
+            mfile=$(meta_path_for "$root" "$base")
+            recorded=$(meta_get "$mfile" owner)
+            local recorded_repo
+            recorded_repo=$(meta_get "$mfile" repo)
+            [[ -n "$recorded" ]] && owner_matches "$recorded" "$caller_login" || continue
+            [[ -z "$recorded_repo" ]] || repo_matches "$recorded_repo" "$repo_url" || continue
+            seen_nums="$seen_nums$n "
+            br=$(git_safe -C "$d" branch --show-current 2>/dev/null || true)
+            br=$(clean_cell "$br")
+            [[ -n "$br" ]] || br='-'
+            st=$(git_safe -C "$d" --no-optional-locks status --porcelain 2>/dev/null || true)
+            if [[ -n "$st" ]]; then tree=dirty; else tree=clean; fi
+            cnt=$(git_safe -C "$d" rev-list HEAD --not --remotes=origin 2>/dev/null | wc -l | tr -d '[:space:]' || echo 0)
+            [[ "$cnt" =~ ^[0-9]+$ ]] || cnt=0
+            if ((cnt > 0)); then tree="$tree +$cnt"; fi
+            created=$(meta_get "$mfile" created)
+            created=$(clean_cell "$created")
+            [[ -n "$created" ]] || created='-'
+            if ((verbose)); then
+                lock=$(read_lock_summary "$d/.codeo/active")
+                printf '1\t%s\t#%s\tworktree\t%s\t%s\tready\t%s\t%s\t-\t-\t-\t%s\t%s\n' \
+                    "$n" "$n" "$base" "$d" "$created" "$tree" "$lock" "$br"
+            else
+                printf '1\t%s\t#%s\tworktree\t%s\t%s\tready\t%s\t%s\t%s\n' \
+                    "$n" "$n" "$base" "$d" "$created" "$tree" "$br"
+            fi
+        done
     done
 }
 

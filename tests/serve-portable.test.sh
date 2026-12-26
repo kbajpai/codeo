@@ -85,7 +85,7 @@ STUB
     out=$(SSH_ORIGINAL_COMMAND='start 5 feat/5-x' CODEO_SERVE_HOME="$home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         TMPDIR=$tmp PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request 2>&1) || rc=$?
     [[ "$rc" == 0 ]] || fail "rc=$rc out=$out"
-    [[ "$out" == $'one\ntwo\nthree\nserve: started codeo-tester-5' ]] || fail "out=$out"
+    [[ "$out" == $'one\ntwo\nthree\nserve: started codeo-tester-9bba5c53-5' ]] || fail "out=$out"
     # ps, not pgrep: a straggler is a tail whose arguments name this case's temp directory.
     local stragglers
     stragglers=$(ps -o pid=,args= -e 2>/dev/null | grep -F "tail -n +1 -f $tmp" | grep -vF 'grep -F' || true)

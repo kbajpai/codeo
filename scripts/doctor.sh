@@ -1381,7 +1381,7 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
             else
                 gate_probe_bin=$(codeo_timeout_bin)
                 ui_step_start "ssh" "probing $gate_host..."
-                if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 "$gate_host" true >/dev/null 2>&1 </dev/null; then
+                if ${gate_probe_bin:+"$gate_probe_bin" 20} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$gate_host" true >/dev/null 2>&1 </dev/null; then
                     ui_step_done "ssh" "$gate_host reachable"
                     report "$gate_ok_status" gate "local; $gate_tools_str found; $gate_host answers ssh (macMode $gate_macmode)$gate_tail"
                 else

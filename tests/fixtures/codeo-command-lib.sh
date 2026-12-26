@@ -332,7 +332,7 @@ detect_down_setup() {
 
 expect_could_not_ask() {
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    grep -qF 'codeo: could not ask docker or sbx whether codeo-alice-5 exists; fix that, or pick one with --container or --sandbox' <<<"$cm_err" || fail "stderr: $cm_err"
+    grep -qF 'codeo: could not ask docker or sbx whether codeo-alice-2bd806c9-5 exists; fix that, or pick one with --container or --sandbox' <<<"$cm_err" || fail "stderr: $cm_err"
     ! grep -q 'codeo issue 5' <<<"$cm_err" || fail "tells the engineer to start one: $cm_err"
     grep -q 'could not list docker containers' <<<"$cm_err" || fail "no listing warning: $cm_err"
 }
@@ -355,7 +355,7 @@ case "$1" in
         if [[ -e "$d/gone" ]]; then :
         elif [[ -e "$d/gone_after_rm" ]] && grep -q "^docker rm" "$d/calls"; then :
         elif [[ "$*" == *"label=com.docker.compose.project="* ]]; then :
-        elif [[ "$*" == *State* ]]; then while read -r pn; do echo "$pn $(cat "$d/dstate" 2>/dev/null || echo running)"; done < <(cat "$d/psnames" 2>/dev/null || echo codeo-alice-5); else cat "$d/psnames" 2>/dev/null || echo codeo-alice-5; fi ;;
+        elif [[ "$*" == *State* ]]; then while read -r pn; do echo "$pn $(cat "$d/dstate" 2>/dev/null || echo running)"; done < <(cat "$d/psnames" 2>/dev/null || echo codeo-alice-2bd806c9-5); else cat "$d/psnames" 2>/dev/null || echo codeo-alice-2bd806c9-5; fi ;;
     start) [[ ! -e "$d/start_fail" && ! -e "$d/gone" ]] || exit 1
         [[ ! -e "$d/psnames" ]] || grep -qxF "$2" "$d/psnames" || exit 1 ;;
     restart) [[ ! -e "$d/restart_fail" ]] || exit 1 ;;
@@ -371,12 +371,12 @@ case "$1" in
                 *codeo.repo*) cat "$d/vol_repo" 2>/dev/null || true ;;
             esac
         fi
-        if [[ "$2" == ls ]]; then [[ -e "$d/vol_gone" ]] || echo codeo-alice-5; fi ;;
+        if [[ "$2" == ls ]]; then [[ -e "$d/vol_gone" ]] || echo codeo-alice-2bd806c9-5; fi ;;
     inspect)
         case "$*" in
             *codeo.owner*) [[ ! -e "$d/label_fail" ]] || exit 1; cat "$d/owner" 2>/dev/null || true ;;
             *codeo.repo*) [[ ! -e "$d/label_fail" ]] || exit 1; cat "$d/repo_label" 2>/dev/null || true ;;
-            *) [[ ! -e "$d/inspect_fail" ]] || exit 1; cat "$d/mounts" 2>/dev/null || echo "volume codeo-alice-5" ;;
+            *) [[ ! -e "$d/inspect_fail" ]] || exit 1; cat "$d/mounts" 2>/dev/null || echo "volume codeo-alice-2bd806c9-5" ;;
         esac ;;
     rmi) [[ ! -e "$d/rmi_fail" ]] || exit 1 ;;
     exec)
@@ -738,7 +738,7 @@ done_container_setup() {
 # done_container_stubs: turn a done_setup host into one whose home is the container (the part done_container_setup adds).
 done_container_stubs() {
     unset CODEO_HOME_CLONE
-    printf 'codeo-alice-5\ncodeo-alice-home\n' >"$cm_dir/psnames"
+    printf 'codeo-alice-2bd806c9-5\ncodeo-alice-2bd806c9-home\n' >"$cm_dir/psnames"
     cat >"$cm_home/codeo-container.sh" <<'STUB'
 #!/bin/bash
 d=${PWD%/home} # run as: bash codeo-container.sh, from the home

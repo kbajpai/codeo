@@ -280,14 +280,24 @@ trap 'cleanup; exit 143' TERM
 # here); both read the gh login only.
 # shellcheck disable=SC2329  # called through init_names
 owner_slug() {
-    local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=""
+    local lower s sum
+    lower=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || lower=""
+    s=$(printf '%s' "$lower" | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=""
     s=${s#-}
     s=${s%-}
-    s=${s:0:24}
-    s=${s%-}
     [[ -n "$s" ]] || return 1
-    printf '%s\n' "$s"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | sha256sum) || sum=""
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | shasum -a 256) || sum=""
+    else
+        sum=""
+    fi
+    sum=${sum%% *}
+    [[ -n "$sum" ]] || return 1
+    s=${s:0:15}
+    s=${s%-}
+    printf '%s-%s\n' "$s" "${sum:0:8}"
 }
 # init_names: set owner, serve_volume and image the way init_names in codeo-serve.sh does.
 init_names() {

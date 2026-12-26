@@ -387,7 +387,7 @@ t_issue_lookup_several() {
 
 t_shell_container() {
     cm_setup "$current"
-    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\n' >"$cm_dir/docker_out"
     cm_run shell 5
     expect_call "codeo-container.sh shell 5 pwd=$cm_home"
     cm_setup "$current-2"
@@ -613,7 +613,7 @@ t_shell_neither() {
 
 t_shell_both() {
     cm_setup "$current"
-    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
     cm_run shell 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
@@ -628,7 +628,7 @@ t_shell_both() {
 
 t_shell_container_found() {
     cm_setup "$current"
-    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\n' >"$cm_dir/docker_out"
     cm_run shell 5
     expect_call "codeo-container.sh shell 5 pwd=$cm_home"
 }
@@ -642,7 +642,7 @@ t_open_sandbox() {
 
 t_open_container_runs_codeo_container_open() {
     cm_setup "$current"
-    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\n' >"$cm_dir/docker_out"
     cm_run open 5
     expect_call "codeo-container.sh open 5 pwd=$cm_home"
     cm_run open --container 5
@@ -658,7 +658,7 @@ t_open_home_runs_codeo_container_open_home() {
 
 t_open_container_passes_override() {
     cm_setup "$current"
-    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\n' >"$cm_dir/docker_out"
     cm_run open 5 --override "pairing with Sam"
     expect_call "codeo-container.sh open 5 --override pairing with Sam pwd=$cm_home"
 }
@@ -667,7 +667,7 @@ t_open_pool_host_is_not_supported() {
     cm_setup "$current"
     cp "$repo/.devcontainer/codeo-pool.sh" "$cm_home/codeo-pool.sh"
     printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
-    printf 'serve: holds codeo-alice-5\n' >"$cm_dir/ssh_out"
+    printf 'serve: holds codeo-alice-2bd806c9-5\n' >"$cm_dir/ssh_out"
     cat >"$cm_dir/bin/ssh" <<'STUB'
 #!/bin/bash
 d=${0%/bin/*}
@@ -712,7 +712,10 @@ t_open_home_with_a_flag_is_usage() {
 }
 
 t_open_sandbox_with_override_is_usage() {
-    expect_usage open 5 --sandbox --override why
+    cm_setup "$current"
+    cm_run open 5 --sandbox --override why
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "codeo-sandbox.sh open 5 --override why pwd=$cm_home"
 }
 
 t_run_path_has_no_host_programs() {
@@ -775,10 +778,10 @@ t_list_rows() {
     list_stubs
     rm -f "${cm_home:?}"/*.sh
     local t=$'\t'
-    printf 'codeo-alice-140\texited\tExited (0) 2 days ago\ncodeo-home\trunning\tUp 1 hour\ncodeo-bob-home\trunning\tUp 1 hour\ncodeo-alice-home\trunning\tUp 4 hours\ncodeo-alice-131\trunning\tUp 3 hours\ncodeo-alice-9\tpaused\tUp 5 minutes (Paused)\ncodeo-alice-10\trestarting\tRestarting (1) 3 seconds ago\nother\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
-    printf 'img%scodeo-alice-131\n' "$t" >"$cm_dir/dinfo_codeo-alice-131"
-    printf 'fix/a\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-131"
-    printf 'main\ndirty\n0\n' >"$cm_dir/dprobe_codeo-alice-home"
+    printf 'codeo-alice-2bd806c9-140\texited\tExited (0) 2 days ago\ncodeo-home\trunning\tUp 1 hour\ncodeo-bob-81b637d8-home\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-home\trunning\tUp 4 hours\ncodeo-alice-2bd806c9-131\trunning\tUp 3 hours\ncodeo-alice-2bd806c9-9\tpaused\tUp 5 minutes (Paused)\ncodeo-alice-2bd806c9-10\trestarting\tRestarting (1) 3 seconds ago\nother\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'img%scodeo-alice-2bd806c9-131\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-131"
+    printf 'fix/a\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-131"
+    printf 'main\ndirty\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-home"
     printf 'NAME AGENT STATUS\ncodeo-133 claude running\ncodeo-12 claude stopped\ncodeo-5 claude running (detached)\nnotcodeo-7 claude running\n' >"$cm_dir/sbx_out"
     printf 'feat/s\n' >"$cm_dir/gbranch_codeo-133"
     mkdir -p "$cm_home/codeo-133"
@@ -788,22 +791,22 @@ t_list_rows() {
     local ws=$cm_home/codeo-133 w_h w_d w_v
     printf -v w_h '%-*s' ${#ws} WORKSPACE
     printf -v w_d '%-*s' ${#ws} -
-    printf -v w_v '%-*s' ${#ws} codeo-alice-131
-    want="ISSUE  KIND       NAME              $w_h  STATE       UP/AGE              TREE   BRANCH
-home   container  codeo-alice-home  $w_d  running     4 hours             dirty  main
-#9     container  codeo-alice-9     $w_d  paused      5 minutes (Paused)  -      -
-#10    container  codeo-alice-10    $w_d  restarting  3 seconds           -      -
-#131   container  codeo-alice-131   $w_v  running     3 hours             clean  fix/a
-#140   container  codeo-alice-140   $w_d  stopped     2 days              -      -
-#5     sandbox    codeo-5           $w_d  detached    -                   -      -
-#12    sandbox    codeo-12          $w_d  stopped     -                   -      -
-#133   sandbox    codeo-133         $ws  running     -                   -      feat/s"
+    printf -v w_v '%-*s' ${#ws} codeo-alice-2bd806c9-131
+    want="ISSUE  KIND       NAME                       $w_h  STATE       UP/AGE              TREE   BRANCH
+home   container  codeo-alice-2bd806c9-home  $w_d  running     4 hours             dirty  main
+#9     container  codeo-alice-2bd806c9-9     $w_d  paused      5 minutes (Paused)  -      -
+#10    container  codeo-alice-2bd806c9-10    $w_d  restarting  3 seconds           -      -
+#131   container  codeo-alice-2bd806c9-131   $w_v  running     3 hours             clean  fix/a
+#140   container  codeo-alice-2bd806c9-140   $w_d  stopped     2 days              -      -
+#5     sandbox    codeo-5                    $w_d  detached    -                   -      -
+#12    sandbox    codeo-12                   $w_d  stopped     -                   -      -
+#133   sandbox    codeo-133                  $ws  running     -                   -      feat/s"
     [[ "$cm_out" == "$want" ]] || fail "output: $cm_out"
-    ! grep -qE '^(docker (start|run|stop|rm|exec codeo-alice-(140|9|10) )|sbx exec|curl)' "$cm_dir/calls" || fail "started something: $(cat "$cm_dir/calls")"
+    ! grep -qE '^(docker (start|run|stop|rm|exec codeo-alice-2bd806c9-(140|9|10) )|sbx exec|curl)' "$cm_dir/calls" || fail "started something: $(cat "$cm_dir/calls")"
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "downloaded a script"
     grep -q "^git -C $cm_home/codeo-133 branch --show-current" "$cm_dir/calls" || fail "no sandbox branch read"
     ! grep -qE '^git .* (status|rev-list)( |$)' "$cm_dir/calls" || fail "host git status or rev-list ran: $(cat "$cm_dir/calls")"
-    grep -q '^docker exec codeo-alice-131 bash -c ' "$cm_dir/calls" || fail "no container probe"
+    grep -q '^docker exec codeo-alice-2bd806c9-131 bash -c ' "$cm_dir/calls" || fail "no container probe"
     [[ "$(grep -c '^docker inspect --format .*Mounts' "$cm_dir/calls")" -eq 1 ]] || fail "not one batched inspect: $(cat "$cm_dir/calls")"
 }
 
@@ -811,16 +814,16 @@ t_list_shows_own_home_first() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-3\trunning\tUp 1 hour\ncodeo-alice-home\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-3\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-home\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
-    printf 'main\nclean\n1\n' >"$cm_dir/dprobe_codeo-alice-home"
+    printf 'main\nclean\n1\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-home"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local second
     second=$(sed -n 2p <<<"$cm_out")
     [[ "$second" == home\ * ]] || fail "home not first: $cm_out"
-    [[ "$(list_cell "$second" KIND NAME)" == container && "$(list_cell "$second" NAME WORKSPACE)" == codeo-alice-home && "$(list_cell "$second" BRANCH)" == main ]] || fail "home row: $second"
-    grep -q '^docker exec codeo-alice-home bash -c .*/workspaces/codeo-home$' "$cm_dir/calls" || fail "no probe of codeo-home: $(cat "$cm_dir/calls")"
+    [[ "$(list_cell "$second" KIND NAME)" == container && "$(list_cell "$second" NAME WORKSPACE)" == codeo-alice-2bd806c9-home && "$(list_cell "$second" BRANCH)" == main ]] || fail "home row: $second"
+    grep -q '^docker exec codeo-alice-2bd806c9-home bash -c .*/workspaces/codeo-home$' "$cm_dir/calls" || fail "no probe of codeo-home: $(cat "$cm_dir/calls")"
 }
 
 t_list_never_shows_another_owners_home() {
@@ -865,7 +868,7 @@ t_list_docker_down() {
     [[ "$cm_err" == $'codeo: could not list docker containers\n  Cannot connect to the Docker daemon' ]] || fail "stderr: $cm_err"
     cm_setup "$current-2"
     rm -f "$cm_dir/bin/sbx"
-    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     list_stubs
     cm_run list
     [[ "$(list_cell "$(list_line '#4')" KIND NAME)" == container && "$cm_status" -eq 0 && -z "$cm_err" ]] || fail "sbx missing: $cm_status $cm_out $cm_err"
@@ -876,7 +879,7 @@ t_list_sbx_down() {
     list_stubs
     sbx_down_stub
     printf 'daemon not running\n' >"$cm_dir/sbx_err"
-    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     cm_run list
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     [[ "$(list_cell "$(list_line '#4')" KIND NAME)" == container ]] || fail "output: $cm_out"
@@ -887,7 +890,7 @@ t_list_worktree_down() {
     # 1. Failing worktree script (multi-line stderr) alongside docker container and sbx sandbox rows.
     cm_setup "$current"
     list_stubs
-    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\ncodeo-133 claude running\n' >"$cm_dir/sbx_out"
     cat >"$cm_home/codeo-worktree.sh" <<'STUB'
 #!/bin/bash
@@ -946,7 +949,7 @@ STUB
     # 5. --pool-rows mode: container rows still print, worktree error reported on stderr, exit 1.
     cm_setup "$current-pool-rows"
     list_stubs
-    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     cat >"$cm_home/codeo-worktree.sh" <<'STUB'
 #!/bin/bash
 printf 'worktree: pool worker failure\n' >&2
@@ -955,13 +958,13 @@ STUB
     chmod +x "$cm_home/codeo-worktree.sh"
     cm_run list --pool-rows
     [[ "$cm_status" -eq 1 ]] || fail "pool-rows failure: exit $cm_status, want 1"
-    grep -qF $'\t#4\tcontainer\tcodeo-alice-4\t' <<<"$cm_out" || fail "pool-rows missing container: $cm_out"
+    grep -qF $'\t#4\tcontainer\tcodeo-alice-2bd806c9-4\t' <<<"$cm_out" || fail "pool-rows missing container: $cm_out"
     [[ "$cm_err" == $'codeo: could not list worktrees\n  worktree: pool worker failure' ]] || fail "pool-rows stderr: $cm_err"
 
     # 6. Succeeding worktree script (even with stray stderr): exit 0, empty stderr, all three kinds listed cleanly.
     cm_setup "$current-ok"
     list_stubs
-    printf 'codeo-alice-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-4\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\ncodeo-133 claude running\n' >"$cm_dir/sbx_out"
     cat >"$cm_home/codeo-worktree.sh" <<'STUB'
 #!/bin/bash
@@ -1119,7 +1122,7 @@ t_list_extra_args_usage() { expect_usage list now; }
 t_ls_is_list() {
     cm_setup "$current"
     list_stubs
-    printf 'codeo-alice-131\trunning\tUp 3 hours\ncodeo-alice-140\texited\tExited (0) 2 days ago\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-131\trunning\tUp 3 hours\ncodeo-alice-2bd806c9-140\texited\tExited (0) 2 days ago\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\ncodeo-133 claude running\n' >"$cm_dir/sbx_out"
     local a want_out want_err want_status
     for a in "" --verbose --full; do
@@ -1815,13 +1818,13 @@ t_list_reads_the_branch_of_a_running_owner_container() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-5\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
-    printf 'feat/5-x\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-5"
+    printf 'feat/5-x\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-5"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(list_cell "$(list_line '#5')" BRANCH)" == feat/5-x ]] || fail "output: $cm_out"
-    grep -q '^docker exec codeo-alice-5 bash -c .*/workspaces/codeo-5$' "$cm_dir/calls" || fail "no probe of codeo-5: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec codeo-alice-2bd806c9-5 bash -c .*/workspaces/codeo-5$' "$cm_dir/calls" || fail "no probe of codeo-5: $(cat "$cm_dir/calls")"
     ! grep -q '/workspaces/codeo-alice-' "$cm_dir/calls" || fail "owner-named folder: $(cat "$cm_dir/calls")"
 }
 
@@ -1829,12 +1832,12 @@ t_list_shows_only_own_and_legacy() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-5\trunning\tUp 1 hour\ncodeo-bob-6\trunning\tUp 1 hour\ncodeo-7\texited\tExited (0) 1 day ago\ncodeo-alice-8\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 1 hour\ncodeo-bob-6\trunning\tUp 1 hour\ncodeo-7\texited\tExited (0) 1 day ago\ncodeo-alice-2bd806c9-8\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
     echo alice >"$cm_dir/downer_codeo-7"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$(list_cell "$(list_line '#5')" NAME WORKSPACE)" == codeo-alice-5 && "$(list_cell "$(list_line '#7')" KIND NAME)" == container && "$(list_cell "$(list_line '#8')" NAME WORKSPACE)" == codeo-alice-8 ]] || fail "output: $cm_out"
+    [[ "$(list_cell "$(list_line '#5')" NAME WORKSPACE)" == codeo-alice-2bd806c9-5 && "$(list_cell "$(list_line '#7')" KIND NAME)" == container && "$(list_cell "$(list_line '#8')" NAME WORKSPACE)" == codeo-alice-2bd806c9-8 ]] || fail "output: $cm_out"
     [[ "$cm_out" != *'#6'* ]] || fail "listed bob's: $cm_out"
 }
 
@@ -1867,10 +1870,10 @@ t_list_prints_one_row_for_an_issue_the_caller_owns() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-5\trunning\tUp 1 hour\ncodeo-5\trunning\tUp 1 hour\ncodeo-9\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 1 hour\ncodeo-5\trunning\tUp 1 hour\ncodeo-9\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     echo Alice >"$cm_dir/downer_codeo-5"
     echo alice >"$cm_dir/downer_codeo-9"
-    printf 'feat/5-x\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-5"
+    printf 'feat/5-x\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-5"
     printf 'feat/9-y\nclean\n0\n' >"$cm_dir/dprobe_codeo-9"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
@@ -1882,8 +1885,8 @@ t_list_header_and_alignment() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-7\trunning\tUp 3 hours\ncodeo-alice-1234\texited\tExited (0) 2 days ago\n' >"$cm_dir/docker_out"
-    printf 'feat/7-a-long-branch-name\ndirty\n2\n' >"$cm_dir/dprobe_codeo-alice-7"
+    printf 'codeo-alice-2bd806c9-7\trunning\tUp 3 hours\ncodeo-alice-2bd806c9-1234\texited\tExited (0) 2 days ago\n' >"$cm_dir/docker_out"
+    printf 'feat/7-a-long-branch-name\ndirty\n2\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-7"
     printf 'NAME AGENT STATUS\ncodeo-3 claude running\n' >"$cm_dir/sbx_out"
     printf 'b\n' >"$cm_dir/gbranch_codeo-3"
     mkdir -p "$cm_home/codeo-3"
@@ -1906,7 +1909,7 @@ t_list_kind_column() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-5\trunning\tUp 1 hour\ncodeo-7\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 1 hour\ncodeo-7\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\ncodeo-9 claude stopped\n' >"$cm_dir/sbx_out"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
@@ -1919,12 +1922,12 @@ t_list_tree_state() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-1\trunning\tUp 1 hour\ncodeo-alice-2\trunning\tUp 1 hour\ncodeo-alice-3\trunning\tUp 1 hour\ncodeo-alice-4\trunning\tUp 1 hour\ncodeo-alice-5\texited\tExited (0) 1 day ago\ncodeo-6\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
-    printf 'b\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-1"
-    printf 'b\ndirty\n0\n' >"$cm_dir/dprobe_codeo-alice-2"
-    printf 'b\nclean\n2\n' >"$cm_dir/dprobe_codeo-alice-3"
-    printf 'b\ndirty\n  12\n' >"$cm_dir/dprobe_codeo-alice-4"
-    printf 'b\ndirty\n9\n' >"$cm_dir/dprobe_codeo-alice-5"
+    printf 'codeo-alice-2bd806c9-1\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-2\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-3\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-4\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-5\texited\tExited (0) 1 day ago\ncodeo-6\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'b\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-1"
+    printf 'b\ndirty\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-2"
+    printf 'b\nclean\n2\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-3"
+    printf 'b\ndirty\n  12\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-4"
+    printf 'b\ndirty\n9\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-5"
     printf 'b\ndirty\n9\n' >"$cm_dir/dprobe_codeo-6"
     printf 'NAME AGENT STATUS\ncodeo-8 claude running\ncodeo-9 claude stopped\n' >"$cm_dir/sbx_out"
     mkdir -p "$cm_home/codeo-8"
@@ -1935,14 +1938,14 @@ t_list_tree_state() {
         w=want_$i
         [[ "$(list_cell "$(list_line "#$i ")" TREE BRANCH)" == "${!w}" ]] || fail "#$i TREE: $(list_line "#$i ") in $cm_out"
     done
-    ! grep -q '^docker exec codeo-alice-5 \|^docker exec codeo-6 ' "$cm_dir/calls" || fail "exec into a stopped or unowned container: $(cat "$cm_dir/calls")"
+    ! grep -q '^docker exec codeo-alice-2bd806c9-5 \|^docker exec codeo-6 ' "$cm_dir/calls" || fail "exec into a stopped or unowned container: $(cat "$cm_dir/calls")"
 }
 
 t_list_up_age() {
     cm_setup "$current"
     list_stubs
     rm -f "${cm_home:?}"/*.sh
-    printf 'codeo-alice-1\trunning\tUp 3 hours\ncodeo-alice-2\texited\tExited (0) 2 days ago\ncodeo-alice-3\trunning\tUp About an hour\ncodeo-alice-4\texited\tExited (137) 5 minutes ago\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-1\trunning\tUp 3 hours\ncodeo-alice-2bd806c9-2\texited\tExited (0) 2 days ago\ncodeo-alice-2bd806c9-3\trunning\tUp About an hour\ncodeo-alice-2bd806c9-4\texited\tExited (137) 5 minutes ago\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
@@ -1957,10 +1960,10 @@ t_list_workspace_column() {
     list_stubs
     rm -f "${cm_home:?}"/*.sh
     local t=$'\t'
-    printf 'codeo-alice-1\trunning\tUp 1 hour\ncodeo-alice-2\trunning\tUp 1 hour\ncodeo-alice-3\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
-    printf 'img%svol-one\n' "$t" >"$cm_dir/dinfo_codeo-alice-1"
-    printf 'img%sbind /srv/work\n' "$t" >"$cm_dir/dinfo_codeo-alice-2"
-    printf 'img%s\n' "$t" >"$cm_dir/dinfo_codeo-alice-3"
+    printf 'codeo-alice-2bd806c9-1\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-2\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-3\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'img%svol-one\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-1"
+    printf 'img%sbind /srv/work\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-2"
+    printf 'img%s\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-3"
     printf 'NAME AGENT STATUS\ncodeo-8 claude stopped\n' >"$cm_dir/sbx_out"
     mkdir -p "$cm_home/codeo-8"
     cm_run list
@@ -1974,14 +1977,14 @@ t_list_workspace_column() {
 t_list_inspect_failure_keeps_rows() {
     cm_setup "$current"
     list_stubs
-    printf 'codeo-alice-1\trunning\tUp 1 hour\ncodeo-alice-2\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
-    printf 'b\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-1"
+    printf 'codeo-alice-2bd806c9-1\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-2\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'b\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-1"
     touch "$cm_dir/dinfo_fail"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     [[ "$cm_err" == 'codeo: could not list docker containers'* ]] || fail "stderr: $cm_err"
-    [[ "$(list_cell "$(list_line '#1 ')" WORKSPACE STATE)" == - && "$(list_cell "$(list_line '#2 ')" NAME WORKSPACE)" == codeo-alice-2 ]] || fail "rows dropped: $cm_out"
+    [[ "$(list_cell "$(list_line '#1 ')" WORKSPACE STATE)" == - && "$(list_cell "$(list_line '#2 ')" NAME WORKSPACE)" == codeo-alice-2bd806c9-2 ]] || fail "rows dropped: $cm_out"
     [[ "$(list_cell "$(list_line '#1 ')" TREE BRANCH)" == clean ]] || fail "tree: $cm_out"
 }
 
@@ -1989,9 +1992,9 @@ t_list_inspect_noise_does_not_shift_workspaces() {
     cm_setup "$current"
     list_stubs
     local t=$'\t'
-    printf 'codeo-alice-1\texited\tExited (0) 1 day ago\ncodeo-alice-2\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
-    printf 'img%svol-one\n' "$t" >"$cm_dir/dinfo_codeo-alice-1"
-    printf 'img%svol-two\n' "$t" >"$cm_dir/dinfo_codeo-alice-2"
+    printf 'codeo-alice-2bd806c9-1\texited\tExited (0) 1 day ago\ncodeo-alice-2bd806c9-2\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'img%svol-one\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-1"
+    printf 'img%svol-two\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-2"
     touch "$cm_dir/dinfo_noise"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
@@ -2002,13 +2005,13 @@ t_list_inspect_noise_does_not_shift_workspaces() {
 t_list_detached_head_still_shows_the_tree() {
     cm_setup "$current"
     list_stubs
-    printf 'codeo-alice-1\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
-    printf '\ndirty\n1\n' >"$cm_dir/dprobe_codeo-alice-1"
+    printf 'codeo-alice-2bd806c9-1\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf '\ndirty\n1\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-1"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(list_cell "$(list_line '#1 ')" TREE BRANCH)" == 'dirty +1' && "$(list_cell "$(list_line '#1 ')" BRANCH)" == - ]] || fail "output: $cm_out"
-    grep -q '^docker exec codeo-alice-1 bash -c .*echo "\$(git' "$cm_dir/calls" || fail "branch not on a guaranteed line: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec codeo-alice-2bd806c9-1 bash -c .*echo "\$(git' "$cm_dir/calls" || fail "branch not on a guaranteed line: $(cat "$cm_dir/calls")"
 }
 
 t_list_a_sandbox_clone_that_is_not_a_repository_has_no_tree() {
@@ -2029,16 +2032,16 @@ list_verbose_setup() {
     list_stubs
     rm -f "${cm_home:?}"/*.sh
     local t=$'\t'
-    printf 'codeo-alice-1\trunning\tUp 1 hour\ncodeo-alice-2\trunning\tUp 1 hour\ncodeo-alice-3\texited\tExited (0) 1 day ago\ncodeo-7\trunning\tUp 1 hour\ncodeo-alice-home\trunning\tUp 4 hours\n' >"$cm_dir/docker_out"
-    printf 'img1%svol-1%sAlice%skbajpai/codeo%scontainer%s/workspaces=volume:vol-1 /cache=volume:ccache /src=bind:/srv/src\n' "$t" "$t" "$t" "$t" "$t" >"$cm_dir/dinfo_codeo-alice-1"
-    printf 'img2%svol-2\n' "$t" >"$cm_dir/dinfo_codeo-alice-2"
-    printf 'img3%svol-3\n' "$t" >"$cm_dir/dinfo_codeo-alice-3"
-    printf 'imgh%svol-h\n' "$t" >"$cm_dir/dinfo_codeo-alice-home"
-    printf 'b1\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-1"
-    printf 'match: the Dockerfile matches the image'"'"'s (abc, built from main)\n' >"$cm_dir/dimg_codeo-alice-1"
-    printf 'issue: 1\nstarted: 2026-12-19T10:00:00Z\nhost: devbox\nuser: alice\n' >"$cm_dir/dlock_codeo-alice-1"
-    printf 'mismatch: other\n' >"$cm_dir/dimg_codeo-alice-home"
-    printf 'codeo-alice-1\t0.30%%\t210MiB / 4GiB\ncodeo-alice-home\t1.00%%\t1GiB / 8GiB\n' >"$cm_dir/dstats_out"
+    printf 'codeo-alice-2bd806c9-1\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-2\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-3\texited\tExited (0) 1 day ago\ncodeo-7\trunning\tUp 1 hour\ncodeo-alice-2bd806c9-home\trunning\tUp 4 hours\n' >"$cm_dir/docker_out"
+    printf 'img1%svol-1%sAlice%skbajpai/codeo%scontainer%s/workspaces=volume:vol-1 /cache=volume:ccache /src=bind:/srv/src\n' "$t" "$t" "$t" "$t" "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-1"
+    printf 'img2%svol-2\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-2"
+    printf 'img3%svol-3\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-3"
+    printf 'imgh%svol-h\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-home"
+    printf 'b1\nclean\n0\n' >"$cm_dir/dprobe_codeo-alice-2bd806c9-1"
+    printf 'match: the Dockerfile matches the image'"'"'s (abc, built from main)\n' >"$cm_dir/dimg_codeo-alice-2bd806c9-1"
+    printf 'issue: 1\nstarted: 2026-12-19T10:00:00Z\nhost: devbox\nuser: alice\n' >"$cm_dir/dlock_codeo-alice-2bd806c9-1"
+    printf 'mismatch: other\n' >"$cm_dir/dimg_codeo-alice-2bd806c9-home"
+    printf 'codeo-alice-2bd806c9-1\t0.30%%\t210MiB / 4GiB\ncodeo-alice-2bd806c9-home\t1.00%%\t1GiB / 8GiB\n' >"$cm_dir/dstats_out"
     printf 'feat/3-x\n' >"$cm_dir/dvol_vol-3"
     echo 'NAME AGENT STATUS
 codeo-8 claude stopped' >"$cm_dir/sbx_out"
@@ -2090,9 +2093,9 @@ t_list_verbose_freshness_and_lock() {
     [[ "$(list_cell "$(list_line '#3 ')" FRESH RESOURCES)" == - && "$(list_cell "$(list_line '#3 ')" LOCK BRANCH)" == - ]] || fail "stopped: $cm_out"
     [[ "$(list_cell "$(list_line '#7 ')" FRESH RESOURCES)" == - && "$(list_cell "$(list_line '#7 ')" LOCK BRANCH)" == - ]] || fail "unowned: $cm_out"
     [[ "$(list_cell "$(list_line '#8 ')" FRESH RESOURCES)" == - && "$(list_cell "$(list_line '#8 ')" LOCK BRANCH)" == 'bob@laptop since 2026-12-18T09:00:00Z' ]] || fail "sandbox: $cm_out"
-    expect_call 'docker exec codeo-alice-1 bash /workspaces/codeo-1/.devcontainer/scripts/image-check.sh /workspaces/codeo-1'
-    expect_call 'docker exec codeo-alice-1 cat /workspaces/codeo-1/.codeo/active'
-    expect_call 'docker exec codeo-alice-home cat /workspaces/codeo-home/.codeo/active'
+    expect_call 'docker exec codeo-alice-2bd806c9-1 bash /workspaces/codeo-1/.devcontainer/scripts/image-check.sh /workspaces/codeo-1'
+    expect_call 'docker exec codeo-alice-2bd806c9-1 cat /workspaces/codeo-1/.codeo/active'
+    expect_call 'docker exec codeo-alice-2bd806c9-home cat /workspaces/codeo-home/.codeo/active'
     ! grep -qE '^docker exec codeo-(alice-3|7) ' "$cm_dir/calls" || fail "exec into a stopped or unowned container: $(cat "$cm_dir/calls")"
 }
 
@@ -2104,10 +2107,10 @@ t_list_verbose_resources() {
     [[ "$(list_cell "$(list_line 'home ')" RESOURCES LOCK)" == '1.00% 1GiB/8GiB' ]] || fail "home: $cm_out"
     [[ "$(list_cell "$(list_line '#2 ')" RESOURCES LOCK)" == - && "$(list_cell "$(list_line '#3 ')" RESOURCES LOCK)" == - ]] || fail "no stats: $cm_out"
     [[ "$(grep -c '^docker stats' "$cm_dir/calls")" -eq 1 ]] || fail "not one stats call: $(cat "$cm_dir/calls")"
-    grep -q '^docker stats --no-stream --format .* codeo-alice-1 codeo-alice-2 codeo-alice-home$' "$cm_dir/calls" || fail "stats names: $(cat "$cm_dir/calls")"
+    grep -q '^docker stats --no-stream --format .* codeo-alice-2bd806c9-1 codeo-alice-2bd806c9-2 codeo-alice-2bd806c9-home$' "$cm_dir/calls" || fail "stats names: $(cat "$cm_dir/calls")"
     cm_setup "$current"
     list_stubs
-    printf 'codeo-alice-3\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-3\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
@@ -2117,8 +2120,8 @@ t_list_verbose_resources() {
 t_list_verbose_stopped_branch_from_volume_label() {
     list_verbose_setup
     printf '\n' >"$cm_dir/dvol_vol-empty"
-    printf 'codeo-alice-3\texited\tExited (0) 1 day ago\ncodeo-alice-4\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
-    printf 'img\tvol-empty\n' >"$cm_dir/dinfo_codeo-alice-4"
+    printf 'codeo-alice-2bd806c9-3\texited\tExited (0) 1 day ago\ncodeo-alice-2bd806c9-4\texited\tExited (0) 1 day ago\n' >"$cm_dir/docker_out"
+    printf 'img\tvol-empty\n' >"$cm_dir/dinfo_codeo-alice-2bd806c9-4"
     cm_run list --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(list_cell "$(list_line '#3 ')" BRANCH)" == 'feat/3-x (label)' ]] || fail "label: $cm_out"
@@ -2139,20 +2142,20 @@ t_list_verbose_orphan_volumes() {
     cm_setup "$current"
     list_stubs
     local t=$'\t'
-    printf 'codeo-alice-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
-    printf 'img%scodeo-alice-5\n' "$t" >"$cm_dir/dinfo_codeo-alice-5"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'img%scodeo-alice-2bd806c9-5\n' "$t" >"$cm_dir/dinfo_codeo-alice-2bd806c9-5"
     printf 'NAME AGENT STATUS\ncodeo-8 claude stopped\n' >"$cm_dir/sbx_out"
-    printf 'codeo-alice-7\ncodeo-alice-home\ncodeo-gh-alice\ncodeo-bob-9\ncodeo-alice-5\ncodeo-3\ncodeo-alice-12\n' >"$cm_dir/dvols_out"
-    printf 'feat/7-x\n' >"$cm_dir/dvol_codeo-alice-7"
+    printf 'codeo-alice-2bd806c9-7\ncodeo-alice-2bd806c9-home\ncodeo-gh-alice\ncodeo-bob-9\ncodeo-alice-2bd806c9-5\ncodeo-3\ncodeo-alice-2bd806c9-12\n' >"$cm_dir/dvols_out"
+    printf 'feat/7-x\n' >"$cm_dir/dvol_codeo-alice-2bd806c9-7"
     cm_run list --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(grep -c '^docker volume ls' "$cm_dir/calls")" -eq 1 ]] || fail "not one volume ls: $(cat "$cm_dir/calls")"
     grep -qF 'docker volume ls --format {{.Name}}' "$cm_dir/calls" || fail "volume ls call: $(cat "$cm_dir/calls")"
     local l7 lh l12 last_other first_orphan
     l7=$(list_line '#7 ')
-    lh=$(list_line 'codeo-alice-home')
+    lh=$(list_line 'codeo-alice-2bd806c9-home')
     l12=$(list_line '#12 ')
-    [[ "$(list_cell "$l7" KIND NAME)" == volume && "$(list_cell "$l7" WORKSPACE STATE)" == codeo-alice-7 ]] || fail "#7: $cm_out"
+    [[ "$(list_cell "$l7" KIND NAME)" == volume && "$(list_cell "$l7" WORKSPACE STATE)" == codeo-alice-2bd806c9-7 ]] || fail "#7: $cm_out"
     [[ "$(list_cell "$l7" STATE UP/AGE)" == 'no container' && "$(list_cell "$l7" UP/AGE TREE)" == - ]] || fail "#7 state: $cm_out"
     [[ "$(list_cell "$l7" BRANCH)" == 'feat/7-x (label)' && "$(list_cell "$l7" IMAGE FRESH)" == - && "$(list_cell "$l7" LOCK BRANCH)" == - ]] || fail "#7 cells: $cm_out"
     [[ "$(list_cell "$lh" ISSUE KIND)" == home && "$(list_cell "$lh" KIND NAME)" == volume && "$(list_cell "$lh" BRANCH)" == - ]] || fail "home: $cm_out"
@@ -2162,8 +2165,8 @@ t_list_verbose_orphan_volumes() {
     last_other=$(grep -nE '^[#h][^ ]* +(sandbox|container|unowned) ' <<<"$cm_out" | tail -n1 | cut -d: -f1)
     first_orphan=$(grep -nE ' volume ' <<<"$cm_out" | head -n1 | cut -d: -f1)
     ((first_orphan > last_other)) || fail "orphans not last: $cm_out"
-    [[ "$(grep -n 'codeo-alice-home' <<<"$cm_out" | cut -d: -f1)" -lt "$(grep -n 'codeo-alice-7' <<<"$cm_out" | cut -d: -f1)" ]] || fail "home not first: $cm_out"
-    [[ "$(grep -n 'codeo-alice-7' <<<"$cm_out" | cut -d: -f1)" -lt "$(grep -n 'codeo-alice-12' <<<"$cm_out" | cut -d: -f1)" ]] || fail "not numeric order: $cm_out"
+    [[ "$(grep -n 'codeo-alice-2bd806c9-home' <<<"$cm_out" | cut -d: -f1)" -lt "$(grep -n 'codeo-alice-2bd806c9-7' <<<"$cm_out" | cut -d: -f1)" ]] || fail "home not first: $cm_out"
+    [[ "$(grep -n 'codeo-alice-2bd806c9-7' <<<"$cm_out" | cut -d: -f1)" -lt "$(grep -n 'codeo-alice-2bd806c9-12' <<<"$cm_out" | cut -d: -f1)" ]] || fail "not numeric order: $cm_out"
     [[ "$(grep -c '^    labels:' <<<"$cm_out")" -eq 1 ]] || fail "detail lines for orphans: $cm_out"
     ! grep -qE '^docker volume (rm|create)' "$cm_dir/calls" || fail "changed a volume"
 }
@@ -2173,7 +2176,7 @@ t_list_verbose_orphan_volumes() {
 t_list_lock_control_characters_are_stripped() {
     list_verbose_setup
     local esc=$'\033' t=$'\t' want
-    printf 'issue: 1\nstarted: 2026-12-19T10:00:00Z%s\nhost: dev%s[0mbox\nuser: al%sice%s[31m\n' "$t" "$esc" "$t" "$esc" >"$cm_dir/dlock_codeo-alice-1"
+    printf 'issue: 1\nstarted: 2026-12-19T10:00:00Z%s\nhost: dev%s[0mbox\nuser: al%sice%s[31m\n' "$t" "$esc" "$t" "$esc" >"$cm_dir/dlock_codeo-alice-2bd806c9-1"
     printf 'issue: 8\nstarted: 2026-12-18%sT09:00:00Z\nhost: lap%s[2Jtop\nuser: b%sob%s[31m\n' "$t" "$esc" "$t" "$esc" >"$cm_home/codeo-8/.codeo/active"
     printf 'feat/8\n' >"$cm_dir/gbranch_codeo-8"
     cm_run list --verbose
@@ -2193,7 +2196,7 @@ t_list_lock_control_characters_are_stripped() {
 t_list_branch_and_label_control_characters_are_stripped() {
     list_verbose_setup
     local esc=$'\033' t=$'\t'
-    printf 'b%s1%s[31mx\nclean\n0\n' "$t" "$esc" >"$cm_dir/dprobe_codeo-alice-1"
+    printf 'b%s1%s[31mx\nclean\n0\n' "$t" "$esc" >"$cm_dir/dprobe_codeo-alice-2bd806c9-1"
     printf 'feat%s/3%s[0m-x\n' "$t" "$esc" >"$cm_dir/dvol_vol-3"
     cm_run list --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
@@ -2207,7 +2210,7 @@ t_list_verbose_orphan_volumes_only() {
     list_stubs
     : >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
-    printf 'codeo-alice-7\n' >"$cm_dir/dvols_out"
+    printf 'codeo-alice-2bd806c9-7\n' >"$cm_dir/dvols_out"
     cm_run list --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "${cm_out%%$'\n'*}" == ISSUE* && "$cm_out" == *$'\n'*'#7 '*volume* ]] || fail "orphan-only output: $cm_out"
@@ -2219,8 +2222,8 @@ t_list_verbose_orphan_volumes_only() {
 t_list_default_does_not_list_volumes() {
     cm_setup "$current"
     list_stubs
-    printf 'codeo-alice-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
-    printf 'codeo-alice-7\n' >"$cm_dir/dvols_out"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-7\n' >"$cm_dir/dvols_out"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
@@ -2231,7 +2234,7 @@ t_list_default_does_not_list_volumes() {
 t_list_volume_listing_failure() {
     cm_setup "$current"
     list_stubs
-    printf 'codeo-alice-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 1 hour\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     touch "$cm_dir/dvols_fail"
     printf 'volume daemon down\n' >"$cm_dir/dvols_err"
@@ -2260,7 +2263,7 @@ t_shell_uses_a_tty_and_runs_on_the_holder() {
     cm_setup "$current"
     cp "$repo/.devcontainer/codeo-pool.sh" "$cm_home/codeo-pool.sh"
     printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
-    printf 'serve: holds codeo-alice-5\n' >"$cm_dir/ssh_out"
+    printf 'serve: holds codeo-alice-2bd806c9-5\n' >"$cm_dir/ssh_out"
     cat >"$cm_dir/bin/ssh" <<'STUB'
 #!/bin/bash
 d=${0%/bin/*}
@@ -2271,7 +2274,7 @@ STUB
     chmod +x "$cm_dir/bin/ssh"
     cm_run shell 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "ssh -t -o BatchMode=yes -o ConnectTimeout=10 -- eng@10.0.0.2 bash -lc 'codeo shell 5 --container'"
+    expect_call "ssh -t -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- eng@10.0.0.2 bash -lc 'codeo shell 5 --container'"
     expect_no_script
 }
 
@@ -2326,7 +2329,7 @@ STUB
 t_shell_local_holder_is_today() {
     cm_setup "$current"
     pool_stub
-    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-2bd806c9-5\n' >"$cm_dir/docker_out"
     cm_run shell 5
     expect_call "codeo-container.sh shell 5 pwd=$cm_home"
     ! grep -q '^codeo-pool.sh run' "$cm_dir/calls" || fail "ran on a host"
@@ -2848,7 +2851,7 @@ t_rm_proof_fetch_forwards_the_token_by_name() {
     grep -q '^git ls-remote ' "$cm_dir/calls" || fail "host git ls-remote did not run: $(cat "$cm_dir/calls")"
     grep -q 'ls-remote .*GH_TOKEN=tok_secret123' "$cm_dir/git-env" || fail "host git ls-remote did not use GH_TOKEN: $(cat "$cm_dir/git-env")"
     ! grep -rq tok_secret123 "$cm_dir/calls" "$cm_dir/out" "$cm_dir/err" || fail "the token leaked into argv, stdout or stderr"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "not removed"
 
     # Unpushed local branch tip (SHA absent from host ls-remote) is refused without removing anything.
     cm_setup "$current-unpushed"
@@ -2881,7 +2884,7 @@ t_rm_proof_fetch_uses_container_credentials_first() {
     [[ "$cm_status" -eq 0 ]] || fail "host token lacking access broke codeo rm: exit $cm_status, err: $cm_err"
     ! grep -q -- '-e GH_TOKEN' "$cm_dir/calls" || fail "host token was forwarded though container credentials worked: $(cat "$cm_dir/calls")"
     ! grep -q 'GH_TOKEN=tok_no_access' "$cm_dir/docker-env" || fail "host token entered docker exec environment"
-    grep -q '^docker rm -f codeo-alice-5' "$cm_dir/calls" || fail "not removed"
+    grep -q '^docker rm -f codeo-alice-2bd806c9-5' "$cm_dir/calls" || fail "not removed"
 }
 
 t_rm_proof_fetch_refuses_host_token_on_unsafe_repo_config() {
@@ -2908,8 +2911,8 @@ t_rm_proof_fetch_unchanged_without_a_token() {
     rm_stubs
     cm_run rm 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q '^docker exec codeo-alice-5 git -C [^ ]* fetch --prune origin$' "$cm_dir/calls" || fail "the fetch argv changed: $(cat "$cm_dir/calls")"
-    grep -q '^docker exec codeo-alice-5 git -C [^ ]* fetch origin +refs/pull/\*/head:refs/remotes/origin/pr/\*$' "$cm_dir/calls" || fail "the pr fetch argv changed: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec codeo-alice-2bd806c9-5 git -C [^ ]* fetch --prune origin$' "$cm_dir/calls" || fail "the fetch argv changed: $(cat "$cm_dir/calls")"
+    grep -q '^docker exec codeo-alice-2bd806c9-5 git -C [^ ]* fetch origin +refs/pull/\*/head:refs/remotes/origin/pr/\*$' "$cm_dir/calls" || fail "the pr fetch argv changed: $(cat "$cm_dir/calls")"
     ! grep -q '^docker exec -e' "$cm_dir/calls" || fail "-e without a token"
 }
 
@@ -2948,8 +2951,8 @@ t_list_pool_aware_on_controller() {
     cm_setup "$current"
     list_stubs
     # Without pool.conf, output has no HOST column.
-    printf 'codeo-alice-5\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
-    printf '/codeo-alice-5\timg:5\tcodeo-alice-5\talice\tkbajpai/codeo\tissue\t/workspaces=volume:codeo-alice-5\n' >"$cm_dir/inspect_out"
+    printf 'codeo-alice-2bd806c9-5\trunning\tUp 2 hours\n' >"$cm_dir/docker_out"
+    printf '/codeo-alice-2bd806c9-5\timg:5\tcodeo-alice-2bd806c9-5\talice\tkbajpai/codeo\tissue\t/workspaces=volume:codeo-alice-2bd806c9-5\n' >"$cm_dir/inspect_out"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "unpooled exit $cm_status, err: $cm_err"
     [[ "$(head -n 1 <<<"$cm_out")" != *HOST* ]] || fail "unpooled had HOST column: $cm_out"
@@ -2960,8 +2963,8 @@ t_list_pool_aware_on_controller() {
     cat >"$cm_home/codeo-pool.sh" <<POOLSTUB
 #!/usr/bin/env bash
 if [[ "\${1:-}" == list ]]; then
-    printf 'mac\t1\t5\t#5\tcontainer\tcodeo-alice-5\tcodeo-alice-5\trunning\t1 hour\tclean\tfeat/5-mac\n'
-    printf 'mac\t1\t9\t#9\tcontainer\tcodeo-alice-9\tcodeo-alice-9\tstopped\t3 hours\t-\t-\n'
+    printf 'mac\t1\t5\t#5\tcontainer\tcodeo-alice-2bd806c9-5\tcodeo-alice-2bd806c9-5\trunning\t1 hour\tclean\tfeat/5-mac\n'
+    printf 'mac\t1\t9\t#9\tcontainer\tcodeo-alice-2bd806c9-9\tcodeo-alice-2bd806c9-9\tstopped\t3 hours\t-\t-\n'
     if [[ -e "$cm_dir/pool_fail" ]]; then
         echo "codeo: skipped down: did not answer" >&2
         exit 1

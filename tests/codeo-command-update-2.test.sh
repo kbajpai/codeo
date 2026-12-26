@@ -1019,7 +1019,7 @@ t_update_passes_the_agy_engine_to_the_home_container_sync() {
     for e in agy claude; do
         update_setup "$current-$e"
         echo "$e" >"$cm_home/engine"
-        echo codeo-alice-home >"$cm_dir/docker_out"
+        echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"
         cm_run update --cli-only
         [[ "$cm_status" -eq 0 ]] || fail "$e: exit $cm_status: $cm_err"
         grep -q '^docker exec .*home-sync\.sh$' "$cm_dir/calls" || fail "$e: no home sync exec: $(grep '^docker ' "$cm_dir/calls")"
@@ -1031,8 +1031,33 @@ t_update_passes_the_agy_engine_to_the_home_container_sync() {
     done
 }
 
+t_update_drift_validates_pool_conf_and_hardens_ssh() {
+    update_setup "$current"
+    printf 'role=controller\nowner=alice\nname=local\n' >"$cm_home/serve.conf"
+    cat >"$cm_home/pool.conf" <<'EOF'
+spark eng 10.0.0.2 2222
+-badname eng 10.0.0.3 22
+badaddr eng -oProxyCommand=evil 22
+badport eng 10.0.0.4 99999
+EOF
+    cat >"$cm_dir/bin/ssh" <<STUB
+#!/bin/bash
+echo "ssh \$*" >>"$cm_dir/calls"
+echo "codeo 0.1.0"
+STUB
+    chmod +x "$cm_dir/bin/ssh"
+    cm_run update --cli-only
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 codeo --version" "$cm_dir/calls" ||
+        fail "hardened ssh call missing: $(grep '^ssh ' "$cm_dir/calls" || true)"
+    if grep -qE '10\.0\.0\.[34]|ProxyCommand' "$cm_dir/calls"; then
+        fail "invalid pool.conf entry reached ssh: $(grep '^ssh ' "$cm_dir/calls")"
+    fi
+}
+
 cases=(
     t_update_passes_the_agy_engine_to_the_home_container_sync
+    t_update_drift_validates_pool_conf_and_hardens_ssh
     t_update_syncs_host_plugin_and_honours_cli_only
     t_update_syncs_an_agy_only_install
     t_update_does_not_claim_an_agy_update_that_did_not_happen

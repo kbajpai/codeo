@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# codeo-template: 14
+# codeo-template: 18
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
-#   codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container]
-#   codeo-sandbox.sh open <N>
-#   codeo-sandbox.sh shell <N>
-#   codeo-sandbox.sh end <N> [--force]
+#   codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container] [--override <words>]
+#   codeo-sandbox.sh open <N> [--override <words>]
+#   codeo-sandbox.sh shell <N> [--override <words>]
+#   codeo-sandbox.sh end <N> [--force] [--override <words>]
 #
 # CODEO_SBX  the sbx program to run, instead of sbx or sbx.exe found on PATH
 # Who you are, for the duplicate-container check, is your GitHub login as gh api user answers it (CODEO_OWNER is not read)
@@ -73,17 +73,169 @@ owner_raw() {
     printf '%s\n' "$o"
 }
 
-# owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
-# or trailing -, at most 24 characters; die when nothing is left.
+# owner_slug <raw>: print the owner as a collision-free name part: lowercase sanitized prefix (at most 15 characters)
+# plus "-" and the first 8 hex characters of SHA-256 of the full lowercased login (at most 24 characters total); die
+# when nothing is left or no SHA-256 tool is installed.
 owner_slug() {
+    local lower s sum
+    lower=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || lower=''
+    s=$(printf '%s' "$lower" | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | sha256sum) || sum=''
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | shasum -a 256) || sum=''
+    else
+        sum=''
+    fi
+    sum=${sum%% *}
+    [[ -n "$sum" ]] || die "need sha256sum or shasum to name a container for '$1'"
+    s=${s:0:15}
+    s=${s%-}
+    printf '%s-%s\n' "$s" "${sum:0:8}"
+}
+
+# legacy_owner_slug <raw>: prior unhashed owner slug (lowercase, sanitized, at most 24 chars) for backward-compatible lookup.
+legacy_owner_slug() {
     local s
     s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    [[ -n "$s" ]] || return 1
     printf '%s\n' "$s"
+}
+
+owner_matches() {
+    local a b
+    [[ -n "$1" && -n "$2" ]] || return 1
+    a=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [[ "$a" == "$b" ]]
+}
+
+# Metadata helpers (out-of-tree mode 0600 key=value file, never sourced, refusing symlinks).
+sbx_meta_path() { printf '.meta-%s\n' "$1"; }
+
+sbx_meta_get() {
+    local file=$1 want=$2 k v
+    [[ ! -L "$file" && -r "$file" && -f "$file" ]] || return 0
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+        k=${k//$'\r'/}
+        v=${v//$'\r'/}
+        if [[ "$k" == "$want" ]]; then
+            printf '%s\n' "$v"
+            return 0
+        fi
+    done <"$file"
+}
+
+sbx_meta_write() {
+    local name=$1 n=$2 owner=$3 branch=$4 file tmp
+    file=$(sbx_meta_path "$name")
+    [[ ! -L "$file" ]] || die "metadata path $file is a symbolic link; refusing to write"
+    (
+        umask 077
+        tmp=$(mktemp ".meta.XXXXXX") || exit 1
+        {
+            printf 'owner=%s\n' "$owner"
+            printf 'repo=%s\n' "$(repo_wanted)"
+            printf 'issue=%s\n' "$n"
+            printf 'branch=%s\n' "$branch"
+        } >"$tmp"
+        chmod 600 "$tmp" 2>/dev/null || true
+        mv -f "$tmp" "$file"
+    ) || die "could not write metadata file $file"
+}
+
+override_words=''
+take_override() {
+    [[ -z "$override_words" ]] || usage
+    [[ "$1" =~ [^[:space:]] && "$1" != *[[:cntrl:]]* ]] || usage
+    override_words=$1
+}
+
+need_override_commit=0
+override_target_owner=''
+
+# owner_gate <name> <N> <caller>: verify repository and ownership of an existing sandbox; cross-repo is always refused,
+# cross-owner or unowned requires --override <words> (recorded fail-closed before mutating anything).
+owner_gate() {
+    local name=$1 n=$2 me=$3 mfile recorded recorded_repo want
+    need_override_commit=0
+    override_target_owner=''
+    mfile=$(sbx_meta_path "$name")
+    [[ ! -L "$mfile" ]] || die "metadata file $mfile is a symbolic link; refusing"
+    recorded_repo=$(sbx_meta_get "$mfile" repo)
+    want=$(repo_wanted)
+    if [[ -n "$recorded_repo" ]] && [[ "$(repo_norm "$recorded_repo")" != "$want" ]]; then
+        die "sandbox $name belongs to repository $recorded_repo, not $want; refusing"
+    fi
+    recorded=$(sbx_meta_get "$mfile" owner)
+    if [[ -z "$recorded" ]]; then
+        if [[ -z "$override_words" ]]; then
+            die "sandbox $name has no recorded owner; pass --override <words> to take over"
+        fi
+        need_override_commit=1
+        override_target_owner=unowned
+        return 0
+    fi
+    if owner_matches "$recorded" "$me"; then
+        return 0
+    fi
+    if [[ -z "$override_words" ]]; then
+        die "sandbox $name belongs to $recorded, not $me; pass --override <words> to take over"
+    fi
+    need_override_commit=1
+    override_target_owner=$recorded
+    return 0
+}
+
+commit_override() {
+    local n=$1 rc=0
+    [[ "$need_override_commit" == 1 ]] || return 0
+    [[ -f "$tracker" ]] || die "cannot record --override on #$n: codeo-track.sh not found; nothing touched"
+    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$BASH" "$tracker" override "$n" "$override_target_owner" "$override_words" </dev/null || rc=$?
+    [[ "$rc" -eq 0 ]] || die "could not record --override on #$n (track override exited $rc); nothing touched"
+    need_override_commit=0
+    return 0
+}
+
+# resolve_sandbox <N> [<mode:create|access>]: set sbx_name and sbx_state for issue N using owner-scoped
+# <codename>-<owner-slug>-<N>, with owner-verified fallback to legacy-slug or bare <codename>-<N>.
+sbx_name=''
+sbx_state=''
+resolve_sandbox() {
+    local n=$1 mode=${2:-access} slug lslug="" cand st crec
+    caller_login=$(owner_raw) || exit 1
+    slug=$(owner_slug "$caller_login") || exit 1
+    sbx_name="$proj_codename-$slug-$n"
+    sbx_state=$(sandbox_state "$sbx_name") || exit 1
+    if [[ "$sbx_state" != missing || -e "$sbx_name" || -L "$sbx_name" ]]; then
+        return 0
+    fi
+    lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=''
+    for cand in ${lslug:+"$proj_codename-$lslug-$n"} "$proj_codename-$n"; do
+        [[ -n "$cand" && "$cand" != "$sbx_name" ]] || continue
+        st=$(sandbox_state "$cand") || exit 1
+        if [[ "$st" != missing || -e "$cand" || -L "$cand" ]]; then
+            crec=$(sbx_meta_get "$(sbx_meta_path "$cand")" owner)
+            if [[ -n "$crec" ]] && owner_matches "$crec" "$caller_login"; then
+                sbx_name=$cand
+                sbx_state=$st
+                return 0
+            fi
+            if [[ "$mode" == access || -n "$override_words" ]]; then
+                sbx_name=$cand
+                sbx_state=$st
+                return 0
+            fi
+        fi
+    done
+    return 0
 }
 
 # track_confirm <N> <yes:0|1>: ask the tracker whether to go on (naming a local container codeo-<owner>-N or the
@@ -115,7 +267,7 @@ die() {
 # usage: print the usage line, then the pointer to the help, on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container] | open <N> | shell <N> | end <N> [--force]'
+        echo 'usage: codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container] [--override <words>] | open <N> [--override <words>] | shell <N> [--override <words>] | end <N> [--force] [--override <words>]'
         echo "Try 'codeo-sandbox.sh --help' for more information."
     } >&2
     exit 2
@@ -128,22 +280,22 @@ NAME
   codeo-sandbox.sh - start, open and end a Docker Sandboxes (sbx) sandbox for a GitHub issue
 
 SYNOPSIS
-  codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container]
-  codeo-sandbox.sh open <N>
-  codeo-sandbox.sh shell <N>
-  codeo-sandbox.sh end <N> [--force]
+  codeo-sandbox.sh issue <N> <branch> [--yes] [--allow-branch-container] [--override <words>]
+  codeo-sandbox.sh open <N> [--override <words>]
+  codeo-sandbox.sh shell <N> [--override <words>]
+  codeo-sandbox.sh end <N> [--force] [--override <words>]
 
 DESCRIPTION
-  Run one sandbox, codeo-<N>, per GitHub issue on a Linux, macOS or WSL2 host, driving sbx (or
-  sbx.exe from WSL2). It needs bash 4.3 or later and sbx.
+  Run one owner-scoped sandbox, codeo-<owner-slug>-<N>, per GitHub issue on a Linux, macOS or
+  WSL2 host, driving sbx (or sbx.exe from WSL2). It needs bash 4.3 or later and sbx.
 
   Commands:
-    issue   clone the repository to ./codeo-<N> on <branch>, create the sandbox codeo-<N> from it, run
-            the start script in it and keep it running detached; a sandbox that exists is reused
+    issue   clone the repository to ./codeo-<owner-slug>-<N> (mode 0700) on <branch>, create the sandbox
+            from it, run the start script in it and keep it running detached; a sandbox that exists is reused
     open    open VS Code on the sandbox's folder over SSH, starting the sandbox when stopped
     shell   open a login shell in the sandbox, starting it when stopped
-    end     remove the sandbox codeo-<N>; refuses while it holds commits on no origin branch or
-            uncommitted work, and says so on stdout
+    end     remove the sandbox; refuses while it holds commits on no origin branch or uncommitted work,
+            and says so on stdout
 
   -h or --help among a command's arguments, before any --, prints this help; after a --, an
   argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
@@ -154,8 +306,10 @@ OPTIONS
   --allow-branch-container
               (issue) allow reading .sbx/claude-image and .devcontainer/scripts/* from the unmerged
               issue branch instead of committed origin/<base> (or set CODEO_ALLOW_BRANCH_CONTAINER=1)
-  --force     (end, second argument only) remove the sandbox even with unpushed or uncommitted work;
-              its refs are kept under refs/sandboxes/ in ./codeo-<N>
+  --override <words>
+              act on another owner's or unowned sandbox after recording the override on the issue
+  --force     (end) remove the sandbox even with unpushed or uncommitted work;
+              its refs are kept under refs/sandboxes/ in the clone directory (never bypasses ownership)
   --          end of options; an argument after it that begins with - is a usage error
   -h, --help  print this help and exit
 
@@ -192,10 +346,15 @@ HELP
 
 # wants_help <args...>: succeed when -h or --help appears before any --.
 wants_help() {
-    local a
+    local a skip=0
     for a in "$@"; do
+        if [[ "$skip" == 1 ]]; then
+            skip=0
+            continue
+        fi
         case "$a" in
             --) return 1 ;;
+            --override) skip=1 ;;
             -h | --help) return 0 ;;
         esac
     done
@@ -258,15 +417,15 @@ create_agent=''
 # The state require_sandbox read for the sandbox, passed on to ensure_detached.
 required_state=''
 
-# read_pin <N>: read the one-line pin into create_agent. Precedence:
+# read_pin <dir>: read the one-line pin into create_agent. Precedence:
 #   1. CODEO_SBX_IMAGE (explicit host file override)
 #   2. Unless --allow-branch-container / CODEO_ALLOW_BRANCH_CONTAINER=1 is set, committed base branch
 #      (refs/remotes/origin/$base_ref:.sbx/claude-image, else origin/HEAD:.sbx/claude-image); never an unmerged
 #      branch's .sbx/claude-image without explicit opt-in.
-#   3. With --allow-branch-container / CODEO_ALLOW_BRANCH_CONTAINER=1: codeo-N/.sbx/claude-image, else base branch.
+#   3. With --allow-branch-container / CODEO_ALLOW_BRANCH_CONTAINER=1: <dir>/.sbx/claude-image, else base branch.
 # Refuse missing pins or any line that is not docker.io/sbx/claude@sha256:<64 hex>.
 read_pin() {
-    local dir=$proj_codename-$1 source="" line='' branch_line='' allow=$allow_branch_container
+    local dir=$1 source="" line='' branch_line='' allow=$allow_branch_container
     if [[ "$allow" == 0 ]]; then
         case "${CODEO_ALLOW_BRANCH_CONTAINER:-0}" in
             "" | 0) ;;
@@ -311,19 +470,82 @@ sandbox_path() {
 
 # redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
 redact_stream() {
-    sed 's#://[^/[:space:]]*@#://#g'
+    local sed_prog
+    sed_prog='
+        s/-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/<redacted>/g
+        s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(sk_live_|rk_live_)[A-Za-z0-9_]{8,}/<redacted>/g
+        s/sk-ant-[A-Za-z0-9_-]{8,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])sk-(proj-)?[A-Za-z0-9_-]{20,}/\1<redacted>/g
+        s/xox[baprs]-[0-9A-Za-z-]{10,}/<redacted>/g
+        s/npm_[A-Za-z0-9]{10,}/<redacted>/g
+        s/pypi-[A-Za-z0-9_-]{10,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_=-]{6,}/\1<redacted>/g
+        s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn].*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]/b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?(bearer|basic|token) /b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/b rest
+        :header
+        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        :rest
+        s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+\\"#\1\\"<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+$#\1\\"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+"#\1"<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+$#\1"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+'"'"'#\1\5<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+$#\1\5<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)(\\[^"'"'"']|>[^[:space:]"'"'"'&]|[^[:space:]"'"'"'&=:>\\])[^[:space:]"'"'"'&]*#\1<redacted>#g
+        s#(([?&#]|\\[Uu]0026|[&][Aa][Mm][Pp];|%26)([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>\\]+#\1<redacted>#g
+        s#://[^/[:space:]]*@#://<redacted>@#g
+        s/[0-9A-Fa-f]{40,}/<redacted>/g'
+    if command -v awk >/dev/null 2>&1; then
+        awk '
+            BEGIN { in_pem = 0 }
+            {
+                line = $0
+                if (in_pem) {
+                    if (match(line, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = substr(line, RSTART + RLENGTH)
+                        in_pem = 0
+                        if (line == "" || line == "\r") next
+                    } else {
+                        next
+                    }
+                }
+                while (match(line, /-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                    pre = substr(line, 1, RSTART - 1)
+                    rest = substr(line, RSTART + RLENGTH)
+                    if (match(rest, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = pre "<redacted>" substr(rest, RSTART + RLENGTH)
+                    } else {
+                        print pre "<redacted>"
+                        in_pem = 1
+                        next
+                    }
+                }
+                print line
+            }
+        ' | sed -E "$sed_prog"
+    else
+        sed -E "$sed_prog"
+    fi
 }
 
-# ensure_host_clone <N> <branch>: make ./codeo-N a clone on <branch>, or refuse one that is not; an existing
+# ensure_host_clone <dir> <branch>: make ./<dir> a mode-0700 clone on <branch>, or refuse one that is not; an existing
 # clone whose sandbox is missing is fast-forwarded to origin/<branch> (refused when it cannot be).
 ensure_host_clone() {
-    local dir=$proj_codename-$1 branch=$2 current state want url got
+    local dir=$1 branch=$2 current state want url got
     if [[ ! -e "$dir" ]]; then
-        { git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$dir" 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
+        { (umask 077 && git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$dir") 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
             die "git clone of $branch into $dir failed"
+        chmod 700 "$dir" 2>/dev/null || true
         return 0
     fi
-    [[ -e "$dir/.git" ]] || die "$dir exists here but is not a git clone: move it away, then run this again"
+    [[ ! -L "$dir" && -e "$dir/.git" ]] || die "$dir exists here but is not a git clone: move it away, then run this again"
     # A clone of another repository is refused before anything is created from it; an origin that cannot be read is too.
     want=$(repo_wanted)
     url=$(git -C "$dir" config --get remote.origin.url 2>/dev/null) || url=''
@@ -344,16 +566,16 @@ ensure_host_clone() {
         die "$dir cannot be brought up to origin/$branch: settle it there, or remove $dir, then run this again"
 }
 
-# ensure_windows_trust <N>: with sbx.exe, make Windows git trust the clone through its \\wsl.localhost
+# ensure_windows_trust <dir>: with sbx.exe, make Windows git trust the clone through its \\wsl.localhost
 # path, adding the line once; without git.exe, print the command as one todo line.
 ensure_windows_trust() {
     ((windows == 1)) || return 0
-    local path
+    local dir=$1 path
     if [[ -z ${WSL_DISTRO_NAME:-} ]]; then
-        echo "todo: WSL_DISTRO_NAME is not set, so the clone's Windows path is not known: run git.exe config --global --add safe.directory %(prefix)///wsl.localhost/<distro>$(cd "$proj_codename-$1" && pwd -P)"
+        echo "todo: WSL_DISTRO_NAME is not set, so the clone's Windows path is not known: run git.exe config --global --add safe.directory %(prefix)///wsl.localhost/<distro>$(cd "$dir" && pwd -P)"
         return 0
     fi
-    path="%(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "$proj_codename-$1" && pwd -P)"
+    path="%(prefix)///wsl.localhost/${WSL_DISTRO_NAME:-}$(cd "$dir" && pwd -P)"
     if ! command -v git.exe >/dev/null 2>&1; then
         echo "todo: git on Windows does not trust the clone yet: run git.exe config --global --add safe.directory $path"
         return 0
@@ -404,17 +626,17 @@ ensure_record() {
     return 0
 }
 
-# ensure_sandbox <N>: read the image pin and create the sandbox from inside the clone unless one by that name exists (a stopped
+# ensure_sandbox <name> <N>: read the image pin and create the sandbox from inside the clone unless one by that name exists (a stopped
 # one is left alone: sbx exec starts it), then write the marker session-title.sh looks for, holding the sandbox name. The marker is
 # written on every run, so a rerun repairs a missing one. It then writes the host record (ensure_record) unless the sandbox has one.
 ensure_sandbox() {
-    local name=$proj_codename-$1 state created=0
+    local name=$1 n=$2 state created=0
     state=$(sandbox_state "$name")
     if [[ "$state" == missing ]]; then
-        read_pin "$1"
+        read_pin "$name"
         { (cd "$name" && "$sbx" create --clone --name "$name" --cpus 2 --memory 4g "$create_agent" .) 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
             die "could not create the sandbox $name"
-        track add "$1" sandbox "$name"
+        track add "$n" sandbox "$name"
         created=1
     fi
     # shellcheck disable=SC2016
@@ -484,21 +706,22 @@ repo_matches() {
     [[ "$repo_origin" == "$want" ]]
 }
 
-# check_name <name>: refuse (exit 1) unless the clone's lock names this sandbox and its origin is this
+# check_name <name> <N>: refuse (exit 1) unless the clone's lock names issue <N> and its origin is this
 # project's repository.
 check_name() {
-    local name=$1 lock
+    local name=$1 n=$2 expected lock
+    expected="$proj_codename-$n"
     lock=$("$sbx" exec "$name" bash .devcontainer/scripts/container-name.sh --docker 2>/dev/null) ||
-        die "could not read the sandbox's lock in $name: run $sbx exec $name bash .devcontainer/scripts/container-name.sh --docker to see why, then run issue ${name#"$proj_codename"-} <branch> again"
+        die "could not read the sandbox's lock in $name: run $sbx exec $name bash .devcontainer/scripts/container-name.sh --docker to see why, then run issue $n <branch> again"
     lock=${lock//$'\r'/}
-    if [[ "$lock" != "$name" ]]; then
+    if [[ "$lock" != "$expected" ]]; then
         if [[ "$lock" != "$proj_codename"-[1-9]* ]]; then
-            die "the sandbox is $name but its clone holds no workflow lock: run /codeo:init #${name#"$proj_codename"-} on its branch, then issue ${name#"$proj_codename"-} <branch> again"
+            die "the sandbox is $name but its clone holds no workflow lock: run /codeo:init #$n on its branch, then issue $n <branch> again"
         fi
         die "the sandbox is $name but its lock is for $lock: end it and run issue ${lock#"$proj_codename"-} <branch>"
     fi
     repo_matches "$name" ||
-        die "the sandbox $name does not hold ${repo_want} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#"$proj_codename"-}, then run issue ${name#"$proj_codename"-} <branch> again"
+        die "the sandbox $name does not hold ${repo_want} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end $n, then run issue $n <branch> again"
 }
 
 # ensure_detached <name> [state]: unless the state (read with sandbox_state when not given) is detached,
@@ -512,7 +735,7 @@ ensure_detached() {
 }
 
 cmd_issue() {
-    local yes=0 num branch state
+    local yes=0 num branch name state existed=0
     (($# >= 2)) || usage
     num=$1 branch=$2
     shift 2
@@ -520,40 +743,56 @@ cmd_issue() {
         case "$1" in
             --yes) [[ "$yes" == 0 ]] || usage; yes=1 ;;
             --allow-branch-container) [[ "$allow_branch_container" == 0 ]] || usage; allow_branch_container=1 ;;
+            --override)
+                (($# >= 2)) || usage
+                take_override "$2"
+                shift
+                ;;
             *) usage ;;
         esac
         shift
     done
-    set -- "$num" "$branch"
-    valid_number "$1" || usage
-    valid_branch "$2" || usage
+    valid_number "$num" || usage
+    valid_branch "$branch" || usage
     pick_sbx
-    state=$(sandbox_state "$proj_codename-$1") || exit 1
+    resolve_sandbox "$num" create
+    name=$sbx_name
+    state=$sbx_state
+    if [[ "$state" != missing || -e "$name" || -L "$name" ]]; then
+        existed=1
+        owner_gate "$name" "$num" "$caller_login"
+        commit_override "$num"
+    fi
     # A missing clone is made with git: on a Mac without the Command Line Tools that opens an installer or
     # fails, so say so before it starts (an absent git counts as not usable).
-    if [[ ! -e "$proj_codename-$1" ]] && host_is_macos; then
+    if [[ ! -e "$name" ]] && host_is_macos; then
         git_is_usable || die "git is not usable: run xcode-select --install (macOS Command Line Tools), then run this again"
     fi
     # The confirmation needs only <N>: ask before the clone, so a refusal leaves nothing behind. It applies
     # when the sandbox is to be created, as ensure_sandbox does.
-    if [[ "$state" == missing ]]; then track_confirm "$1" "$yes"; fi
-    ensure_host_clone "$1" "$2"
-    ensure_windows_trust "$1"
-    ensure_sandbox "$1"
-    run_start "$proj_codename-$1" ||
-        die "the start script failed in $proj_codename-$1: fix what it printed above, then run codeo-sandbox.sh issue $1 $2 again, or codeo-sandbox.sh shell $1 to look inside"
-    check_name "$proj_codename-$1"
-    ensure_detached "$proj_codename-$1"
+    if [[ "$state" == missing ]]; then track_confirm "$num" "$yes"; fi
+    ensure_host_clone "$name" "$branch"
+    if [[ "$existed" == 0 || -n "$override_target_owner" ]]; then
+        sbx_meta_write "$name" "$num" "$caller_login" "$branch"
+    fi
+    ensure_windows_trust "$name"
+    ensure_sandbox "$name" "$num"
+    run_start "$name" ||
+        die "the start script failed in $name: fix what it printed above, then run codeo-sandbox.sh issue $num $branch again, or codeo-sandbox.sh shell $num to look inside"
+    check_name "$name" "$num"
+    ensure_detached "$name"
 }
 
-# require_sandbox <N>: leave the state in required_state; exit 1 naming the creating command unless the sandbox <codename>-N exists (a stopped one
-# is fine: sbx exec starts it).
+# require_sandbox <N>: resolve sbx_name and required_state, enforce owner_gate and commit_override; exit 1 naming the
+# creating command unless the sandbox exists (a stopped one is fine: sbx exec starts it).
 require_sandbox() {
-    local state
-    state=$(sandbox_state "$proj_codename-$1")
-    required_state=$state
-    [[ "$state" != missing ]] ||
-        die "$proj_codename-$1 does not exist: create it with codeo-sandbox.sh issue $1 <branch>"
+    local n=$1
+    resolve_sandbox "$n" access
+    required_state=$sbx_state
+    [[ "$required_state" != missing ]] ||
+        die "$sbx_name does not exist: create it with codeo-sandbox.sh issue $n <branch>"
+    owner_gate "$sbx_name" "$n" "$caller_login"
+    commit_override "$n"
 }
 
 # launch_code <uri>: open VS Code on the folder URI: CODEO_CODE when set; else with sbx.exe cmd.exe /c code
@@ -589,11 +828,26 @@ uri_path() {
 }
 
 cmd_open() {
-    (($# == 1)) || usage
-    valid_number "$1" || usage
+    local num=''
+    while (($# > 0)); do
+        case "$1" in
+            --override)
+                (($# >= 2)) || usage
+                take_override "$2"
+                shift
+                ;;
+            -*) usage ;;
+            *)
+                [[ -z "$num" ]] || usage
+                num=$1
+                ;;
+        esac
+        shift
+    done
+    [[ -n "$num" ]] && valid_number "$num" || usage
     pick_sbx
-    require_sandbox "$1"
-    local name=$proj_codename-$1 path ssh=ssh
+    require_sandbox "$num"
+    local name=$sbx_name path ssh=ssh
     ensure_detached "$name" "$required_state"
     "$sbx" exec "$name" bash .devcontainer/scripts/window-title.sh || die "could not write the window title in $name"
     path=$(sandbox_path "$name") || die "could not read the folder of $name"
@@ -606,14 +860,29 @@ cmd_open() {
 }
 
 cmd_shell() {
-    (($# == 1)) || usage
-    valid_number "$1" || usage
+    local num=''
+    while (($# > 0)); do
+        case "$1" in
+            --override)
+                (($# >= 2)) || usage
+                take_override "$2"
+                shift
+                ;;
+            -*) usage ;;
+            *)
+                [[ -z "$num" ]] || usage
+                num=$1
+                ;;
+        esac
+        shift
+    done
+    [[ -n "$num" ]] && valid_number "$num" || usage
     pick_sbx
-    require_sandbox "$1"
+    require_sandbox "$num"
     if [[ -t 0 ]]; then
-        exec "$sbx" exec -it "$proj_codename-$1" bash -l
+        exec "$sbx" exec -it "$sbx_name" bash -l
     fi
-    exec "$sbx" exec -i "$proj_codename-$1" bash -l
+    exec "$sbx" exec -i "$sbx_name" bash -l
 }
 
 # unpushed_commits <clone> <name>: print (one line each) the commits under refs/sandboxes/<name>/ that
@@ -694,17 +963,31 @@ die_unreadable() {
 }
 
 cmd_end() {
-    (($# == 1 || $# == 2)) || usage
-    valid_number "$1" || usage
-    local force=0
-    if (($# == 2)); then
-        [[ "$2" == --force ]] || usage
-        force=1
-    fi
+    local num='' force=0
+    while (($# > 0)); do
+        case "$1" in
+            --force) [[ "$force" == 0 ]] || usage; force=1 ;;
+            --override)
+                (($# >= 2)) || usage
+                take_override "$2"
+                shift
+                ;;
+            -*) usage ;;
+            *)
+                [[ -z "$num" ]] || usage
+                num=$1
+                ;;
+        esac
+        shift
+    done
+    [[ -n "$num" ]] && valid_number "$num" || usage
     pick_sbx
-    local name=$proj_codename-$1 dir=$proj_codename-$1 state commits count refs prefix report
-    state=$(sandbox_state "$name")
+    resolve_sandbox "$num" access
+    local name=$sbx_name dir=$sbx_name state=$sbx_state commits count refs prefix report
     [[ "$state" != missing ]] || die "no sandbox $name"
+    # Ownership and repository gate ALWAYS runs; --force never bypasses it.
+    owner_gate "$name" "$num" "$caller_login"
+    commit_override "$num"
     [[ -d "$dir" ]] || die "no clone $dir here: cannot check $name for unpushed commits, nothing removed"
     if [[ "$state" == stopped ]]; then
         "$sbx" exec "$name" true || die_unreadable "$name" "$force" "could not start $name"
@@ -714,7 +997,7 @@ cmd_end() {
     { git -C "$dir" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' 2>&1 1>&3 | redact_stream >&2; } 3>&1 || die "could not fetch the pull-request heads of origin: cannot prove anything is delivered, nothing removed"
     refs=$(git -C "$dir" for-each-ref --count=1 --format=x "refs/sandboxes/$name/") || die "could not read the refs of $dir, nothing removed"
     if [[ -z "$refs" ]] && ((force == 0)); then
-        die "no branches of $name were found under refs/sandboxes/$name/ after the fetch, so nothing can be proved and nothing is removed: end $1 --force removes it anyway"
+        die "no branches of $name were found under refs/sandboxes/$name/ after the fetch, so nothing can be proved and nothing is removed: end $num --force removes it anyway"
     fi
     commits=$(unpushed_commits "$dir" "$name") || die "could not list the commits of $name, nothing removed"
     count=0
@@ -728,14 +1011,15 @@ cmd_end() {
         fi
         if [[ -n "$report" ]]; then
             echo "$report"
-            echo "nothing removed: commit and push it from the sandbox, or run: codeo-sandbox.sh end $1 --force"
+            echo "nothing removed: commit and push it from the sandbox, or run: codeo-sandbox.sh end $num --force"
         else
-            echo "nothing removed: push them from the sandbox, or run: codeo-sandbox.sh end $1 --force"
+            echo "nothing removed: push them from the sandbox, or run: codeo-sandbox.sh end $num --force"
         fi
         return 1
     fi
     "$sbx" rm --force "$name" || die "could not remove $name"
-    track mark "$1" sandbox "$name" removed
+    rm -f "$(sbx_meta_path "$name")"
+    track mark "$num" sandbox "$name" removed
     if ((force == 0)); then
         clear_sandbox_refs "$dir" "$name" || die "removed $name, but could not delete its refs under refs/sandboxes/$name/ in ./$dir"
         echo "removed $name"

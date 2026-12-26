@@ -57,7 +57,13 @@ case "$1" in
                 case "$*" in
                     *--format*)
                         if [[ -e "$d/volfail" ]]; then exit 1; fi
-                        { read -r a; read -r b; read -r c; printf "%s\001%s\001%s\n" "$a" "$b" "$c"; } <"$d/vol.${!#}" ;;
+                        if [[ "$*" == *"codeo.repo"* ]]; then
+                            { read -r a; read -r b; read -r c; printf "%s\001%s\001%s\n" "$a" "$b" "$c"; } <"$d/vol.${!#}"
+                        else
+                            read -r a <"$d/vol.${!#}"
+                            printf "%s\n" "$a"
+                        fi
+                        ;;
                 esac
                 ;;
         esac
@@ -121,7 +127,7 @@ STUB
     chmod +x "$ow_dir/bin/gh" "$ow_dir/bin/id"
     # The tracker: logs into calls, so its place among the docker calls shows; STUB_TRACK_RC is its exit status.
     printf '#!/bin/bash\necho "track $*" >>"%s/calls"\nexit "${STUB_TRACK_RC:-0}"\n' "$ow_dir" >"$ow_dir/track.sh"
-    for tool in mktemp sha256sum rm sed od; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
+    for tool in mktemp sha256sum rm sed od awk; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
     : >"$ow_dir/gitconfig"
     cp "$script" "$ow_dir/s/codeo-container.sh"
 }
@@ -150,18 +156,18 @@ names_carry_the_owner() {
     ((ow_rc == 0)) || fail "home exited $ow_rc: $ow_err"
     local line
     line=$(ow_run_line)
-    [[ "$line" == *"--name codeo-alice-home --hostname codeo-alice-home "* ]] || fail "name or hostname: $line"
-    [[ "$line" == *"-v codeo-alice-home:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-home-git-alice:/home/dev/.config/git -v codeo-home-gemini-alice:/home/dev/.gemini "* ]] || fail "volumes: $line"
-    [[ "$line" == *" codeo-dev:codeo-alice-home sleep infinity" ]] || fail "image: $line"
-    grep -qx 'exec codeo-alice-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' "$ow_dir/calls" || fail "home clone: $(<"$ow_dir/calls")"
-    grep -qx 'exec -w /workspaces/codeo-home codeo-alice-home bash .devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "home start: $(<"$ow_dir/calls")"
+    [[ "$line" == *"--name codeo-alice-2bd806c9-home --hostname codeo-alice-2bd806c9-home "* ]] || fail "name or hostname: $line"
+    [[ "$line" == *"-v codeo-alice-2bd806c9-home:/workspaces -v codeo-gh-alice-2bd806c9:/home/dev/.config/gh -v codeo-home-git-alice-2bd806c9:/home/dev/.config/git -v codeo-home-gemini-alice-2bd806c9:/home/dev/.gemini "* ]] || fail "volumes: $line"
+    [[ "$line" == *" codeo-dev:codeo-alice-2bd806c9-home sleep infinity" ]] || fail "image: $line"
+    grep -qx 'exec codeo-alice-2bd806c9-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' "$ow_dir/calls" || fail "home clone: $(<"$ow_dir/calls")"
+    grep -qx 'exec -w /workspaces/codeo-home codeo-alice-2bd806c9-home bash .devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "home start: $(<"$ow_dir/calls")"
     ow_setup names_issue
     ow_run alice issue 12 feat/x
     ((ow_rc == 0)) || fail "issue exited $ow_rc: $ow_err"
     line=$(ow_run_line)
-    [[ "$line" == *"--name codeo-alice-12 --hostname codeo-alice-12 "* && "$line" == *"-v codeo-alice-12:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-git-alice:/home/dev/.config/git -v codeo-gemini-alice:/home/dev/.gemini "* ]] || fail "issue run: $line"
-    grep -qx 'exec codeo-alice-12 git clone --branch feat/x https://github.com/kbajpai/codeo.git /workspaces/codeo-12' "$ow_dir/calls" || fail "issue clone: $(<"$ow_dir/calls")"
-    grep -qx 'exec -e CODEO_CLONE_DIR=/workspaces/codeo-12 -w /workspaces/codeo-12 codeo-alice-12 bash /run/codeo-base-scripts/.devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "issue start: $(<"$ow_dir/calls")"
+    [[ "$line" == *"--name codeo-alice-2bd806c9-12 --hostname codeo-alice-2bd806c9-12 "* && "$line" == *"-v codeo-alice-2bd806c9-12:/workspaces -v codeo-gh-alice-2bd806c9:/home/dev/.config/gh -v codeo-git-alice-2bd806c9:/home/dev/.config/git -v codeo-gemini-alice-2bd806c9:/home/dev/.gemini "* ]] || fail "issue run: $line"
+    grep -qx 'exec codeo-alice-2bd806c9-12 git clone --branch feat/x https://github.com/kbajpai/codeo.git /workspaces/codeo-12' "$ow_dir/calls" || fail "issue clone: $(<"$ow_dir/calls")"
+    grep -qx 'exec -e CODEO_CLONE_DIR=/workspaces/codeo-12 -w /workspaces/codeo-12 codeo-alice-2bd806c9-12 bash /run/codeo-base-scripts/.devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "issue start: $(<"$ow_dir/calls")"
 }
 
 two_users_two_names() {
@@ -173,8 +179,8 @@ two_users_two_names() {
     ow_run bob issue 12 feat/x
     b=$(ow_run_line)
     [[ -n "$a" && -n "$b" && "$a" != "$b" ]] || fail "the run lines are empty or equal: $a | $b"
-    [[ "$a" == *codeo-alice-12* && "$a" != *codeo-bob* && "$b" == *codeo-bob-12* && "$b" != *codeo-alice* ]] || fail "names leak: $a | $b"
-    [[ "$a" == *codeo-gh-alice* && "$a" == *codeo-gemini-alice* && "$b" == *codeo-gh-bob* && "$b" == *codeo-git-bob* && "$b" == *codeo-gemini-bob* ]] || fail "credential volumes: $a | $b"
+    [[ "$a" == *codeo-alice-2bd806c9-12* && "$a" != *codeo-bob* && "$b" == *codeo-bob-81b637d8-12* && "$b" != *codeo-alice* ]] || fail "names leak: $a | $b"
+    [[ "$a" == *codeo-gh-alice-2bd806c9* && "$a" == *codeo-gemini-alice-2bd806c9* && "$b" == *codeo-gh-bob-81b637d8* && "$b" == *codeo-git-bob-81b637d8* && "$b" == *codeo-gemini-bob-81b637d8* ]] || fail "credential volumes: $a | $b"
 }
 
 owner_is_sanitised() {
@@ -183,12 +189,12 @@ owner_is_sanitised() {
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
     local line
     line=$(ow_run_line)
-    [[ "$line" == *"--name codeo-bob-smith-home "* ]] || fail "name: $line"
+    [[ "$line" == *"--name codeo-bob-smith-365b77fb-home "* ]] || fail "name: $line"
     [[ "$line" == *"--label codeo.owner=Bob.Smith "* ]] || fail "label: $line"
     ow_setup long
     ow_run '--A-very-long-owner-NAME.more-than-twenty-four--' home
     line=$(ow_run_line)
-    [[ "$line" == *"--name codeo-a-very-long-owner-name-m-home "* ]] || fail "long name: $line"
+    [[ "$line" == *"--name codeo-a-very-long-own-e3c512e6-home "* ]] || fail "long name: $line"
     ow_setup nothing
     ow_run '...' home
     ((ow_rc == 1)) || fail "an owner with nothing to name exited $ow_rc, not 1"
@@ -214,6 +220,7 @@ no_owner_dies() {
 
 legacy_is_found() {
     ow_setup legacy
+    echo missing >"$ow_dir/state.codeo-alice-2bd806c9-12"
     echo missing >"$ow_dir/state.codeo-alice-12"
     echo running >"$ow_dir/state.codeo-12"
     echo Alice >"$ow_dir/owner.codeo-12"
@@ -231,33 +238,36 @@ fresh_volume_is_created_labeled() {
     ow_setup freshvol
     ow_run alice issue 12 feat/x
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
-    local want='volume create --label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.branch=feat/x codeo-alice-12'
-    grep -qx 'volume inspect codeo-alice-12' "$ow_dir/calls" || fail "no volume inspect: $(<"$ow_dir/calls")"
-    [[ "$(grep -B1 '^run ' "$ow_dir/calls" | head -n 1)" == "$want" ]] || fail "volume create is not right before run: $(<"$ow_dir/calls")"
+    local want='volume create --label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.branch=feat/x codeo-alice-2bd806c9-12'
+    grep -qx 'volume inspect codeo-alice-2bd806c9-12' "$ow_dir/calls" || fail "no volume inspect: $(<"$ow_dir/calls")"
+    grep -qx "$want" "$ow_dir/calls" || fail "workspace volume create missing: $(<"$ow_dir/calls")"
+    grep -qx 'volume create --label codeo.owner=alice --label codeo.kind=credentials codeo-gh-alice-2bd806c9' "$ow_dir/calls" || fail "gh cred volume not created labelled: $(<"$ow_dir/calls")"
+    grep -qx 'volume create --label codeo.owner=alice --label codeo.kind=credentials codeo-git-alice-2bd806c9' "$ow_dir/calls" || fail "git cred volume not created labelled: $(<"$ow_dir/calls")"
+    grep -qx 'volume create --label codeo.owner=alice --label codeo.kind=credentials codeo-gemini-alice-2bd806c9' "$ow_dir/calls" || fail "gemini cred volume not created labelled: $(<"$ow_dir/calls")"
     ow_setup freshhome
     ow_run alice home
-    grep -qx 'volume create --label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.branch=main codeo-alice-home' "$ow_dir/calls" \
+    grep -qx 'volume create --label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.branch=main codeo-alice-2bd806c9-home' "$ow_dir/calls" \
         || fail "home volume: $(<"$ow_dir/calls")"
 }
 
 # refused_volume <case> <owner> <repo> <branch>: an issue 12 run on feat/x against an existing volume with these labels is refused.
 refused_volume() {
     ow_setup "$1"
-    ow_vol codeo-alice-12 "$2" "$3" "$4"
+    ow_vol codeo-alice-2bd806c9-12 "$2" "$3" "$4"
     ow_run alice issue 12 feat/x
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-12 belongs to $2 (repo $3, branch $4); not reused: "* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-2bd806c9-12 belongs to $2 (repo $3, branch $4); not reused: "* ]] || fail "stderr was: $ow_err"
     if grep -q '^run \|^rm \|^volume rm\|^volume create' "$ow_dir/calls"; then fail "something ran: $(<"$ow_dir/calls")"; fi
 }
 
 # The refusal names docker volume rm only for a volume of the caller's own owner and repository.
 volume_refusal_names_removal_only_for_the_callers_own() {
     refused_volume ownbranch alice kbajpai/codeo feat/y
-    [[ "$ow_err" == *"it is yours, so docker volume rm codeo-alice-12 once nothing in it is needed"* ]] || fail "own volume: $ow_err"
+    [[ "$ow_err" == *"it is yours, so docker volume rm codeo-alice-2bd806c9-12 once nothing in it is needed"* ]] || fail "own volume: $ow_err"
     refused_volume othermine bob kbajpai/codeo feat/x
     [[ "$ow_err" == *"ask bob"* && "$ow_err" != *"docker volume rm"* ]] || fail "another owner's volume: $ow_err"
     refused_volume otherrepomine alice someone/else feat/x
-    [[ "$ow_err" == *"it is yours, for another repository, so docker volume rm codeo-alice-12 once nothing in it is needed"* && "$ow_err" != *"ask alice"* ]] || fail "another repository's volume: $ow_err"
+    [[ "$ow_err" == *"it is yours, for another repository, so docker volume rm codeo-alice-2bd806c9-12 once nothing in it is needed"* && "$ow_err" != *"ask alice"* ]] || fail "another repository's volume: $ow_err"
 }
 
 # A volume let through for another owner by --override is still not the caller's: the refusal says to ask that owner.
@@ -265,8 +275,8 @@ override_volume_refusal_does_not_say_it_is_yours() {
     ow_setup ovvol
     OW_TRACK=1
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
-    ow_vol codeo-bob-12 alice kbajpai/codeo feat/y
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
+    ow_vol codeo-bob-81b637d8-12 alice kbajpai/codeo feat/y
     ow_run bob issue 12 feat/x --rebuild --override "alice is out"
     ((ow_rc == 1)) || fail "exited $ow_rc: $ow_err"
     [[ "$ow_err" == *"belongs to alice (repo kbajpai/codeo, branch feat/y); not reused: it is not yours, so ask alice before removing it"* ]] || fail "stderr was: $ow_err"
@@ -276,7 +286,7 @@ override_volume_refusal_does_not_say_it_is_yours() {
 # The caller's own volume of another repository is not "ask yourself": it says whose it is and how to remove it.
 own_volume_of_another_repository_is_not_ask_yourself() {
     refused_volume ownotherrepo alice someone/else feat/x
-    [[ "$ow_err" == *"not reused: it is yours, for another repository, so docker volume rm codeo-alice-12 once nothing in it is needed"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"not reused: it is yours, for another repository, so docker volume rm codeo-alice-2bd806c9-12 once nothing in it is needed"* ]] || fail "stderr was: $ow_err"
     [[ "$ow_err" != *"ask alice"* ]] || fail "stderr was: $ow_err"
 }
 
@@ -286,49 +296,49 @@ other_branch_volume_is_not_reused() { refused_volume otherbranch alice kbajpai/c
 
 own_volume_is_reused() {
     ow_setup ownvol
-    ow_vol codeo-alice-12 alice kbajpai/codeo feat/x
+    ow_vol codeo-alice-2bd806c9-12 alice kbajpai/codeo feat/x
     ow_run alice issue 12 feat/x
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
     [[ -n "$(ow_run_line)" ]] || fail "no run: $(<"$ow_dir/calls")"
-    if grep -q '^volume create' "$ow_dir/calls"; then fail "a volume was created: $(<"$ow_dir/calls")"; fi
+    if grep -q '^volume create .* codeo-alice-2bd806c9-12$' "$ow_dir/calls"; then fail "workspace volume was created: $(<"$ow_dir/calls")"; fi
     ow_setup ownhome
-    ow_vol codeo-alice-home alice kbajpai/codeo main
+    ow_vol codeo-alice-2bd806c9-home alice kbajpai/codeo main
     ow_run alice home
     ((ow_rc == 0)) || fail "home exited $ow_rc: $ow_err"
     [[ -n "$(ow_run_line)" ]] || fail "no home run: $(<"$ow_dir/calls")"
     ow_setup ownhome2
-    ow_vol codeo-alice-home alice kbajpai/codeo develop
+    ow_vol codeo-alice-2bd806c9-home alice kbajpai/codeo develop
     ow_run alice home
     ((ow_rc == 1)) || fail "a home volume of another branch exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-home belongs to alice (repo kbajpai/codeo, branch develop); not reused: it is yours, so docker volume rm codeo-alice-home"* ]] || fail "home stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-2bd806c9-home belongs to alice (repo kbajpai/codeo, branch develop); not reused: it is yours, so docker volume rm codeo-alice-2bd806c9-home"* ]] || fail "home stderr was: $ow_err"
     if grep -q "^run \|^rm \|^volume create" "$ow_dir/calls"; then fail "something ran for a home volume of another branch: $(<"$ow_dir/calls")"; fi
 }
 
 unlabeled_volume_is_refused_even_when_rebuilding() {
     ow_setup unlabeled
-    ow_vol codeo-alice-12 '' '' ''
+    ow_vol codeo-alice-2bd806c9-12 '' '' ''
     ow_run alice issue 12 feat/x
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-12 has no owner record"*"docker volume rm codeo-alice-12"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-2bd806c9-12 has no owner record"*"docker volume rm codeo-alice-2bd806c9-12"* ]] || fail "stderr was: $ow_err"
     if grep -q '^run ' "$ow_dir/calls"; then fail "run happened"; fi
     ow_setup rebuilt
-    ow_vol codeo-alice-12 '' '' ''
+    ow_vol codeo-alice-2bd806c9-12 '' '' ''
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-alice-12"
-    echo codeo-alice-12 >"$ow_dir/mount.codeo-alice-12"
+    echo alice >"$ow_dir/owner.codeo-alice-2bd806c9-12"
+    echo codeo-alice-2bd806c9-12 >"$ow_dir/mount.codeo-alice-2bd806c9-12"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "rebuild exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-12 has no owner record"*"docker volume rm codeo-alice-12"* ]] || fail "rebuild stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-2bd806c9-12 has no owner record"*"docker volume rm codeo-alice-2bd806c9-12"* ]] || fail "rebuild stderr was: $ow_err"
     if grep -Eq '^(run|rm|start) ' "$ow_dir/calls"; then fail "rebuild changed something: $(<"$ow_dir/calls")"; fi
 }
 
 
 no_value_owner_is_no_owner() {
     ow_setup novalue
-    printf '<no value>\r\n\r\n\r\n' >"$ow_dir/vol.codeo-alice-12"
+    printf '<no value>\r\n\r\n\r\n' >"$ow_dir/vol.codeo-alice-2bd806c9-12"
     ow_run alice issue 12 feat/x
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-12 has no owner record"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-2bd806c9-12 has no owner record"* ]] || fail "stderr was: $ow_err"
     if grep -q '^run ' "$ow_dir/calls"; then fail "run happened"; fi
 }
 
@@ -336,19 +346,19 @@ failed_label_read_is_refused() {
     local state
     for state in 0 1; do
         ow_setup "failedread$state"
-        ow_vol codeo-alice-12 alice kbajpai/codeo feat/x
+        ow_vol codeo-alice-2bd806c9-12 alice kbajpai/codeo feat/x
         : >"$ow_dir/volfail"
         if ((state == 1)); then
-            ow_vol codeo-alice-12 '' '' ''
+            ow_vol codeo-alice-2bd806c9-12 '' '' ''
             echo running >"$ow_dir/state"
-            echo alice >"$ow_dir/owner.codeo-alice-12"
-            echo codeo-alice-12 >"$ow_dir/mount.codeo-alice-12"
+            echo alice >"$ow_dir/owner.codeo-alice-2bd806c9-12"
+            echo codeo-alice-2bd806c9-12 >"$ow_dir/mount.codeo-alice-2bd806c9-12"
             ow_run alice issue 12 feat/x --rebuild
         else
             ow_run alice issue 12 feat/x
         fi
         ((ow_rc == 1)) || fail "exited $ow_rc, not 1 (rebuild=$state)"
-        [[ "$ow_err" == *"could not read the labels of volume codeo-alice-12"* ]] || fail "stderr was: $ow_err"
+        [[ "$ow_err" == *"could not read the labels of volume codeo-alice-2bd806c9-12"* ]] || fail "stderr was: $ow_err"
         if grep -q '^run \|^volume create\|^volume rm' "$ow_dir/calls"; then fail "something ran after a failed read (rebuild=$state): $(<"$ow_dir/calls")"; fi
     done
 }
@@ -408,14 +418,14 @@ a_built_image_carries_both_labels() {
 rebuild_builds_before_it_removes() {
     ow_setup rebuildorder
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-alice-12"
+    echo alice >"$ow_dir/owner.codeo-alice-2bd806c9-12"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
     local ins build vol rm run
     ins=$(grep -n '^inspect .*codeo.owner' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
     build=$(grep -n '^build ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
-    vol=$(grep -n '^volume inspect codeo-alice-12$' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
-    rm=$(grep -n '^rm -f codeo-alice-12$' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    vol=$(grep -n '^volume inspect codeo-alice-2bd806c9-12$' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    rm=$(grep -n '^rm -f codeo-alice-2bd806c9-12$' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
     run=$(grep -n '^run ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
     [[ -n "$ins" && -n "$build" && -n "$vol" && -n "$rm" && -n "$run" ]] || { fail "a call is missing: $(<"$ow_dir/calls")"; return 0; }
     ((ins < build && build < vol && vol < rm && rm < run)) || fail "order is not labels, build, volume check, rm, run: $(<"$ow_dir/calls")"
@@ -424,7 +434,7 @@ rebuild_builds_before_it_removes() {
 failed_build_keeps_the_container() {
     ow_setup failbuild
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-alice-12"
+    echo alice >"$ow_dir/owner.codeo-alice-2bd806c9-12"
     : >"$ow_dir/buildfail"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
@@ -434,31 +444,31 @@ failed_build_keeps_the_container() {
 refused_volume_keeps_the_container_on_rebuild() {
     ow_setup refusedvolrebuild
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-alice-12"
-    ow_vol codeo-alice-12 bob kbajpai/codeo feat/x
+    echo alice >"$ow_dir/owner.codeo-alice-2bd806c9-12"
+    ow_vol codeo-alice-2bd806c9-12 bob kbajpai/codeo feat/x
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-12 belongs to bob"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-2bd806c9-12 belongs to bob"* ]] || fail "stderr was: $ow_err"
     if grep -q '^rm \|^run ' "$ow_dir/calls"; then fail "the container was touched: $(<"$ow_dir/calls")"; fi
 }
 
 rebuild_of_another_owners_container_is_refused() {
     ow_setup rebuildforeign
     echo running >"$ow_dir/state"
-    echo bob >"$ow_dir/owner.codeo-alice-12"
+    echo bob >"$ow_dir/owner.codeo-alice-2bd806c9-12"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"codeo-alice-2bd806c9-12 belongs to bob; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr was: $ow_err"
     ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
 }
 
 shell_of_another_owners_container_is_refused() {
     ow_setup shellforeign
     echo running >"$ow_dir/state"
-    echo bob >"$ow_dir/owner.codeo-alice-12"
+    echo bob >"$ow_dir/owner.codeo-alice-2bd806c9-12"
     ow_run alice shell 12
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"codeo-alice-2bd806c9-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
     ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
 }
 
@@ -471,18 +481,18 @@ ow_code() {
 open_of_another_owners_container_is_refused() {
     ow_setup openforeign
     echo running >"$ow_dir/state"
-    echo bob >"$ow_dir/owner.codeo-alice-12"
+    echo bob >"$ow_dir/owner.codeo-alice-2bd806c9-12"
     ow_code
     CODEO_CODE="$ow_dir/code" ow_run alice open 12
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"codeo-alice-2bd806c9-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
     ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
 }
 
 open_override_is_recorded_before_the_launch() {
     ow_setup openoverride
     echo stopped >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     ow_code
     CODEO_CODE="$ow_dir/code" ow_run bob open 12 --override "alice is out"
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
@@ -493,7 +503,7 @@ open_override_is_recorded_before_the_launch() {
     [[ -n "$rec" && -n "$start" && -n "$launch" ]] && ((rec < start && start < launch)) || fail "order wrong: $(<"$ow_dir/calls")"
     ow_setup openoverridefail
     echo stopped >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     ow_code
     STUB_TRACK_RC=3 CODEO_CODE="$ow_dir/code" ow_run bob open 12 --override "alice is out"
     ((ow_rc == 1)) || fail "failed record: exited $ow_rc, not 1"
@@ -503,11 +513,11 @@ open_override_is_recorded_before_the_launch() {
 another_repos_container_is_refused() {
     ow_setup repoforeign
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-alice-12"
-    echo someone/else >"$ow_dir/repo.codeo-alice-12"
+    echo alice >"$ow_dir/owner.codeo-alice-2bd806c9-12"
+    echo someone/else >"$ow_dir/repo.codeo-alice-2bd806c9-12"
     ow_run alice shell 12
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-alice-12 belongs to repo someone/else, not kbajpai/codeo; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"codeo-alice-2bd806c9-12 belongs to repo someone/else, not kbajpai/codeo; nothing was touched"* ]] || fail "stderr was: $ow_err"
     ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
 }
 
@@ -522,7 +532,7 @@ unlabeled_container_is_refused() {
         # shellcheck disable=SC2086
         ow_run alice $cmd
         ((ow_rc == 1)) || fail "$cmd: exited $ow_rc, not 1"
-        [[ "$ow_err" == *"$(no_owner_line codeo-alice-12)"* ]] || fail "$cmd: stderr was: $ow_err"
+        [[ "$ow_err" == *"$(no_owner_line codeo-alice-2bd806c9-12)"* ]] || fail "$cmd: stderr was: $ow_err"
         if grep -Eq '^(start|restart|stop|exec|rm|run|build|volume create) ' "$ow_dir/calls"; then fail "$cmd: something changed: $(<"$ow_dir/calls")"; fi
     done
 }
@@ -530,7 +540,7 @@ unlabeled_container_is_refused() {
 owner_is_mine_ignores_case_on_a_real_container() {
     ow_setup casecontainer
     echo running >"$ow_dir/state"
-    echo Alice >"$ow_dir/owner.codeo-alice-12"
+    echo Alice >"$ow_dir/owner.codeo-alice-2bd806c9-12"
     ow_run alice shell 12
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
     grep -q '^exec ' "$ow_dir/calls" || fail "no exec: $(<"$ow_dir/calls")"
@@ -538,29 +548,32 @@ owner_is_mine_ignores_case_on_a_real_container() {
 
 labelled_legacy_of_another_owner_is_not_picked_up() {
     ow_setup legacyforeign
+    echo missing >"$ow_dir/state.codeo-alice-2bd806c9-12"
     echo missing >"$ow_dir/state.codeo-alice-12"
     echo running >"$ow_dir/state.codeo-12"
     echo bob >"$ow_dir/owner.codeo-12"
     ow_run alice issue 12 feat/x
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
-    grep -q '^run .*--name codeo-alice-12' "$ow_dir/calls" || fail "codeo-alice-12 was not created: $(<"$ow_dir/calls")"
+    grep -q '^run .*--name codeo-alice-2bd806c9-12' "$ow_dir/calls" || fail "codeo-alice-2bd806c9-12 was not created: $(<"$ow_dir/calls")"
     if grep -qE '(^| )codeo-12( |$)' <(grep -v '^inspect ' "$ow_dir/calls"); then fail "a call named codeo-12: $(<"$ow_dir/calls")"; fi
     if grep -vq 'State.Running\|codeo.owner' <(grep '^inspect ' "$ow_dir/calls" | grep 'codeo-12\b'); then fail "an unexpected read of codeo-12: $(<"$ow_dir/calls")"; fi
 }
 
 another_owners_legacy_home_does_not_block_home() {
     ow_setup legacyhome
+    echo missing >"$ow_dir/state.codeo-alice-2bd806c9-home"
     echo missing >"$ow_dir/state.codeo-alice-home"
     echo running >"$ow_dir/state.codeo-home"
     echo bob >"$ow_dir/owner.codeo-home"
     ow_run alice home
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
-    grep -q '^run .*--name codeo-alice-home' "$ow_dir/calls" || fail "codeo-alice-home was not created: $(<"$ow_dir/calls")"
+    grep -q '^run .*--name codeo-alice-2bd806c9-home' "$ow_dir/calls" || fail "codeo-alice-2bd806c9-home was not created: $(<"$ow_dir/calls")"
     if grep -qE '(^| )codeo-home( |$)' <(grep -v '^inspect ' "$ow_dir/calls"); then fail "a call named codeo-home: $(<"$ow_dir/calls")"; fi
 }
 
 legacy_labelled_for_the_caller_in_another_case_is_chosen() {
     ow_setup legacycase
+    echo missing >"$ow_dir/state.codeo-bob-81b637d8-12"
     echo missing >"$ow_dir/state.codeo-bob-12"
     echo running >"$ow_dir/state.codeo-12"
     echo Bob >"$ow_dir/owner.codeo-12"
@@ -593,7 +606,7 @@ helper_parity() {
     done
     for fn in owner_raw owner_slug; do
         a=$(fn_body "$fn" "$script")
-        for b in "$repo/.devcontainer/codeo-serve.sh" "$repo/.devcontainer/codeo-pool.sh"; do
+        for b in "$repo/.devcontainer/codeo-serve.sh" "$repo/.devcontainer/codeo-pool.sh" "$repo/.devcontainer/codeo-worktree.sh"; do
             [[ "$a" == "$(fn_body "$fn" "$b")" ]] || fail "$fn differs between the launcher and ${b##*/}"
         done
     done
@@ -608,11 +621,11 @@ run_fn() {
 
 owner_slug_is_ascii_whatever_the_locale() {
     local f got
-    for f in "$script" "$repo/.devcontainer/codeo" "$repo/.sbx/codeo-sandbox.sh"; do
+    for f in "$script" "$repo/.devcontainer/codeo" "$repo/.sbx/codeo-sandbox.sh" "$repo/.devcontainer/codeo-worktree.sh"; do
         got=$(LC_ALL=en_US.UTF-8 run_fn "$f" owner_slug 'Ünal') || true
-        [[ "$got" == nal ]] || fail "owner_slug 'Ünal' in ${f##*/} gave '$got'"
+        [[ "$got" == nal-d48b25c6 ]] || fail "owner_slug 'Ünal' in ${f##*/} gave '$got'"
         got=$(LC_ALL=en_US.UTF-8 run_fn "$f" owner_slug 'Al_ice') || true
-        [[ "$got" == al-ice ]] || fail "owner_slug 'Al_ice' in ${f##*/} gave '$got'"
+        [[ "$got" == al-ice-ca262738 ]] || fail "owner_slug 'Al_ice' in ${f##*/} gave '$got'"
     done
 }
 
@@ -676,12 +689,13 @@ failed_owner_read_is_refused() {
     : >"$ow_dir/labelfail"
     ow_run alice shell 12
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"could not read the owner of codeo-alice-12; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"could not read the owner of codeo-alice-2bd806c9-12; nothing was touched"* ]] || fail "stderr was: $ow_err"
     ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
 }
 
 failed_legacy_owner_read_is_refused() {
     ow_setup failedlegacy
+    echo missing >"$ow_dir/state.codeo-alice-2bd806c9-12"
     echo missing >"$ow_dir/state.codeo-alice-12"
     echo running >"$ow_dir/state.codeo-12"
     : >"$ow_dir/labelfail"
@@ -698,19 +712,19 @@ ow_nothing_changed() {
 
 unreadable_volume_is_refused() {
     ow_setup volunreadable
-    ow_vol codeo-alice-12 bob kbajpai/codeo feat/x
+    ow_vol codeo-alice-2bd806c9-12 bob kbajpai/codeo feat/x
     : >"$ow_dir/volinspectfail"
     ow_run alice issue 12 feat/x
     ((ow_rc == 1)) || fail "listing works: exited $ow_rc, not 1"
-    [[ "$ow_err" == *"could not read volume codeo-alice-12; nothing was touched"* ]] || fail "listing works: stderr was: $ow_err"
+    [[ "$ow_err" == *"could not read volume codeo-alice-2bd806c9-12; nothing was touched"* ]] || fail "listing works: stderr was: $ow_err"
     ow_nothing_changed
     ow_setup volunreadable_ls
-    ow_vol codeo-alice-12 bob kbajpai/codeo feat/x
+    ow_vol codeo-alice-2bd806c9-12 bob kbajpai/codeo feat/x
     : >"$ow_dir/volinspectfail"
     : >"$ow_dir/volslfail"
     ow_run alice issue 12 feat/x
     ((ow_rc == 1)) || fail "listing fails: exited $ow_rc, not 1"
-    [[ "$ow_err" == *"could not read volume codeo-alice-12; nothing was touched"* ]] || fail "listing fails: stderr was: $ow_err"
+    [[ "$ow_err" == *"could not read volume codeo-alice-2bd806c9-12; nothing was touched"* ]] || fail "listing fails: stderr was: $ow_err"
     ow_nothing_changed
 }
 
@@ -721,15 +735,15 @@ unreadable_container_is_refused() {
     : >"$ow_dir/psfail"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "listing fails: exited $ow_rc, not 1"
-    [[ "$ow_err" == *"could not read the state of codeo-alice-12; nothing was touched"* ]] || fail "listing fails: stderr was: $ow_err"
+    [[ "$ow_err" == *"could not read the state of codeo-alice-2bd806c9-12; nothing was touched"* ]] || fail "listing fails: stderr was: $ow_err"
     ow_nothing_changed
     ow_setup ctrunreadable_listed
     echo running >"$ow_dir/state"
     : >"$ow_dir/inspectfail"
-    echo codeo-alice-12 >"$ow_dir/psnames"
+    echo codeo-alice-2bd806c9-12 >"$ow_dir/psnames"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "name listed: exited $ow_rc, not 1"
-    [[ "$ow_err" == *"could not read the state of codeo-alice-12; nothing was touched"* ]] || fail "name listed: stderr was: $ow_err"
+    [[ "$ow_err" == *"could not read the state of codeo-alice-2bd806c9-12; nothing was touched"* ]] || fail "name listed: stderr was: $ow_err"
     ow_nothing_changed
 }
 
@@ -739,7 +753,7 @@ owner_is_the_github_login() {
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
     local line
     line=$(ow_run_line)
-    [[ "$line" == *"--name codeo-bob-smith-12 "* ]] || fail "name: $line"
+    [[ "$line" == *"--name codeo-bob-smith-365b77fb-12 "* ]] || fail "name: $line"
     [[ "$line" == *"--label codeo.owner=Bob.Smith "* ]] || fail "label: $line"
 }
 
@@ -747,10 +761,10 @@ owner_is_the_github_login() {
 owner_env_is_not_a_bypass() {
     ow_setup envbypass
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     CODEO_OWNER=alice ow_run bob shell 12
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-bob-12 belongs to alice; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"codeo-bob-81b637d8-12 belongs to alice; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr was: $ow_err"
     [[ "$(grep -c 'note: CODEO_OWNER is ignored' <<<"$ow_err")" == 1 ]] || fail "not exactly one CODEO_OWNER note: $ow_err"
     ow_only_reads || fail "a mutating docker call ran: $(<"$ow_dir/calls")"
 }
@@ -758,7 +772,7 @@ owner_env_is_not_a_bypass() {
 override_requires_words() {
     ow_setup nowords
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     ow_run bob shell 12 --override ""
     ((ow_rc == 2)) || fail "empty words: exited $ow_rc, not 2"
     ow_run bob shell 12 --override
@@ -772,7 +786,7 @@ override_acts_and_records() {
     ow_setup acts
     OW_TRACK=1
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     ow_run bob issue 12 feat/x --rebuild --override "alice is out"
     ((ow_rc == 0)) || fail "rebuild exited $ow_rc: $ow_err"
     [[ "$(grep -c '^track override ' "$ow_dir/calls")" == 1 ]] || fail "not one record: $(<"$ow_dir/calls")"
@@ -783,19 +797,19 @@ override_acts_and_records() {
     ((rec < first)) || fail "the record is not before the first mutating call: $(<"$ow_dir/calls")"
     ow_setup acts_shell
     echo running >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     ow_run bob shell 12 --override "alice is out"
     ((ow_rc == 0)) || fail "shell exited $ow_rc: $ow_err"
     grep -qx 'track override 12 alice alice is out' "$ow_dir/calls" || fail "shell record: $(<"$ow_dir/calls")"
     ow_setup acts_failed
     echo stopped >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     STUB_TRACK_RC=3 ow_run bob shell 12 --override "alice is out"
     ((ow_rc == 1)) || fail "failed record: exited $ow_rc, not 1"
     if grep -Eq '^(run|rm|start|build|volume create) |^exec ' "$ow_dir/calls"; then fail "failed record, but docker changed something: $(<"$ow_dir/calls")"; fi
     ow_setup acts_notracker
     echo stopped >"$ow_dir/state"
-    echo alice >"$ow_dir/owner.codeo-bob-12"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
     OW_TRACK='' ow_run bob shell 12 --override "alice is out"
     ((ow_rc == 1)) || fail "no tracker: exited $ow_rc, not 1"
     if grep -Eq '^(run|rm|start|build) ' "$ow_dir/calls"; then fail "no tracker, but docker changed something"; fi
@@ -813,6 +827,7 @@ no_login_refuses() {
 
 container_made_before_owners_is_refused_with_the_inspect_hint() {
     ow_setup oldname
+    echo missing >"$ow_dir/state.codeo-bob-smith-365b77fb-12"
     echo missing >"$ow_dir/state.codeo-bob-smith-12"
     echo running >"$ow_dir/state.codeo-12"
     ow_run Bob.Smith shell 12
@@ -821,18 +836,20 @@ container_made_before_owners_is_refused_with_the_inspect_hint() {
     ow_nothing_changed
     if grep -q '^exec ' "$ow_dir/calls"; then fail "unlabelled: exec ran: $(<"$ow_dir/calls")"; fi
     ow_setup oldname_login
+    echo missing >"$ow_dir/state.codeo-bob-smith-365b77fb-12"
     echo missing >"$ow_dir/state.codeo-bob-smith-12"
     echo running >"$ow_dir/state.codeo-12"
     echo bob.smith >"$ow_dir/owner.codeo-12"
     ow_run Bob.Smith shell 12
     ((ow_rc == 0)) || fail "labelled with the login: exited $ow_rc: $ow_err"
     ow_setup oldname_foreign
+    echo missing >"$ow_dir/state.codeo-bob-smith-365b77fb-12"
     echo missing >"$ow_dir/state.codeo-bob-smith-12"
     echo running >"$ow_dir/state.codeo-12"
     echo dave >"$ow_dir/owner.codeo-12"
     ow_run Bob.Smith shell 12
     ((ow_rc == 1)) || fail "foreign label: exited $ow_rc, not 1"
-    [[ "$ow_err" == *"no container codeo-bob-smith-12"* ]] || fail "foreign label stderr: $ow_err"
+    [[ "$ow_err" == *"no container codeo-bob-smith-365b77fb-12"* ]] || fail "foreign label stderr: $ow_err"
     ow_nothing_changed
     if grep -q '^exec ' "$ow_dir/calls"; then fail "foreign label: exec ran: $(<"$ow_dir/calls")"; fi
 }
@@ -875,13 +892,13 @@ login_from_serve() {
     printf 'repo_url=x\nowner=alice\n' >"$ow_dir/codeo/serve.conf"
     ow_run '' issue 12 feat/x --login-from-serve
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
-    [[ "$(ow_run_line)" == *"--name codeo-alice-12 "* ]] || fail "no run of codeo-alice-12: $(<"$ow_dir/calls")"
+    [[ "$(ow_run_line)" == *"--name codeo-alice-2bd806c9-12 "* ]] || fail "no run of codeo-alice-2bd806c9-12: $(<"$ow_dir/calls")"
     ow_setup fromserve_gh
     mkdir -p "$ow_dir/codeo"
     printf 'owner=alice\n' >"$ow_dir/codeo/serve.conf"
     ow_run bob issue 12 feat/x
     ((ow_rc == 0)) || fail "without the option: exited $ow_rc: $ow_err"
-    [[ "$(ow_run_line)" == *"--name codeo-bob-12 "* ]] || fail "without the option gh is not used: $(<"$ow_dir/calls")"
+    [[ "$(ow_run_line)" == *"--name codeo-bob-81b637d8-12 "* ]] || fail "without the option gh is not used: $(<"$ow_dir/calls")"
     ow_setup fromserve_none
     ow_run bob issue 12 feat/x --login-from-serve
     ((ow_rc == 1)) || fail "no record: exited $ow_rc, not 1"
@@ -928,7 +945,102 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
     done
 }
 
-cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled own_volume_of_another_repository_is_not_ask_yourself foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused open_of_another_owners_container_is_refused open_override_is_recorded_before_the_launch another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_not_picked_up another_owners_legacy_home_does_not_block_home legacy_labelled_for_the_caller_in_another_case_is_chosen helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
+two_distinct_24char_prefix_logins_produce_distinct_slugs() {
+    local a b c d
+    a=$(run_fn "$script" owner_slug 'aaaaaaaaaaaaaaaaaaaaaaaa-one')
+    b=$(run_fn "$script" owner_slug 'aaaaaaaaaaaaaaaaaaaaaaaa-two')
+    [[ -n "$a" && -n "$b" && "$a" != "$b" ]] || fail "24-char prefix logins collided: '$a' vs '$b'"
+    ((${#a} <= 24 && ${#b} <= 24)) || fail "slug exceeds 24 chars: '$a' (${#a}), '$b' (${#b})"
+    c=$(run_fn "$script" owner_slug 'alice_bob')
+    d=$(run_fn "$script" owner_slug 'alice-bob')
+    [[ -n "$c" && -n "$d" && "$c" != "$d" ]] || fail "underscore vs hyphen logins collided: '$c' vs '$d'"
+}
+
+credential_volumes_verify_owner_label_before_mount() {
+    # Foreign-owned gh volume is refused before docker run
+    ow_setup credforeign
+    ow_vol codeo-gh-alice-2bd806c9 bob '' ''
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 1)) || fail "foreign cred vol exited $ow_rc, not 1"
+    [[ "$ow_err" == *"credential volume codeo-gh-alice-2bd806c9 belongs to bob, not alice; refusing to mount"* ]] || fail "stderr: $ow_err"
+    if grep -q '^run ' "$ow_dir/calls"; then fail "docker run executed despite foreign cred volume"; fi
+
+    # Unlabelled gemini volume is refused before docker run
+    ow_setup credunlabelled
+    ow_vol codeo-gemini-alice-2bd806c9 '' '' ''
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 1)) || fail "unlabelled cred vol exited $ow_rc, not 1"
+    [[ "$ow_err" == *"credential volume codeo-gemini-alice-2bd806c9 has no codeo.owner label; refusing to mount"* ]] || fail "stderr: $ow_err"
+    if grep -q '^run ' "$ow_dir/calls"; then fail "docker run executed despite unlabelled cred volume"; fi
+
+    # Foreign-owned home-git volume is refused on home
+    ow_setup credhomeforeign
+    ow_vol codeo-home-git-alice-2bd806c9 eve '' ''
+    ow_run alice home
+    ((ow_rc == 1)) || fail "foreign home-git vol exited $ow_rc, not 1"
+    [[ "$ow_err" == *"credential volume codeo-home-git-alice-2bd806c9 belongs to eve, not alice; refusing to mount"* ]] || fail "stderr: $ow_err"
+    if grep -q '^run ' "$ow_dir/calls"; then fail "docker run executed despite foreign home-git volume"; fi
+}
+
+override_rebuild_and_shell_protect_credentials() {
+    # 1. rebuild --override mounts the CALLER's (bob's) credential volumes and labels the container bob, never alice.
+    ow_setup ovrebuildcred
+    OW_TRACK=1
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
+    ow_vol codeo-bob-81b637d8-12 alice kbajpai/codeo feat/x
+    ow_run bob issue 12 feat/x --rebuild --override "alice is out"
+    ((ow_rc == 0)) || fail "rebuild --override exited $ow_rc: $ow_err"
+    local line
+    line=$(ow_run_line)
+    [[ "$line" == *"-v codeo-gh-bob-81b637d8:/home/dev/.config/gh -v codeo-git-bob-81b637d8:/home/dev/.config/git -v codeo-gemini-bob-81b637d8:/home/dev/.gemini "* ]] ||
+        fail "rebuild --override did not mount caller bob's credential volumes: $line"
+    [[ "$line" == *"--label codeo.owner=bob "* ]] || fail "rebuilt container not labelled for caller bob: $line"
+    [[ "$line" != *"codeo-gh-alice"* && "$line" != *"codeo-git-alice"* && "$line" != *"codeo-gemini-alice"* ]] ||
+        fail "alice's credential volumes leaked into rebuild: $line"
+
+    # 2. shell --override refuses when the container mounts another owner's credential volume (and touches nothing).
+    ow_setup ovshellcred
+    OW_TRACK=1
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
+    echo '/workspaces=volume:codeo-bob-81b637d8-12 /home/dev/.config/gh=volume:codeo-gh-alice-2bd806c9' >"$ow_dir/mount.codeo-bob-81b637d8-12"
+    ow_vol codeo-gh-alice-2bd806c9 alice '' ''
+    ow_run bob shell 12 --override "alice is out"
+    ((ow_rc == 1)) || fail "shell --override into foreign-cred container exited $ow_rc, not 1"
+    [[ "$ow_err" == *"refusing to enter codeo-bob-81b637d8-12 with --override"* && "$ow_err" == *"codeo-gh-alice-2bd806c9"* && "$ow_err" == *"--rebuild --override"* ]] ||
+        fail "unexpected stderr: $ow_err"
+    if grep -Eq '^(exec|start|track override) ' "$ow_dir/calls"; then fail "shell --override ran mutating/track call: $(<"$ow_dir/calls")"; fi
+
+    # 3. open --override also refuses when the container mounts another owner's credential volume.
+    ow_setup ovopencred
+    OW_TRACK=1
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-81b637d8-12"
+    echo '/workspaces=volume:codeo-bob-81b637d8-12 /home/dev/.gemini=volume:codeo-gemini-alice-2bd806c9' >"$ow_dir/mount.codeo-bob-81b637d8-12"
+    ow_vol codeo-gemini-alice-2bd806c9 alice '' ''
+    ow_code
+    CODEO_CODE="$ow_dir/code" ow_run bob open 12 --override "alice is out"
+    ((ow_rc == 1)) || fail "open --override into foreign-cred container exited $ow_rc, not 1"
+    [[ "$ow_err" == *"refusing to enter codeo-bob-81b637d8-12 with --override"* && "$ow_err" == *"codeo-gemini-alice-2bd806c9"* ]] ||
+        fail "unexpected open stderr: $ow_err"
+    if grep -Eq '^(exec|start|code|track override) ' "$ow_dir/calls"; then fail "open --override ran mutating/track call: $(<"$ow_dir/calls")"; fi
+    OW_TRACK=''
+}
+
+build_logs_redact_tokens_headers_and_pem_keys() {
+    ow_setup logredact
+    printf 'Authorization: Bearer supersecret123 ghp_ABCDEF1234567890 api_key="mysecretkey"\n-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAsecretkeymaterial\n-----END RSA PRIVATE KEY-----\n' >"$ow_dir/errurl"
+    : >"$ow_dir/buildfail"
+    ow_run alice issue 7 feat/7-x
+    ((ow_rc != 0)) || fail "build did not fail"
+    if grep -qE 'supersecret123|ghp_ABCDEF1234567890|mysecretkey|MIIEowIBAAKCAQEAsecretkeymaterial' "$ow_dir/out" "$ow_dir/err"; then
+        fail "secret leaked into build output: $(<"$ow_dir/err")"
+    fi
+    grep -q '<redacted>' "$ow_dir/err" || fail "redacted marker missing: $(<"$ow_dir/err")"
+}
+
+cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled own_volume_of_another_repository_is_not_ask_yourself foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused open_of_another_owners_container_is_refused open_override_is_recorded_before_the_launch another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_not_picked_up another_owners_legacy_home_does_not_block_home legacy_labelled_for_the_caller_in_another_case_is_chosen helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message two_distinct_24char_prefix_logins_produce_distinct_slugs credential_volumes_verify_owner_label_before_mount override_rebuild_and_shell_protect_credentials build_logs_redact_tokens_headers_and_pem_keys)
 for current in "${cases[@]}"; do
     "$current"
 done

@@ -135,8 +135,8 @@ t_home_creation_writes_the_record_once() {
     [[ "$first" == '# codeo host record'* ]] || fail "the record starts with: $first"
     grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the record lacks source=host-command'
     ! grep -q 'after_creation' "$hl_dir/rec_stdin" || fail 'a fresh creation has after_creation'
-    grep -q '^container=codeo-tester-home$' "$hl_dir/rec_stdin" || fail 'the record lacks container=codeo-tester-home'
-    grep -q '^image=codeo-dev:codeo-tester-home$' "$hl_dir/rec_stdin" || fail 'the record lacks the image'
+    grep -q '^container=codeo-tester-9bba5c53-home$' "$hl_dir/rec_stdin" || fail 'the record lacks container=codeo-tester-9bba5c53-home'
+    grep -q '^image=codeo-dev:codeo-tester-9bba5c53-home$' "$hl_dir/rec_stdin" || fail 'the record lacks the image'
 }
 
 t_second_run_does_not_rewrite() {
@@ -187,7 +187,7 @@ t_creation_record_never_inspects_the_image() {
     hl_run home
     [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
     ! grep -q 'Config.Image' "$hl_dir/calls" || fail "inspect read the image: $(<"$hl_dir/calls")"
-    grep -qx 'image=codeo-dev:codeo-tester-home' "$hl_dir/rec_stdin" || fail 'the creation record lost the image argument'
+    grep -qx 'image=codeo-dev:codeo-tester-9bba5c53-home' "$hl_dir/rec_stdin" || fail 'the creation record lost the image argument'
 }
 
 t_rebuilt_container_gets_a_normal_record() {
@@ -196,7 +196,7 @@ t_rebuilt_container_gets_a_normal_record() {
     [[ "$hl_rc" == 0 ]] || fail "home --rebuild exited $hl_rc: $hl_err"
     local calls
     calls=$(<"$hl_dir/calls")
-    [[ "$calls" == *'rm -f codeo-tester-home'* ]] || fail "no docker rm -f: $calls"
+    [[ "$calls" == *'rm -f codeo-tester-9bba5c53-home'* ]] || fail "no docker rm -f: $calls"
     [[ "$(hl_record_writes)" == 1 ]] || fail "expected one record write: $calls"
     ! grep -q 'after_creation' "$hl_dir/rec_stdin" || fail 'a rebuilt container record is marked late'
     grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the rebuilt record lacks source=host-command'
@@ -207,7 +207,7 @@ t_shell_on_a_stopped_container_starts_it_then_records() {
     hl_run shell home
     [[ "$hl_rc" == 0 ]] || fail "shell exited $hl_rc: $hl_err"
     local start_line write_line
-    start_line=$(grep -n '^start codeo-tester-home' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
+    start_line=$(grep -n '^start codeo-tester-9bba5c53-home' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
     write_line=$(grep -n '^exec -i .* cat > ' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
     [[ -n "$start_line" && -n "$write_line" ]] || fail "no start or no write: $(<"$hl_dir/calls")"
     [[ -z "$start_line" || -z "$write_line" ]] || ((start_line < write_line)) || fail 'the record was written before the start'
@@ -576,7 +576,7 @@ t_quiet_failed_rm_names_the_step() {
     pv_run "" issue 7 feat/x --rebuild --yes
     [[ "$pv_rc" == 1 ]] || fail "the rm failure exited $pv_rc, not 1: $pv_err"
     last=$(sed -n '$p' "$pv_dir/err")
-    [[ "$last" == 'codeo-container: could not remove the old container codeo-tester-7: Error response from daemon: boom' ]] || fail "last line: $last"
+    [[ "$last" == 'codeo-container: could not remove the old container codeo-tester-9bba5c53-7: Error response from daemon: boom' ]] || fail "last line: $last"
 }
 
 t_quiet_failed_volume_create_names_the_step() {
@@ -586,7 +586,7 @@ t_quiet_failed_volume_create_names_the_step() {
     pv_run "" issue 7 feat/x --yes
     [[ "$pv_rc" == 1 ]] || fail "the volume failure exited $pv_rc, not 1: $pv_err"
     last=$(sed -n '$p' "$pv_dir/err")
-    [[ "$last" == 'codeo-container: could not create the volume codeo-tester-7: Error: no space https://example.test/x' ]] || fail "last line: $last"
+    [[ "$last" == 'codeo-container: could not create the volume codeo-tester-9bba5c53-7: Error: no space https://<redacted>@example.test/x' ]] || fail "last line: $last"
     [[ "$pv_err" != *s3cret* ]] || fail "the credential is on stderr: $pv_err"
 }
 
@@ -597,7 +597,7 @@ t_quiet_failed_chown_names_the_step() {
     pv_run "" issue 7 feat/x --yes
     [[ "$pv_rc" == 1 ]] || fail "the chown failure exited $pv_rc, not 1: $pv_err"
     last=$(sed -n '$p' "$pv_dir/err")
-    [[ "$last" == 'codeo-container: could not give dev the ownership of /workspaces and /home/dev/.gemini in codeo-tester-7' ]] || fail "last line: $last"
+    [[ "$last" == 'codeo-container: could not give dev the ownership of /workspaces and /home/dev/.gemini in codeo-tester-9bba5c53-7' ]] || fail "last line: $last"
 }
 
 t_docker_step_keeps_a_success_warning() {
@@ -617,7 +617,7 @@ t_quiet_log_never_holds_a_credential() {
     [[ "$pv_err" != *'user:secret@'* ]] || fail "the credential is on stderr: $pv_err"
     [[ -n "$(pv_logs)" ]] || fail 'the long log was not kept'
     ! grep -rq secret "$pv_dir/tmp" || fail "a credential reached a file under TMPDIR"
-    grep -rq 'fetch https://example.test/r.git' "$pv_dir/tmp" || fail 'the redacted line is not in the log'
+    grep -rq 'fetch https://<redacted>@example.test/r.git' "$pv_dir/tmp" || fail 'the redacted line is not in the log'
 }
 
 t_verbose_streams_everything_live() {
@@ -696,7 +696,7 @@ t_private_clone_forwards_the_token_by_name() {
     [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
     local call
     call=$(grep ' -e GH_TOKEN ' "$pv_dir/calls") || true
-    [[ "$call" == 'exec -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= -e GIT_CONFIG_KEY_1=credential.https://github.com.helper -e GIT_CONFIG_VALUE_1=!gh auth git-credential -e GIT_CONFIG_COUNT=2 codeo-tester-home git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $call"
+    [[ "$call" == 'exec -e GH_TOKEN -e GIT_CONFIG_NOSYSTEM=1 -e GIT_CONFIG_GLOBAL=/dev/null -e GIT_CONFIG_KEY_0=credential.https://github.com.helper -e GIT_CONFIG_VALUE_0= -e GIT_CONFIG_KEY_1=credential.https://github.com.helper -e GIT_CONFIG_VALUE_1=!gh auth git-credential -e GIT_CONFIG_COUNT=2 codeo-tester-9bba5c53-home git -c http.proxy= -c http.sslVerify=true -c core.hooksPath=/dev/null -c core.fsmonitor=false clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $call"
     grep -qx "GH_TOKEN=$pv_tok" "$pv_dir/docker-env" || fail "the exec's environment lacks the token: $(<"$pv_dir/docker-env")"
     ! grep -qF "$pv_tok" "$pv_dir/calls" || fail "docker's argv carries the token"
     ! grep -qF "$pv_tok" "$pv_dir/gcalls" || fail "git's argv carries the token"
@@ -726,7 +726,7 @@ t_no_token_clone_argv_unchanged() {
     pv_setup notoken
     pv_run "" home
     [[ "$pv_rc" == 0 ]] || fail "home exited $pv_rc: $pv_err"
-    [[ "$(grep ' git clone ' "$pv_dir/calls")" == 'exec codeo-tester-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $(grep ' git clone ' "$pv_dir/calls")"
+    [[ "$(grep ' git clone ' "$pv_dir/calls")" == 'exec codeo-tester-9bba5c53-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' ]] || fail "clone argv: $(grep ' git clone ' "$pv_dir/calls")"
     ! grep -q 'GIT_CONFIG\|GH_TOKEN=[^u]' "$pv_dir/docker-env" || fail "docker's environment changed: $(<"$pv_dir/docker-env")"
     ! grep -q 'GIT_CONFIG_COUNT=2' "$pv_dir/git-env" || fail "git got a helper with no token: $(<"$pv_dir/git-env")"
 }
@@ -751,10 +751,11 @@ sandbox_script="$repo/.sbx/codeo-sandbox.sh"
 # version (what `sbx version` prints), version_rc, calls, rec_stdin.
 sx_setup() {
     sx_dir="$scratch/$1"
-    mkdir -p "$sx_dir/bin" "$sx_dir/work/codeo-7/.git"
+    mkdir -p "$sx_dir/bin" "$sx_dir/work/codeo-tester-9bba5c53-7/.git"
+    printf 'owner=tester\nrepo=github.com/kbajpai/codeo\n' >"$sx_dir/work/.meta-codeo-tester-9bba5c53-7"
     printf '%s' "$mirror" >"$sx_dir/mirror"
     : >"$sx_dir/calls"
-    if [[ "${2:-missing}" == running ]]; then echo 'codeo-7 claude running' >"$sx_dir/sandboxes"; else : >"$sx_dir/sandboxes"; fi
+    if [[ "${2:-missing}" == running ]]; then echo 'codeo-tester-9bba5c53-7 claude running' >"$sx_dir/sandboxes"; else : >"$sx_dir/sandboxes"; fi
     echo 1 >"$sx_dir/rec_rc"
     echo 0 >"$sx_dir/write_rc"
     echo 'sbx version v0.54.1 3df896d5784200e8dfe6dca28ebd7102fe064169' >"$sx_dir/version"
@@ -790,7 +791,8 @@ if [[ "$*" == *"branch --show-current"* ]]; then echo fix/x; fi
 if [[ "$*" == *"config --get remote.origin.url"* ]]; then echo https://github.com/kbajpai/codeo.git; fi
 exit 0
 STUB
-    chmod +x "$sx_dir/bin/sbx" "$sx_dir/bin/git"
+    printf '#!/bin/bash\n[[ "$1" != auth ]] || exit 1\necho tester\n' >"$sx_dir/bin/gh"
+    chmod +x "$sx_dir/bin/sbx" "$sx_dir/bin/git" "$sx_dir/bin/gh"
     printf '%s\n' 'exit 0' >"$sx_dir/track.sh"
 }
 
@@ -816,7 +818,7 @@ t_sandbox_creation_writes_the_record() {
     [[ "$(head -n 1 "$sx_dir/rec_stdin" 2>/dev/null || true)" == '# codeo host record'* ]] || fail 'the record does not start with the comment line'
     grep -q '^source=sandbox$' "$sx_dir/rec_stdin" || fail 'the record lacks source=sandbox'
     ! grep -q 'after_creation' "$sx_dir/rec_stdin" || fail 'a fresh creation has after_creation'
-    grep -q '^container=codeo-7$' "$sx_dir/rec_stdin" || fail 'the record lacks container=codeo-7'
+    grep -q '^container=codeo-tester-9bba5c53-7$' "$sx_dir/rec_stdin" || fail 'the record lacks container=codeo-tester-9bba5c53-7'
     grep -q '^image=docker.io/sbx/claude@sha256:0123' "$sx_dir/rec_stdin" || fail 'the record lacks the pinned image'
     local key
     for key in captured= host_name= host_user= host_os= lan_ip= wifi= 'codeo host record'; do
@@ -966,8 +968,8 @@ t_home_run_mounts_serve_volume_read_only() {
     hl_setup serve
     hl_run home
     local call
-    call=$(hl_run_call codeo-tester-home)
-    [[ "$call" == *' -v codeo-serve-tester:/home/dev/.config/codeo-serve:ro '* ]] || fail "no read-only serve volume: $call"
+    call=$(hl_run_call codeo-tester-9bba5c53-home)
+    [[ "$call" == *' -v codeo-serve-tester-9bba5c53:/home/dev/.config/codeo-serve:ro '* ]] || fail "no read-only serve volume: $call"
     [[ "$call" == *' --add-host=host.docker.internal:host-gateway '* ]] || fail "no host entry: $call"
 }
 
@@ -976,20 +978,20 @@ t_home_run_mounts_the_volume_of_a_non_default_home() {
     CODEO_HOME="$scratch/a" hl_run home
     local call want
     want=$(printf '%s' "$scratch/a" | sha256sum | cut -c1-8)
-    call=$(hl_run_call codeo-tester-home)
-    [[ "$call" == *" -v codeo-serve-tester-$want:/home/dev/.config/codeo-serve:ro "* ]] || fail "no suffixed volume: $call"
+    call=$(hl_run_call codeo-tester-9bba5c53-home)
+    [[ "$call" == *" -v codeo-serve-tester-9bba5c53-$want:/home/dev/.config/codeo-serve:ro "* ]] || fail "no suffixed volume: $call"
     hl_setup serve_plain
     hl_run home
-    call=$(hl_run_call codeo-tester-home)
-    [[ "$call" == *' -v codeo-serve-tester:/home/dev/.config/codeo-serve:ro '* ]] || fail "no plain volume: $call"
+    call=$(hl_run_call codeo-tester-9bba5c53-home)
+    [[ "$call" == *' -v codeo-serve-tester-9bba5c53:/home/dev/.config/codeo-serve:ro '* ]] || fail "no plain volume: $call"
 }
 
 t_issue_run_has_neither() {
     hl_setup issue
     hl_run issue 7 feat/x
     local call
-    call=$(hl_run_call codeo-tester-7)
-    [[ -n "$call" ]] || fail "no run call for codeo-tester-7: $(<"$hl_dir/calls")"
+    call=$(hl_run_call codeo-tester-9bba5c53-7)
+    [[ -n "$call" ]] || fail "no run call for codeo-tester-9bba5c53-7: $(<"$hl_dir/calls")"
     [[ "$call" != *codeo-serve* ]] || fail "issue run holds the serve volume: $call"
     [[ "$call" != *host.docker.internal* ]] || fail "issue run holds the host entry: $call"
 }
@@ -998,8 +1000,8 @@ t_home_run_has_no_socket() {
     hl_setup nosock
     hl_run home
     local call bad
-    call=$(hl_run_call codeo-tester-home)
-    [[ -n "$call" ]] || fail 'no run call for codeo-tester-home'
+    call=$(hl_run_call codeo-tester-9bba5c53-home)
+    [[ -n "$call" ]] || fail 'no run call for codeo-tester-9bba5c53-home'
     for bad in docker.sock --privileged --pid=host; do
         [[ "$call" != *"$bad"* ]] || fail "home run holds $bad: $call"
     done
@@ -1095,7 +1097,7 @@ t_serve_live_owner_is_the_gh_login() {
     printf '#!/bin/bash\necho unixuser\n' >"$hl_dir/bin/id"
     chmod +x "$hl_dir/bin/docker" "$hl_dir/bin/id"
     sl_run Octo-Cat "$hl_dir/hostkey" "$mirror" CODEO_OWNER=someone-else
-    sl_expect_one_fail 'codeo-dev:codeo-octo-cat-home'
+    sl_expect_one_fail 'codeo-dev:codeo-octo-cat-3f933810-home'
     if grep -q 'unixuser' <<<"$sl_out"; then fail "the FAIL names the Unix user: $sl_out"; fi
     if grep -q 'someone-else' <<<"$sl_out"; then fail "the FAIL names CODEO_OWNER: $sl_out"; fi
 }

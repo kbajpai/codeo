@@ -154,18 +154,18 @@ t_go_prints_the_resolved_name() {
     cm_keychain
     STUB_OSUSER=nobody STUB_LOGIN=Carol.Smith done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-carol-smith-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-carol-smith-8a881d04-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
 t_go_refuses_an_unowned_container() {
     go_setup "$current"
     cm_keychain
     echo 3 >"$cm_dir/hl_rc"
-    echo codeo-carol-smith-5 >"$cm_dir/psnames"
+    echo codeo-carol-smith-8a881d04-5 >"$cm_dir/psnames"
     : >"$cm_dir/owner"
     STUB_LOGIN=Carol.Smith done_run go 5
     [[ "$cm_status" -ne 0 ]] || fail "go succeeded: $cm_out"
-    [[ "$cm_err" == *"codeo-carol-smith-5 has no owner label"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"codeo-carol-smith-8a881d04-5 has no owner label"* ]] || fail "stderr: $cm_err"
     [[ "$cm_out" != *"container: "* ]] || fail "stdout: $cm_out"
 }
 
@@ -173,9 +173,9 @@ t_done_removes_when_every_proof_passes() {
     done_setup "$current"
     done_run done 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "docker rm -f codeo-alice-5"
-    expect_call "docker volume rm codeo-alice-5"
-    [[ "$cm_out" == "removed codeo-alice-5"* ]] || fail "stdout: $cm_out"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
+    expect_call "docker volume rm codeo-alice-2bd806c9-5"
+    [[ "$cm_out" == "removed codeo-alice-2bd806c9-5"* ]] || fail "stdout: $cm_out"
     expect_call "cleanup.sh prove 5 pwd=$cm_dir/clone"
     expect_call "git -C $cm_dir/clone fetch -q origin"
     local got
@@ -236,7 +236,7 @@ t_done_local_holder_removes_here() {
     pool_stub
     done_run done 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "docker rm -f codeo-alice-5"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
     [[ "$(grep -c '^codeo-pool.sh holder' "$cm_dir/calls")" -eq 1 ]] || fail "holder asked twice: $(cat "$cm_dir/calls")"
 }
 
@@ -253,7 +253,7 @@ t_done_container_not_found_records_nothing() {
     done_setup "$current"
     touch "$cm_dir/gone" "$cm_dir/start_fail"
     done_run done 5 --container
-    [[ "$cm_status" -eq 1 ]] && grep -qxF "codeo: no container codeo-alice-5 found; nothing removed" "$cm_dir/err" || fail "$cm_status $cm_err"
+    [[ "$cm_status" -eq 1 ]] && grep -qxF "codeo: no container codeo-alice-2bd806c9-5 found; nothing removed" "$cm_dir/err" || fail "$cm_status $cm_err"
     ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
 }
 
@@ -313,7 +313,7 @@ t_done_runs_in_the_home_container() {
     want="bash .devcontainer/scripts/codeo-root.sh"$'\n'"git fetch -q origin"$'\n'"bash $root/scripts/cleanup.sh prove 5"$'\n'"bash $root/scripts/cleanup.sh record 5"$'\n'"bash $root/scripts/intake.sh commit cleanup docs(codeo): cleanup removal recorded for #5"
     [[ "$got" == "$want" ]] || fail "exec calls: $got"
     [[ "$(grep -m1 '^docker ' "$cm_dir/calls")" == "docker ps -a --format {{.Names}}" ]] || fail "first docker call: $(cat "$cm_dir/calls")"
-    expect_call "docker rm -f codeo-alice-5"
+    expect_call "docker rm -f codeo-alice-2bd806c9-5"
     [[ "$(grep -n -m1 'docker rm -f' "$cm_dir/calls" | cut -d: -f1)" -lt "$(grep -n -m1 'cleanup.sh record' "$cm_dir/calls" | cut -d: -f1)" ]] || fail "removal not before record"
     ! grep -qE '^(claude|gh) ' "$cm_dir/calls" || fail "claude or gh called"
 }
@@ -353,7 +353,7 @@ t_done_stopped_home_is_started_by_exec() {
     done_run done 5 --container
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ -n "$(done_execs)" ]] || fail "no exec home call"
-    ! grep -qE '^docker (start|restart) codeo-alice-home' "$cm_dir/calls" || fail "done started the home itself: $(cat "$cm_dir/calls")"
+    ! grep -qE '^docker (start|restart) codeo-alice-2bd806c9-home' "$cm_dir/calls" || fail "done started the home itself: $(cat "$cm_dir/calls")"
 }
 
 t_done_locked_keychain_in_container_mode_goes_on() {
@@ -512,7 +512,7 @@ intake.sh lease list --tsv pwd=$cm_dir/clone
 claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash pwd=$cm_dir/clone
 home-launch.sh start 5 feat/5-x --engine claude pwd=$cm_dir/clone"
     [[ "$(go_calls)" == "$want" ]] || fail "calls: $(go_calls)"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
 t_go_ready_card_is_not_moved() {
@@ -608,7 +608,7 @@ t_go_recovered_denial_starts_the_container() {
         esac
         done_run go 5
         [[ "$cm_status" -eq 0 ]] || fail "$c: exit $cm_status, err: $cm_err"
-        [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "$c: stdout: $cm_out"
+        [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "$c: stdout: $cm_out"
         [[ "$(grep -c "^codeo: note: go: init: recovered from permission denial(s) ($want)\$" "$cm_dir/err")" -eq 1 ]] || fail "$c: stderr: $cm_err"
         ! grep -q '^codeo: go: ' "$cm_dir/err" || fail "$c: a failure line: $cm_err"
         ! grep -qi 'jq:' "$cm_dir/err" || fail "$c: raw jq error: $cm_err"
@@ -664,7 +664,7 @@ t_go_names_the_retry_when_the_label_read_fails_after_the_start() {
 t_go_names_the_refusal_when_the_started_container_is_not_the_callers() {
     go_setup "$current"
     echo 3 >"$cm_dir/hl_rc"
-    echo codeo-alice-5 >"$cm_dir/psnames"
+    echo codeo-alice-2bd806c9-5 >"$cm_dir/psnames"
     echo bob >"$cm_dir/owner"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
@@ -772,7 +772,7 @@ t_go_keychain_locked_container_service_answers_goes_on() {
     p=$(grep -n '^home-launch.sh ping' "$cm_dir/calls" | head -n 1 | cut -d: -f1)
     s=$(grep -n '^home-launch.sh start 5 feat/5-x' "$cm_dir/calls" | head -n 1 | cut -d: -f1)
     [[ -n "$p" && -n "$s" && "$p" -lt "$s" ]] || fail "ping/start order: $(cat "$cm_dir/calls")"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
 t_go_keychain_locked_container_local_start_refuses_naming_docker() {
@@ -997,7 +997,7 @@ t_go_stderr_warning_on_success_is_not_the_path() {
     printf '\necho "warning: root noise" >&2\n' >>"$cm_dir/clone/.devcontainer/scripts/codeo-root.sh"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     expect_call "board.sh status 5 pwd=$cm_dir/clone"
 }
 
@@ -1063,7 +1063,7 @@ t_go_names_a_sandbox_by_kind() {
     go_setup "$current-override"
     echo sandbox >"$cm_home/default"
     done_run go 5 --container
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "--container: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "--container: $cm_out"
 }
 
 t_go_refuses_a_card_that_is_not_ready() {
@@ -1110,7 +1110,7 @@ t_go_prints_lease_notes_on_stderr() {
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(grep '^codeo: note:' "$cm_dir/err")" == $'codeo: note: #7 holds migrations\ncodeo: note: #9 waits for skill:close' ]] || fail "stderr: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
 t_go_lease_read_failure_is_one_note() {
@@ -1131,7 +1131,7 @@ t_go_missing_home_launch_script_falls_back_to_codeo_issue() {
     grep -qxF "codeo: note: go: container: home-launch.sh is not in the home; starting on this machine" "$cm_dir/err" || fail "stderr: $cm_err"
     [[ "$(go_calls | tail -n 1)" == "codeo-container.sh issue 5 feat/5-x pwd=$cm_home" ]] || fail "calls: $(go_calls)"
     [[ "$cm_err" != *"note: starting on this machine"* ]] || fail "pool note printed: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
 }
 
 t_go_with_the_current_directory_as_the_home() {
@@ -1186,7 +1186,7 @@ t_go_exit_3_falls_back_to_codeo_issue() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     grep -qxF 'home-launch: no host answered' "$cm_dir/err" || fail "stderr: $cm_err"
     expect_call "codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
 }
 
 t_go_fallback_keeps_stdout_clean_and_streams_stderr() {
@@ -1196,7 +1196,7 @@ t_go_fallback_keeps_stdout_clean_and_streams_stderr() {
     echo "build step 1" >"$cm_dir/stderr_text"
     done_run go 5 --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
     grep -qxF 'container-id-abc' "$cm_dir/err" || fail "stub stdout not on stderr: $cm_err"
     grep -qxF 'build step 1' "$cm_dir/err" || fail "stub stderr not relayed: $cm_err"
 }
@@ -1231,7 +1231,7 @@ t_go_other_exit_code_names_the_status() {
 t_go_exit_1_stops_at_container() {
     go_setup "$current"
     echo 1 >"$cm_dir/hl_rc"
-    echo "home-launch: refused: #5 is already on pool1 (codeo-alice-5)" >"$cm_dir/hl_err"
+    echo "home-launch: refused: #5 is already on pool1 (codeo-alice-2bd806c9-5)" >"$cm_dir/hl_err"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
     grep -qE '^codeo: go: container: .*#5 is already on pool1.*the branch is pushed' "$cm_dir/err" || fail "stderr: $cm_err"
@@ -1267,7 +1267,7 @@ bash $root/scripts/intake.sh lease list --tsv
 env CODEO_LAUNCH=caller claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash
 bash .devcontainer/scripts/home-launch.sh start 5 feat/5-x --engine claude"
     [[ "$got" == "$want" ]] || fail "exec calls: $got"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
 t_go_missing_claude_in_the_home_stops_at_home() {
@@ -1331,7 +1331,7 @@ t_go_agy_runs_init_and_never_claude() {
     go_agy_setup "$current"
     done_run go 5 --engine agy
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     ! grep -q '^claude ' "$cm_dir/calls" || fail "claude was run"
     local settings want
     settings="{\"permissions\":{\"ask\":[\"command(sudo)\"],\"allow\":[\"command(*)\",\"read_file($cm_dir/chome/.gemini/config/plugins/codeo)\",\"read_file($cm_dir/ctmp)\",\"write_file($cm_dir/ctmp)\"]}}"
@@ -1503,7 +1503,7 @@ t_go_stdout_unchanged_with_sync_output() {
     cm_cwd="$cm_dir/h"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     [[ "$cm_err" == *"home: fast-forwarded main (aaaaaaa → bbbbbbb)"* ]] || fail "stderr: $cm_err"
     [[ "$cm_out" != *SYNC-STDOUT* ]] || fail "sync stdout leaked: $cm_out"
 }
@@ -1516,7 +1516,7 @@ t_go_clone_mode_runs_script() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(grep -c '^home-sync.sh' "$cm_dir/calls")" -eq 1 ]] || fail "sync calls: $(cat "$cm_dir/calls")"
     expect_call "home-sync.sh pwd=$cm_dir/clone off=unset"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     [[ "$cm_err" == *"home: fast-forwarded main"* ]] || fail "stderr: $cm_err"
     [[ "$cm_out" != *SYNC-STDOUT* ]] || fail "sync stdout leaked: $cm_out"
 }
@@ -1528,7 +1528,7 @@ t_go_clone_without_script_notice() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_err" == *"home: not synced: this clone has no .devcontainer/scripts/home-sync.sh; run git pull in it once"* ]] || fail "stderr: $cm_err"
     [[ "$(grep -c 'run git pull in it once' <<<"$cm_err")" -eq 1 ]] || fail "not one notice: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
 t_go_off_switch_runs_nothing_noisy() {
@@ -1537,14 +1537,14 @@ t_go_off_switch_runs_nothing_noisy() {
     CODEO_HOME_SYNC=off done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     ! grep -q '^home:' <<<"$cm_err" || fail "home sync noise with off: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
 }
 
 t_go_and_done_emit_plain_progress_without_ansi_on_pipe() {
     go_setup "$current"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "go: exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "go stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "go stdout: $cm_out"
     for step in "[1/7] home" "[2/7] branch" "[3/7] board" "[4/7] leases" "[5/7] init" "[6/7] verify" "[7/7] container"; do
         grep -qF "$step" "$cm_dir/err" || fail "go stderr lacks $step: $cm_err"
     done
@@ -1575,7 +1575,7 @@ t_sync_failure_does_not_stop_go() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$(grep -c '^codeo-container.sh sync home' "$cm_dir/calls")" -eq 1 ]] || fail "sync not attempted once: $(cat "$cm_dir/calls")"
     [[ "$cm_err" == *"diverged from origin/main"* ]] || fail "stderr: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     grep -q '^claude ' "$cm_dir/calls" || fail "go stopped before init"
 }
 
@@ -1590,7 +1590,7 @@ STUB
     chmod +x "$cm_dir/clone/.devcontainer/scripts/home-launch.sh"
     done_run go 5 --verbose
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout polluted: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout polluted: $cm_out"
     [[ "$cm_err" == *"building remote image step 1"* && "$cm_err" == *"remote warning line"* ]] || fail "progress missing on stderr: $cm_err"
     [[ "$cm_err" != *"home-launch: started on pool2"* ]] || fail "protocol line leaked to stderr: $cm_err"
 }
@@ -1608,7 +1608,7 @@ t_go_quiet_hides_home_launch_noise() {
     go_noise_lines >"$cm_dir/hl_err"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: pool2' ]] || fail "stdout: $cm_out"
     grep -q '\[1/7\] home' "$cm_dir/err" || fail "no step 1: $cm_err"
     grep -q '\[7/7\] container  started' "$cm_dir/err" || fail "no settled step 7: $cm_err"
     local noise
@@ -1680,7 +1680,7 @@ t_go_quiet_fallback_hides_plumbing() {
     grep -qxF 'devcontainer-start: TODO — x' "$cm_dir/err" || fail "TODO missing: $cm_err"
     [[ "$cm_err" != *"no pool host holds"* && "$cm_err" != *"building image"* && "$cm_err" != *"docker-desktop://"* ]] ||
         fail "plumbing shown: $cm_err"
-    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
 }
 
 t_go_quiet_failure_shows_the_capture() {
@@ -1796,7 +1796,7 @@ t_go_quiet_redacts_before_writing() {
     kept=$(sed -n 's/^codeo: go: the full output is kept in //p' "$cm_dir/err")
     [[ -n "$kept" && -f "$kept" ]] || fail "no kept file: $cm_err"
     ! grep -q secret "$kept" || fail "credential reached the kept file: $(head -n 2 "$kept")"
-    grep -qF 'fetch https://example.test/r.git' "$kept" || fail "redacted line missing: $(head -n 2 "$kept")"
+    grep -qF 'fetch https://<redacted>@example.test/r.git' "$kept" || fail "redacted line missing: $(head -n 2 "$kept")"
     ! grep -q secret "$cm_dir/err" || fail "credential on stderr"
     rm -f "$kept"
 }
@@ -2099,13 +2099,17 @@ t_redact_line_strips_userinfo() {
     go_driver 'redact_line "fetch https://user:secret@example.test/r.git ok"
 redact_line "plain line, no url"
 redact_line "a https://u:p@h/x and ssh://git@h2/y done"
-redact_line "see https://github.com for codeo@codeo"'
+redact_line "see https://github.com for codeo@codeo"
+redact_line "token ghp_abcdefghijklmnopqrstuvwxyz0123456789 failed"
+redact_line "Authorization: Bearer secret-bearer-xyz"'
     local out
     out=$("$bash_abs" "$scratch/go-tty/driver.sh")
-    [[ "$(sed -n 1p <<<"$out")" == "fetch https://example.test/r.git ok" ]] || fail "one url: $out"
+    [[ "$(sed -n 1p <<<"$out")" == "fetch https://<redacted>@example.test/r.git ok" ]] || fail "one url: $out"
     [[ "$(sed -n 2p <<<"$out")" == "plain line, no url" ]] || fail "unchanged line: $out"
-    [[ "$(sed -n 3p <<<"$out")" == "a https://h/x and ssh://h2/y done" ]] || fail "two urls: $out"
+    [[ "$(sed -n 3p <<<"$out")" == "a https://<redacted>@h/x and ssh://<redacted>@h2/y done" ]] || fail "two urls: $out"
     [[ "$(sed -n 4p <<<"$out")" == "see https://github.com for codeo@codeo" ]] || fail "cross-space: $out"
+    [[ "$(sed -n 5p <<<"$out")" == "token <redacted> failed" ]] || fail "ghp token: $out"
+    [[ "$(sed -n 6p <<<"$out")" == "Authorization: Bearer <redacted>" ]] || fail "bearer header: $out"
 }
 
 t_redact_stream_never_crosses_whitespace() {
@@ -2116,11 +2120,13 @@ t_redact_stream_never_crosses_whitespace() {
         got=$(bash -c "$fn; redact_stream" <<< 'see https://github.com for codeo@codeo')
         [[ "$got" == 'see https://github.com for codeo@codeo' ]] || fail "$f preserved: $got"
         got=$(bash -c "$fn; redact_stream" <<< 'https://user:token@host/path')
-        [[ "$got" == 'https://host/path' ]] || fail "$f user:token: $got"
+        [[ "$got" == 'https://<redacted>@host/path' ]] || fail "$f user:token: $got"
         got=$(bash -c "$fn; redact_stream" <<< 'https://token@host/path')
-        [[ "$got" == 'https://host/path' ]] || fail "$f token: $got"
+        [[ "$got" == 'https://<redacted>@host/path' ]] || fail "$f token: $got"
         got=$(bash -c "$fn; redact_stream" <<< 'a https://u:p@h/x and ssh://git@h2/y')
-        [[ "$got" == 'a https://h/x and ssh://h2/y' ]] || fail "$f two urls: $got"
+        [[ "$got" == 'a https://<redacted>@h/x and ssh://<redacted>@h2/y' ]] || fail "$f two urls: $got"
+        got=$(bash -c "$fn; redact_stream" <<< $'tok ghp_abcdef0123456789\n-----BEGIN RSA PRIVATE KEY-----\nSECRETBODY\n-----END RSA PRIVATE KEY-----\nok')
+        [[ "$got" == $'tok <redacted>\n<redacted>\nok' ]] || fail "$f token+pem: $got"
     done
     local ds_line ds_sed
     ds_line=$(grep -F 'plugins_last=' "$repo/.devcontainer/scripts/devcontainer-start.sh" | grep -F 's#://' || true)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 79
+# codeo-template: 84
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -179,17 +179,39 @@ owner_raw() {
     printf '%s\n' "$o"
 }
 
-# owner_slug <raw>: the owner as a name part. Keep in step with .devcontainer/codeo-container.sh: lowercase, each run of
-# anything but a-z and 0-9 one -, no leading or trailing -, at most 24 characters. The owner is the GitHub login, as
-# owner_raw reads it (keep in step too); a request reads the login serve.conf records instead (request_login).
+# owner_slug <raw>: print the owner as a collision-free name part: lowercase sanitized prefix (at most 15 characters)
+# plus "-" and the first 8 hex characters of SHA-256 of the full lowercased login (at most 24 characters total); die
+# when nothing is left or no SHA-256 tool is installed.
 owner_slug() {
+    local lower s sum
+    lower=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]') || lower=''
+    s=$(printf '%s' "$lower" | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | sha256sum) || sum=''
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$lower" | shasum -a 256) || sum=''
+    else
+        sum=''
+    fi
+    sum=${sum%% *}
+    [[ -n "$sum" ]] || die "need sha256sum or shasum to name a container for '$1'"
+    s=${s:0:15}
+    s=${s%-}
+    printf '%s-%s\n' "$s" "${sum:0:8}"
+}
+
+# legacy_owner_slug <raw>: prior unhashed owner slug (lowercase, sanitized, at most 24 chars) for backward-compatible lookup.
+legacy_owner_slug() {
     local s
     s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
+    [[ -n "$s" ]] || return 1
     printf '%s\n' "$s"
 }
 
@@ -318,7 +340,7 @@ apply_host_env() {
 
 tmp_dir=""
 cleanup_tmp() {
-    [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
+    [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir" "$tmp_dir.rc"
 }
 
 # A start holds $(serve_home)/.start-<N>.lock (a directory with the holder's pid in it) for its whole run, so a second
@@ -379,9 +401,72 @@ git_t() {
     if [[ -n "$t" ]]; then "$t" 60 git "$@"; else git "$@"; fi
 }
 
-# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+# redact_stream_sed: sed pass of codeo-track.sh's redact_credentials rules.
+# redact_stream: copy stdin to stdout redacting credentials using codeo-track.sh's rules (self-contained).
 redact_stream() {
-    sed 's#://[^/[:space:]]*@#://#g'
+    local sed_prog
+    sed_prog='
+        s/-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/<redacted>/g
+        s/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(^|[^A-Za-z0-9])(AKIA|ASIA)[0-9A-Z]{16}([^A-Za-z0-9]|$)/\1<redacted>\3/g
+        s/(sk_live_|rk_live_)[A-Za-z0-9_]{8,}/<redacted>/g
+        s/sk-ant-[A-Za-z0-9_-]{8,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])sk-(proj-)?[A-Za-z0-9_-]{20,}/\1<redacted>/g
+        s/xox[baprs]-[0-9A-Za-z-]{10,}/<redacted>/g
+        s/npm_[A-Za-z0-9]{10,}/<redacted>/g
+        s/pypi-[A-Za-z0-9_-]{10,}/<redacted>/g
+        s/(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{6,}\.eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_=-]{6,}/\1<redacted>/g
+        s/([Bb][Ee][Aa][Rr][Ee][Rr]) +[^ ]+/\1 <redacted>/g
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn].*[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]/b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?(bearer|basic|token) /b header
+        /[Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn] ?: ?([a-z]+ +){2,}[a-z]+( \(HTTP [0-9]{3}\))?$/b rest
+        :header
+        s/([Aa][Uu][Tt][Hh][Oo][Rr][Ii][Zz][Aa][Tt][Ii][Oo][Nn]["'"'"']? *: *["'"'"']?)(([Bb][Ee][Aa][Rr][Ee][Rr]|[Bb][Aa][Ss][Ii][Cc]|[Tt][Oo][Kk][Ee][Nn]) +)?[^ ].*/\1\2<redacted>/
+        :rest
+        s#([Tt][Oo][Kk][Ee][Nn])([ =:"'"'"']+)[A-Za-z0-9_+-][A-Za-z0-9_.~+/=-]{19,}#\1\2<redacted>#g
+        s#(^|[^A-Za-z0-9])([Cc][Oo][Oo][Kk][Ii][Ee]\\?["'"'"']? *: *\\?["'"'"']?)[^ ].*#\1\2<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+\\"#\1\\"<redacted>\\"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?\\"(\\\\\\"|\\\\\\\\|\\\\[^\\]|\\[^"\\]|[^\\])+$#\1\\"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+"#\1"<redacted>"#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?"([^"\\]|\\.)+$#\1"<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+'"'"'#\1\5<redacted>'"'"'#g
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)([A-Za-z]{1,2}|\$)?(\\?'"'"')[^'"'"']+$#\1\5<redacted>#
+        s#(([Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Kk][Ee][Yy]|[Ss][Ee][Cc][Rr][Ee][Tt][_-][Aa][Cc][Cc][Ee][Ss][Ss][_-][Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss][_-][Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-][Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-][Tt][Oo][Kk][Ee][Nn]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee][_-]?[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][_-]?[Pp][Hh][Rr][Aa][Ss][Ee]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll][Ss]?)\\?["'"'"']?[[:space:]]*([=:][[:space:]]*)+>?[[:space:]]*)(\\[^"'"'"']|>[^[:space:]"'"'"'&]|[^[:space:]"'"'"'&=:>\\])[^[:space:]"'"'"'&]*#\1<redacted>#g
+        s#(([?&#]|\\[Uu]0026|[&][Aa][Mm][Pp];|%26)([Cc][Oo][Dd][Ee]|[Aa][Cc][Cc][Ee][Ss][Ss][_-]?[Tt][Oo][Kk][Ee][Nn]|[Rr][Ee][Ff][Rr][Ee][Ss][Hh][_-]?[Tt][Oo][Kk][Ee][Nn]|[Ii][Dd][_-]?[Tt][Oo][Kk][Ee][Nn]|[Kk][Ee][Yy])=)[^& #"'"'"'<>\\]+#\1<redacted>#g
+        s#://[^/[:space:]]*@#://<redacted>@#g
+        s/[0-9A-Fa-f]{40,}/<redacted>/g'
+    if command -v awk >/dev/null 2>&1; then
+        awk '
+            BEGIN { in_pem = 0 }
+            {
+                line = $0
+                if (in_pem) {
+                    if (match(line, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = substr(line, RSTART + RLENGTH)
+                        in_pem = 0
+                        if (line == "" || line == "\r") next
+                    } else {
+                        next
+                    }
+                }
+                while (match(line, /-----BEGIN ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                    pre = substr(line, 1, RSTART - 1)
+                    rest = substr(line, RSTART + RLENGTH)
+                    if (match(rest, /-----END ([A-Za-z0-9 ]+ )?PRIVATE KEY-----/)) {
+                        line = pre "<redacted>" substr(rest, RSTART + RLENGTH)
+                    } else {
+                        print pre "<redacted>"
+                        in_pem = 1
+                        next
+                    }
+                }
+                print line
+            }
+        ' | sed -E "$sed_prog"
+    else
+        sed -E "$sed_prog"
+    fi
 }
 
 # origin_fail <status> <stderr file>: a git status of 2 is a refusal (the branch is not on origin); any other status,
@@ -464,16 +549,21 @@ do_start() {
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional words are validated tokens
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE -u CODEO_ALLOW_BRANCH_CONTAINER \
-        ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
-        CODEO_PROJECT_CODENAME="$req_codename" CODEO_BASE_BRANCH="$proj_base_branch" \
-        CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
-        bash "$conf_container_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1 &
+    local rc_file="$log.rc"
+    (
+        env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER -u CODEO_HOST_MODE -u CODEO_VERBOSE -u CODEO_ALLOW_BRANCH_CONTAINER \
+            ${track_host:+CODEO_TRACK_HOST=$track_host} ${req_engine:+CODEO_HOST_MODE=$req_engine} ${req_verbose:+CODEO_VERBOSE=1} \
+            CODEO_PROJECT_CODENAME="$req_codename" CODEO_BASE_BRANCH="$proj_base_branch" \
+            CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" \
+            bash "$conf_container_script" issue "$n" "$branch" --login-from-serve </dev/null 2>&1
+        printf '%s\n' "$?" >"$rc_file"
+    ) | redact_stream >"$log" &
     local pid=$! tail_pid
     tail -n +1 -f "$log" 2>/dev/null &
     tail_pid=$!
     wait "$pid"
-    rc=$?
+    rc=$(cat "$rc_file" 2>/dev/null || echo 1)
+    rm -f "$rc_file"
     # BSD tail has no --pid: give the tail a second to print what is left, then stop it.
     sleep 1
     kill "$tail_pid" 2>/dev/null
@@ -511,15 +601,20 @@ label_is_mine() {
     [[ "$a" == "$b" ]]
 }
 
-# legacy_is_mine <N> [<codename>]: for the legacy container <codename>-<N> that exists: 0 when its codeo.owner label is
-# the caller's, 1 when it is empty or it is another owner's, 2 when docker could not read the label.
-legacy_is_mine() {
-    local label cn=${2:-$req_codename}
-    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "$cn-$1" 2>/dev/null </dev/null) || return 2
+# legacy_container_is_mine <container-name>: for a legacy container that exists: 0 when its codeo.owner label is
+# the caller's, 1 when it is empty or another owner's, 2 when docker could not read the label.
+legacy_container_is_mine() {
+    local label
+    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "$1" 2>/dev/null </dev/null) || return 2
     label=${label//$'\r'/}
     label=${label//$'\n'/}
     if [[ "$label" == '<no value>' ]]; then label=''; fi
     label_is_mine "$label"
+}
+
+legacy_is_mine() {
+    local cn=${2:-$req_codename}
+    legacy_container_is_mine "$cn-$1"
 }
 
 # inspect_state <name>: set state_rc, state_running and state_err (lowercased stderr) from docker inspect of the container.
@@ -597,15 +692,17 @@ do_start_worktree() {
         bash "$wt_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1
     rc=$?
     set -e
-    cat "$log" 2>/dev/null || true
+    redact_stream <"$log" 2>/dev/null || true
     if ((rc != 0)); then
         local last
         last=$(tail -n 1 "$log" | redact_stream)
         die "failed: ${last:-the worktree script exited $rc}"
     fi
     st_line=$(CODEO_PROJECT_CODENAME="$req_codename" CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" status "$n" --login-from-serve </dev/null 2>/dev/null) || st_line=""
-    if [[ "$st_line" == *" running lock taken" ]]; then
-        echo "serve: started $req_codename-$n" || true
+    if [[ "$st_line" == "serve: "*" running lock taken" ]]; then
+        local wt_started=${st_line#serve: }
+        wt_started=${wt_started%% *}
+        echo "serve: started $wt_started" || true
         return 0
     fi
     die "failed: the worktree was created but its lock was not taken"
@@ -613,7 +710,7 @@ do_start_worktree() {
 
 # do_status <N> [<codename>]: report the first dev container or worktree of issue N that is the caller's.
 do_status() {
-    local n=$1 proj=${2:-} name cand rc wt_script wt_st
+    local n=$1 proj=${2:-} name lslug="" lcand="" cand rc wt_script wt_st
     if [[ -n "$proj" ]]; then
         project_lookup "$proj"
     else
@@ -634,7 +731,9 @@ do_status() {
         fi
     fi
     name=$(serve_name "$n" "$req_codename")
-    for cand in "$name" "$req_codename-$n"; do
+    lslug=$(legacy_owner_slug "$(request_login)" 2>/dev/null) || lslug=""
+    if [[ -n "$lslug" && "$req_codename-$lslug-$n" != "$name" ]]; then lcand="$req_codename-$lslug-$n"; fi
+    for cand in "$name" ${lcand:+"$lcand"} "$req_codename-$n"; do
         [[ -n "$cand" ]] || continue
         inspect_state "$cand"
         if ((state_rc != 0)); then
@@ -642,10 +741,10 @@ do_status() {
             echo "serve: $cand docker unavailable"
             return 0
         fi
-        if [[ "$cand" == "$req_codename-$n" ]]; then
+        if [[ "$cand" != "$name" ]]; then
             # a legacy container: its label is read only now that it exists
             rc=0
-            legacy_is_mine "$n" "$req_codename" || rc=$?
+            legacy_container_is_mine "$cand" || rc=$?
             if ((rc == 2)); then
                 echo "serve: $cand docker unavailable"
                 return 0
@@ -793,11 +892,14 @@ request() {
     esac
 }
 
-# serve_volume, home_image: the volume the home container mounts and the image it runs from, named for the owner as
-# container_name and the credential volumes are in .devcontainer/codeo-container.sh (set by init_names).
+# serve_volume, home_image, serve_util_image: the volume the home container mounts, the home image (queried only
+# for dev UID when present), and the minimal digest-pinned utility image used for all serve SSH key volume writes,
+# checks, copies, and wipes so project-built images never touch the controller's private key.
 serve_volume=""
 home_image=""
+legacy_slug_home_image=""
 legacy_home_image="codeo-dev:codeo-home"
+serve_util_image="ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
 # serve_suffix <serve home>: empty for a standard default home ($HOME/codeo or $HOME/.local/share/codeo), else
 # "-" and the first 8 hex characters of the SHA-256 of the home's path, so installs with different homes keep separate
 # volumes. The same text is in codeo-serve.sh, codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
@@ -821,33 +923,43 @@ serve_suffix() {
     serve_suffix_for "codeo" "$1"
 }
 init_names() {
-    local slug raw sfx
+    local slug lslug="" raw sfx
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
+    lslug=$(legacy_owner_slug "$raw" 2>/dev/null) || lslug=""
     sfx=$(serve_suffix "$(serve_home)") || exit 1
     serve_volume="codeo-serve-$slug$sfx"
     home_image="codeo-dev:codeo-$slug-home"
+    if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+        legacy_slug_home_image="codeo-dev:codeo-$lslug-home"
+    else
+        legacy_slug_home_image=""
+    fi
 }
 
-# choose_image: set home_image to the owner-named home image, or to the one a legacy codeo-home container runs from (made
-# before containers had an owner) when only that exists; fail when neither does. The image only runs bash against the volume.
+# choose_image: set home_image to the owner-named home image, or to a legacy home image when only that exists.
 choose_image() {
     docker image inspect "$home_image" >/dev/null 2>&1 && return 0
+    if [[ -n "$legacy_slug_home_image" ]] && docker image inspect "$legacy_slug_home_image" >/dev/null 2>&1; then
+        home_image=$legacy_slug_home_image
+        return 0
+    fi
     if docker image inspect "$legacy_home_image" >/dev/null 2>&1; then home_image=$legacy_home_image; return 0; fi
     return 1
 }
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
 
-# The fixed script the volume writer runs. A constant: key material and paths reach it only on stdin.
-# stdin holds five lines (user, port, known_hosts host spec, host key as "type blob", the image user's numeric id) and then
-# the private key.
+# The fixed script the volume writer runs inside the minimal digest-pinned utility image. A constant: key material
+# and paths reach it only on stdin. Stdin holds six lines (user, port, known_hosts host spec, host key as "type blob",
+# the image user's numeric id, public key as "type blob") and then the private key.
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
-volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey; IFS= read -r uid
+volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey; IFS= read -r uid; IFS= read -r pubkey
 printf "%s %s\n" "$hostspec" "$hostkey" >/d/known_hosts
 printf "user=%s\nhost=host.docker.internal\nport=%s\n" "$user" "$port" >/d/client.conf
+printf "%s\n" "$pubkey" >/d/id_ed25519.pub
 cat >/d/id_ed25519
-chmod 600 /d/id_ed25519 /d/known_hosts /d/client.conf
-chown "$uid:$uid" /d /d/id_ed25519 /d/known_hosts /d/client.conf'
+chmod 600 /d/id_ed25519 /d/id_ed25519.pub /d/known_hosts /d/client.conf
+chown "$uid:$uid" /d /d/id_ed25519 /d/id_ed25519.pub /d/known_hosts /d/client.conf'
 
 # ssh_dir, default_home, serve_home: where authorized_keys and serve.conf live.
 # default_home: legacy $HOME/codeo when it already exists as a directory and is not a git checkout, else
@@ -993,7 +1105,7 @@ files_script='test -s /d/client.conf && test -s /d/id_ed25519'
 
 # has_volume: succeed when the serve volume exists and still holds client.conf and the private key.
 has_volume() {
-    volume_exists && choose_image && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
+    volume_exists && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$serve_util_image" -c "$files_script" </dev/null >/dev/null 2>&1
 }
 
 # resolve_link <path>: print the file a symlink chain ends at (the path itself when it is not a link). No readlink -f: it is
@@ -1109,7 +1221,7 @@ docker_cli_plugin_dirs() {
     return 0
 }
 
-# write_docker_config <dir>: write <dir>/config.json with no credential helper, a placeholder auths entry (a config with no credsStore, credHelpers or auths makes the Docker CLI fall back to docker-credential-osxkeychain) and the existing Docker CLI plugin directories.
+# write_docker_config <dir>: write <dir>/config.json (mode 0600, dir 0700) with no credential helper, a placeholder auths entry (a config with no credsStore, credHelpers or auths makes the Docker CLI fall back to docker-credential-osxkeychain) and the existing Docker CLI plugin directories.
 write_docker_config() {
     local dir=$1 d list="" sep=""
     while IFS= read -r d; do
@@ -1117,11 +1229,16 @@ write_docker_config() {
         list="$list$sep\"$d\""
         sep=,
     done < <(docker_cli_plugin_dirs)
-    mkdir -p "$dir"
-    if [[ -n "$list" ]]; then printf '{"auths":{"codeo.invalid":{}},"cliPluginsExtraDirs":[%s]}\n' "$list" >"$dir/config.json"; else printf '{"auths":{"codeo.invalid":{}}}\n' >"$dir/config.json"; fi
+    (
+        umask 077
+        mkdir -p "$dir"
+        chmod 700 "$dir" 2>/dev/null || true
+        if [[ -n "$list" ]]; then printf '{"auths":{"codeo.invalid":{}},"cliPluginsExtraDirs":[%s]}\n' "$list" >"$dir/config.json"; else printf '{"auths":{"codeo.invalid":{}}}\n' >"$dir/config.json"; fi
+        chmod 600 "$dir/config.json" 2>/dev/null || true
+    )
 }
 
-# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home; the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
+# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> <role>: write serve.conf in the serve home (dir 0700, file 0600); the role is controller (which also records kind=installed) or worker. Everything recorded is validated here and again when read.
 write_conf() {
     local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 role=${8:-} kind="" tools dhost="" dcfg="" ctx existing_caps="" existing_allow_wt=""
     existing_caps=$(conf_value capabilities)
@@ -1138,23 +1255,27 @@ write_conf() {
         dhost=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || dhost=""
         [[ -z "$dhost" ]] || valid_conf_setting "$dhost" || die "the docker host of the context $ctx has characters that cannot be recorded"
     fi
+    (umask 077 && mkdir -p "$home_d" && chmod 700 "$home_d") || die "cannot create $home_d"
     if [[ "$host_platform" == macos ]]; then
         # A config with no credential helper (and the CLI plugin directories that exist): a build under sshd must not need the locked keychain.
         dcfg="$home_d/docker-config"
         valid_conf_setting "$dcfg" || die "the docker config directory $dcfg has characters that cannot be recorded"
         write_docker_config "$dcfg"
     fi
-    mkdir -p "$home_d"
-    {
-        printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
-        printf 'role=%s\n' "$role"
-        [[ -z "$kind" ]] || printf 'kind=%s\n' "$kind"
-        [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
-        [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
-        [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
-        [[ -z "$existing_caps" ]] || printf 'capabilities=%s\n' "$existing_caps"
-        [[ -z "$existing_allow_wt" ]] || printf 'allow_start_worktree=%s\n' "$existing_allow_wt"
-    } >"$home_d/serve.conf"
+    (
+        umask 077
+        {
+            printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
+            printf 'role=%s\n' "$role"
+            [[ -z "$kind" ]] || printf 'kind=%s\n' "$kind"
+            [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
+            [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
+            [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
+            [[ -z "$existing_caps" ]] || printf 'capabilities=%s\n' "$existing_caps"
+            [[ -z "$existing_allow_wt" ]] || printf 'allow_start_worktree=%s\n' "$existing_allow_wt"
+        } >"$home_d/serve.conf"
+        chmod 600 "$home_d/serve.conf" 2>/dev/null || true
+    )
 }
 
 # read_hostkey: set hk_type and hk_blob from the host's public key file (CODEO_SSHD_KEY), or die.
@@ -1194,11 +1315,10 @@ cmd_install() {
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
     if [[ "$role" == worker ]]; then
-        command -v docker >/dev/null 2>&1 && choose_image && has_volume || die "this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install"
+        command -v docker >/dev/null 2>&1 && has_volume || die "this host holds a codeo-serve key and no record of its pool: run codeo serve uninstall here, then codeo serve install"
     else
         command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
     fi
-    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
     read_hostkey
     conf_inputs
     local home_d hostspec=host.docker.internal
@@ -1206,28 +1326,30 @@ cmd_install() {
     home_d=$(serve_home)
     # serve.conf and serve.known_hosts come first: an install that stops half way is then a controller the next install completes.
     write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" controller
-    # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
+    # The line install trusts for this host goes to serve.known_hosts (mode 0600); the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
-    printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
+    (umask 077 && printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts" && chmod 600 "$home_d/serve.known_hosts")
     if has_line && has_volume; then
         echo "serve: already installed"
     else
         # A line without its volume cannot be completed (the private key is gone): start over.
         drop_line
-        tmp_dir=$(mktemp -d)
+        tmp_dir=$(umask 077 && mktemp -d)
         trap cleanup_tmp EXIT
         ssh-keygen -q -t ed25519 -N '' -C codeo-serve -f "$tmp_dir/id_ed25519" >/dev/null || die "ssh-keygen failed"
         local pub_type pub_blob
         read -r pub_type pub_blob _rest <"$tmp_dir/id_ed25519.pub" || true
         [[ -n "$pub_type" && -n "$pub_blob" ]] || die "ssh-keygen wrote no public key"
-        # The key's owner is the image's user, whatever number it has; anything but digits means 1000.
-        local img_uid
-        img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=
+        # The key's owner is the home image's dev UID when built (queried with no volume mounted), else 1000.
+        local img_uid=""
+        if choose_image; then
+            img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=""
+        fi
         [[ "$img_uid" =~ ^[0-9]+$ ]] || img_uid=1000
         if ! {
-            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob" "$img_uid"
+            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob" "$img_uid" "$pub_type $pub_blob"
             cat "$tmp_dir/id_ed25519"
-        } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$volume_script" >/dev/null; then
+        } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$serve_util_image" -c "$volume_script" >/dev/null; then
             die "could not write the key to the volume $serve_volume"
         fi
         add_key_line "$pub_type" "$pub_blob"
@@ -1322,19 +1444,22 @@ cmd_register() {
     pf=$(serve_projects_file)
     [[ ! -L "$pf" ]] || die "serve-projects.conf ($pf) is a symbolic link; refusing to write"
     dir=$(dirname -- "$pf")
-    mkdir -p "$dir" || die "cannot create $dir"
-    tmp_dir=$(mktemp -d "$dir/.serve-projects.XXXXXX") || die "cannot create temporary directory in $dir"
+    (umask 077 && mkdir -p "$dir" && chmod 700 "$dir") || die "cannot create $dir"
+    tmp_dir=$(umask 077 && mktemp -d "$dir/.serve-projects.XXXXXX") || die "cannot create temporary directory in $dir"
     trap cleanup_exit EXIT
     tmp="$tmp_dir/serve-projects.conf"
-    : >"$tmp"
-    if [[ -r "$pf" && -f "$pf" ]]; then
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            old_cn=${line%% *}
-            [[ "$old_cn" == "$cn" ]] || printf '%s\n' "$line" >>"$tmp"
-        done <"$pf"
-    fi
-    printf '%s %s %s\n' "$cn" "$repo" "$base" >>"$tmp"
-    chmod 600 "$tmp" 2>/dev/null || true
+    (
+        umask 077
+        : >"$tmp"
+        if [[ -r "$pf" && -f "$pf" ]]; then
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                old_cn=${line%% *}
+                [[ "$old_cn" == "$cn" ]] || printf '%s\n' "$line" >>"$tmp"
+            done <"$pf"
+        fi
+        printf '%s %s %s\n' "$cn" "$repo" "$base" >>"$tmp"
+        chmod 600 "$tmp" 2>/dev/null || true
+    )
     mv -f "$tmp" "$pf" || die "cannot write $pf"
     cleanup_tmp
     tmp_dir=""
@@ -1359,13 +1484,15 @@ cmd_sync() {
     target_vol="$cn-serve-$slug$tsfx"
     if [[ "$cn" != "codeo" ]]; then
         command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
-        choose_image || die "the controller home image $home_image is missing; run codeo home --rebuild first"
         has_volume || die "controller serve volume $src_vol is missing; run codeo serve install first"
-        img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=
+        img_uid=""
+        if choose_image; then
+            img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=""
+        fi
         [[ "$img_uid" =~ ^[0-9]+$ ]] || img_uid=1000
         # shellcheck disable=SC2016 # variables expand inside the container
-        if ! docker run --rm -u 0 -v "$src_vol":/src:ro -v "$target_vol":/dst --entrypoint bash "$home_image" -c \
-            'set -e; umask 077; cp -f /src/id_ed25519 /src/known_hosts /src/client.conf /dst/; [ ! -f /src/pool.conf ] || cp -f /src/pool.conf /dst/; printf "%s\n" "$1" >/dst/project; chmod 600 /dst/id_ed25519 /dst/known_hosts /dst/client.conf /dst/project; [ ! -f /dst/pool.conf ] || chmod 600 /dst/pool.conf; chown -R "$2:$2" /dst' \
+        if ! docker run --rm -u 0 -v "$src_vol":/src:ro -v "$target_vol":/dst --entrypoint bash "$serve_util_image" -c \
+            'set -e; umask 077; cp -f /src/id_ed25519 /src/known_hosts /src/client.conf /dst/; [ ! -f /src/id_ed25519.pub ] || cp -f /src/id_ed25519.pub /dst/; [ ! -f /src/pool.conf ] || cp -f /src/pool.conf /dst/; printf "%s\n" "$1" >/dst/project; chmod 600 /dst/id_ed25519 /dst/known_hosts /dst/client.conf /dst/project; [ ! -f /dst/id_ed25519.pub ] || chmod 600 /dst/id_ed25519.pub; [ ! -f /dst/pool.conf ] || chmod 600 /dst/pool.conf; chown -R "$2:$2" /dst' \
             sync "$cn" "$img_uid" >/dev/null; then
             die "could not populate shared serve volume $target_vol from $src_vol"
         fi
@@ -1384,12 +1511,12 @@ cmd_sync() {
             wport=${wport:-22}
             [[ "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ && "$waddr" =~ ^[A-Za-z0-9._:-]+$ && "$waddr" != -* && "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || continue
             if [[ "$wport" == 22 ]]; then
-                ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
                     echo "serve: warning: could not register $cn on pool worker $wname" >&2
                     wrc=1
                 }
             else
-                ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$wport" -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
                     echo "serve: warning: could not register $cn on pool worker $wname" >&2
                     wrc=1
                 }
@@ -1431,13 +1558,14 @@ cmd_holds() {
         [[ -n "$rurl" ]] || rurl=$(conf_value repo_url)
     fi
     if wt_script=$(worktree_script_path 2>/dev/null); then
+        local wt_held=""
         if [[ -n "$rurl" ]]; then
-            if CODEO_PROJECT_CODENAME="$cn" CODEO_REPO_URL="$rurl" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
-                echo "serve: holds $cn-$1 worktree"
+            if wt_held=$(CODEO_PROJECT_CODENAME="$cn" CODEO_REPO_URL="$rurl" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve 2>/dev/null </dev/null) && [[ -n "$wt_held" ]]; then
+                echo "serve: holds $wt_held worktree"
                 return 0
             fi
-        elif [[ "$cn" == "codeo" ]] && CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve >/dev/null 2>&1 </dev/null; then
-            echo "serve: holds $cn-$1 worktree"
+        elif [[ "$cn" == "codeo" ]] && wt_held=$(CODEO_PROJECT_CODENAME="$cn" CODEO_SERVE_HOME="$(serve_home)" bash "$wt_script" holds "$1" --login-from-serve 2>/dev/null </dev/null) && [[ -n "$wt_held" ]]; then
+            echo "serve: holds $wt_held worktree"
             return 0
         fi
     fi
@@ -1446,13 +1574,16 @@ cmd_holds() {
         return 0
     fi
     name=$(serve_name "$1" "$cn")
-    for cand in "$name" "$cn-$1"; do
+    local lslug="" lcand=""
+    lslug=$(legacy_owner_slug "$(request_login)" 2>/dev/null) || lslug=""
+    if [[ -n "$lslug" && "$cn-$lslug-$1" != "$name" ]]; then lcand="$cn-$lslug-$1"; fi
+    for cand in "$name" ${lcand:+"$lcand"} "$cn-$1"; do
         [[ -n "$cand" ]] || continue
         found=$(docker ps -a --filter "name=^/$cand\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
         [[ -n "$found" ]] || continue
-        if [[ "$cand" == "$cn-$1" ]]; then
+        if [[ "$cand" != "$name" ]]; then
             rc=0
-            legacy_is_mine "$1" "$cn" || rc=$?
+            legacy_container_is_mine "$cand" || rc=$?
             if ((rc == 2)); then die "docker cannot answer"; fi
             if ((rc != 0)); then continue; fi
         fi
@@ -1478,19 +1609,67 @@ cmd_env() {
     echo "docker_config=$v"
 }
 
-# The fixed script that empties the volume when a container still uses it. A constant: nothing from the
+# The fixed script that empties a serve volume when a container still uses it. A constant: nothing from the
 # environment or a request reaches it.
-empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
+empty_script='rm -f /d/id_ed25519 /d/id_ed25519.pub /d/known_hosts /d/client.conf /d/pool.conf /d/project'
 
-# cmd_uninstall: remove our authorized_keys line, serve.conf and the volume (or, when a container still
-# uses the volume, the key files on it); touch nothing else. A worker with a name has no volume to clear. An unnamed worker
-# clears the volume it can name and, without a gh login, says the volume was not checked and can be run again. Every other
-# host needs the gh login: without it the command stops with an error and exit 1.
+# controller_pubkey: extract the controller's public key ("<type> <blob>") from our authorized_keys line (first),
+# else from /d/id_ed25519.pub on $serve_volume via the digest-pinned utility image.
+controller_pubkey() {
+    local f line tail_k ktype kblob
+    f="$(ssh_dir)/authorized_keys"
+    if [[ -r "$f" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if our_line "$line"; then
+                tail_k=${line% codeo-serve}
+                kblob=${tail_k##* }
+                tail_k=${tail_k% "$kblob"}
+                ktype=${tail_k##* }
+                if [[ "$ktype" =~ ^[a-z0-9@.-]+$ && "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+                    printf '%s %s\n' "$ktype" "$kblob"
+                    return 0
+                fi
+            fi
+        done <"$f"
+    fi
+    if [[ -n "$serve_volume" ]] && command -v docker >/dev/null 2>&1 && volume_exists; then
+        local out _rest
+        out=$(docker run --rm -v "$serve_volume":/d:ro --entrypoint cat "$serve_util_image" /d/id_ed25519.pub </dev/null 2>/dev/null) || out=""
+        read -r ktype kblob _rest <<<"$out" || true
+        if [[ "$ktype" =~ ^[a-z0-9@.-]+$ && "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]]; then
+            printf '%s %s\n' "$ktype" "$kblob"
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# wipe_or_remove_volume <volume> <required:0|1>: remove <volume> or empty it with the digest-pinned utility image
+# when a container still mounts it.
+wipe_or_remove_volume() {
+    local vol=$1 req=${2:-0}
+    docker volume inspect "$vol" >/dev/null 2>&1 || return 0
+    if ! docker volume rm "$vol" >/dev/null 2>&1; then
+        if ! docker run --rm -u 0 -v "$vol":/d --entrypoint bash "$serve_util_image" -c "$empty_script" </dev/null >/dev/null 2>&1; then
+            if ((req == 1)); then
+                die "could not remove or empty the volume $vol; the private key may still be on the volume"
+            fi
+            echo "serve: warning: could not remove or empty secondary serve volume $vol; remove it manually with 'docker volume rm $vol'" >&2
+            return 1
+        fi
+        echo "serve: the volume $vol is still used by a container and has been emptied; remove it with 'docker volume rm $vol' after removing the home container"
+    fi
+    return 0
+}
+
+# cmd_uninstall: remove our authorized_keys line, serve.conf, pool/project records, deauthorize the controller key
+# on reachable pool workers, and remove or empty primary and secondary project serve volumes.
 cmd_uninstall() {
     need_platform
-    local unnamed=0
-    if [[ $(machine_role) == worker && -z "$(conf_value name | tr -d '\r')" ]]; then unnamed=1; fi
-    if [[ $(machine_role) == worker && $unnamed == 0 ]]; then
+    local role unnamed=0 home_d pool_f proj_f pool_snapshot="" proj_snapshot="" pubkey="" pk_type="" pk_blob=""
+    role=$(machine_role)
+    if [[ "$role" == worker && -z "$(conf_value name | tr -d '\r')" ]]; then unnamed=1; fi
+    if [[ "$role" == worker && $unnamed == 0 ]]; then
         local wname
         wname=$(machine_name)
         drop_line
@@ -1499,8 +1678,50 @@ cmd_uninstall() {
         echo "serve: this host was the worker $wname: if its controller is reachable, run codeo serve remove $wname there"
         return 0
     fi
+    home_d=$(serve_home)
+    pool_f="$home_d/pool.conf"
+    proj_f=$(serve_projects_file)
+    if [[ -r "$pool_f" && -f "$pool_f" ]]; then pool_snapshot=$(cat "$pool_f" 2>/dev/null) || pool_snapshot=""; fi
+    if [[ -r "$proj_f" && -f "$proj_f" ]]; then proj_snapshot=$(cat "$proj_f" 2>/dev/null) || proj_snapshot=""; fi
+    pubkey=$(controller_pubkey 2>/dev/null) || pubkey=""
+    if [[ -n "$pubkey" ]]; then
+        pk_type=${pubkey%% *}
+        pk_blob=${pubkey#* }
+    fi
+    # Deauthorize the controller key on every reachable pool worker before dropping local records.
+    if [[ -n "$pool_snapshot" ]]; then
+        local pline wname wuser waddr wport seen_targets=" " target_key=""
+        while IFS= read -r pline || [[ -n "$pline" ]]; do
+            pline=${pline//$'\r'/}
+            [[ -n "${pline//[[:space:]]/}" && "$pline" != '#'* ]] || continue
+            wname="" wuser="" waddr="" wport=""
+            read -r wname wuser waddr wport _ <<<"$pline" || true
+            [[ -n "$wname" && -n "$wuser" && -n "$waddr" ]] || continue
+            wport=${wport:-22}
+            [[ "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ && "$waddr" =~ ^[A-Za-z0-9._:-]+$ && "$waddr" != -* && "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || continue
+            target_key="$(printf '%s' "$waddr" | tr 'A-Z' 'a-z'):$wport"
+            case "$seen_targets" in *" $target_key "*) continue ;; esac
+            seen_targets="$seen_targets$target_key "
+            if [[ -z "$pk_type" || -z "$pk_blob" ]]; then
+                echo "serve: warning: could not read controller public key to deauthorize pool worker $wname ($wuser@$waddr:$wport); run 'codeo serve uninstall' on $wname if it is no longer needed" >&2
+                continue
+            fi
+            local deauth_rc=0
+            if [[ "$wport" == 22 ]]; then
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$wuser@$waddr" "bash -lc 'codeo serve deauthorize $pk_type $pk_blob'" </dev/null >/dev/null 2>&1 || deauth_rc=$?
+            else
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" "bash -lc 'codeo serve deauthorize $pk_type $pk_blob'" </dev/null >/dev/null 2>&1 || deauth_rc=$?
+            fi
+            if ((deauth_rc == 0)); then
+                echo "serve: deauthorized controller key on pool worker $wname"
+            else
+                echo "serve: warning: pool worker $wname ($wuser@$waddr:$wport) was unreachable or refused deauthorization; run there: codeo serve deauthorize $pk_type $pk_blob" >&2
+            fi
+        done <<<"$pool_snapshot"
+    fi
     drop_line
     forget_worker
+    rm -f "$pool_f" "$home_d/pool.known_hosts" "$proj_f"
     # The key and serve.conf are gone before this asks gh. init_names exits when gh gives no login; only an unnamed worker
     # carries on then, so a subshell probes it.
     if [[ $unnamed == 1 ]] && ! (init_names) >/dev/null 2>&1; then
@@ -1511,11 +1732,33 @@ cmd_uninstall() {
     init_names
     if ! command -v docker >/dev/null 2>&1; then
         echo "serve: docker not found; the volume $serve_volume was not checked"
-    elif volume_exists; then
-        if ! docker volume rm "$serve_volume" >/dev/null 2>&1; then
-            choose_image && docker run --rm -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$empty_script" </dev/null >/dev/null 2>&1 \
-                || die "could not remove or empty the volume $serve_volume; the private key may still be on the volume"
-            echo "serve: the volume $serve_volume is still used by a container and has been emptied; remove it with 'docker volume rm $serve_volume' after removing the home container"
+    else
+        local slug lslug="" sfx legacy_vol=""
+        slug=$(owner_slug "$(owner_raw)") || exit 1
+        lslug=$(legacy_owner_slug "$(owner_raw)" 2>/dev/null) || lslug=""
+        sfx=$(serve_suffix "$home_d") || exit 1
+        wipe_or_remove_volume "$serve_volume" 1
+        if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+            legacy_vol="codeo-serve-$lslug$sfx"
+            wipe_or_remove_volume "$legacy_vol" 0 || true
+        fi
+        # Wipe/remove all secondary project serve volumes recorded in serve-projects.conf.
+        if [[ -n "$proj_snapshot" ]]; then
+            local line pcn prepo pbase pextra psfx pvol plegacy
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                line=${line//$'\r'/}
+                [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
+                pcn="" prepo="" pbase="" pextra=""
+                read -r pcn prepo pbase pextra <<<"$line" || true
+                [[ -z "$pextra" ]] && valid_codename "$pcn" && valid_repo_slug "$prepo" && valid_base_branch "$pbase" && [[ "$pcn" != "codeo" ]] || continue
+                psfx=$(serve_suffix_for "$pcn" "$(default_home_for "$pcn")" 2>/dev/null) || continue
+                pvol="$pcn-serve-$slug$psfx"
+                wipe_or_remove_volume "$pvol" 0 || true
+                if [[ -n "$lslug" && "$lslug" != "$slug" ]]; then
+                    plegacy="$pcn-serve-$lslug$psfx"
+                    wipe_or_remove_volume "$plegacy" 0 || true
+                fi
+            done <<<"$proj_snapshot"
         fi
     fi
     echo "serve: uninstalled"
@@ -1693,8 +1936,10 @@ cmd_check() {
     if [[ "$role" == worker ]]; then return "$ok"; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1; then
-        local hname="" cand mounts
-        for cand in "codeo-$(owner_slug "$caller_login")-home" "codeo-home"; do
+        local hname="" cand mounts cslug clslug=""
+        cslug=$(owner_slug "$caller_login")
+        clslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || clslug=""
+        for cand in "codeo-$cslug-home" ${clslug:+"codeo-$clslug-home"} "codeo-home"; do
             if mounts=$(docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' "$cand" 2>/dev/null); then hname=$cand; break; fi
         done
         if [[ -z "$hname" ]]; then

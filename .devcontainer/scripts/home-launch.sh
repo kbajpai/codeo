@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 19
+# codeo-template: 20
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -378,8 +378,9 @@ pool_main() {
         local h=$1
         shift
         set +e
-        bounded "$(pool_timeout)" ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
-            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -p "${pport[h]}" "${puser[h]}@${paddr[h]}" \
+        bounded "$(pool_timeout)" ssh -F /dev/null -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -o ForwardAgent=no -o ClearAllForwardings=yes \
+            -p "${pport[h]}" -- "${puser[h]}@${paddr[h]}" \
             "$@" </dev/null >"$tmp/out.$h" 2>"$tmp/err.$h"
         prc=$?
         set -e
@@ -514,8 +515,9 @@ pool_main() {
     fi
 
     set +e
-    ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
-        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -p "${pport[chosen]}" "${puser[chosen]}@${paddr[chosen]}" \
+    ssh -F /dev/null -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -o ForwardAgent=no -o ClearAllForwardings=yes \
+        -p "${pport[chosen]}" -- "${puser[chosen]}@${paddr[chosen]}" \
         "${words[@]}" </dev/null 2>"$tmp/err.start" | tee "$tmp/out.start"
     prc=${PIPESTATUS[0]}
     set -e
@@ -565,8 +567,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 err="$tmp/err"
 set +e
-ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
-    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -p "$port" "$user@$host" \
+ssh -F /dev/null -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+    -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -o ForwardAgent=no -o ClearAllForwardings=yes \
+    -p "$port" -- "$user@$host" \
     "${words[@]}" </dev/null 2>"$err" | tee "$tmp/out"
 rc=${PIPESTATUS[0]}
 set -e

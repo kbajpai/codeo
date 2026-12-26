@@ -805,7 +805,7 @@ doctor_gate_row_ok() {
     : > "$work/ssh.log"
     GH_CHECKS="codeo/gate" SSH_LOG="$work/ssh.log" gate_run
     grep -q '^ok gate: local; flock, setsid, git, gh, jq, tar found; build-mac answers ssh (macMode required)' <<<"$out" || fail "no ok gate row with a Mac: $out"
-    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
+    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -- build-mac true' "$work/ssh.log" || fail "wrong probe: $(cat "$work/ssh.log")"
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     # With no macos suite configured, tar/ssh are skipped even when macHost is set
     gate_cfg '{"mode":"local","macHost":"build-mac","macMode":"required"}'

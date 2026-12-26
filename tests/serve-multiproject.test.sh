@@ -55,11 +55,11 @@ t_serve_register_and_project_scoped_status() {
     cat >"$cbin/docker" <<'STUB'
 #!/bin/bash
 echo "docker $*" >>"$CDIR/calls"
-if [[ "$1" == inspect && "$*" == *"backend-tester-12"* ]]; then
+if [[ "$1" == inspect && "$*" == *"backend-tester-9bba5c53-12"* ]]; then
     echo "true"
     exit 0
 fi
-if [[ "$1" == exec && "$2" == "backend-tester-12" ]]; then
+if [[ "$1" == exec && "$2" == "backend-tester-9bba5c53-12" ]]; then
     exit 0
 fi
 echo "Error: No such container: $*" >&2
@@ -86,12 +86,12 @@ STUB
     [[ "$(grep -c '^backend ' "$chome/serve-projects.conf")" -eq 1 ]] || fail "duplicate register entry"
     grep -qxF 'backend acme/backend main' "$chome/serve-projects.conf" || fail "register not updated"
 
-    # Project-scoped status checks backend-tester-12 and its /workspaces/backend-12 lock
+    # Project-scoped status checks backend-tester-9bba5c53-12 and its /workspaces/backend-12 lock
     rc=0
     out=$(CDIR="$cdir" HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
         PATH="$cbin:$PATH" SSH_ORIGINAL_COMMAND="status 12 backend" \
         bash "$serve" request 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == "serve: backend-tester-12 running lock taken" ]] ||
+    [[ $rc -eq 0 && "$out" == "serve: backend-tester-9bba5c53-12 running lock taken" ]] ||
         fail "backend status: rc=$rc out='$out'"
     grep -qF '/workspaces/backend-12/.codeo/active' "$cdir/calls" ||
         fail "wrong lock path: $(cat "$cdir/calls")"
@@ -130,7 +130,7 @@ echo "docker $*" >>"$CDIR/calls"
 case "$1" in
     exec) exit 0 ;;
     ps)
-        if [[ "$*" == *"backend-tester-12"* ]]; then echo "backend-tester-12"; fi
+        if [[ "$*" == *"backend-tester-9bba5c53-12"* ]]; then echo "backend-tester-9bba5c53-12"; fi
         exit 0
         ;;
 esac
@@ -146,7 +146,7 @@ STUB
         CODEO_SERVE_LOCK_TRIES=1 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$cbin:$PATH" SSH_ORIGINAL_COMMAND="start 12 feat/12-api backend" \
         bash "$serve" request 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-12"* ]] ||
+    [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-9bba5c53-12"* ]] ||
         fail "backend start: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
     grep -qF 'bundled-container codename=backend base=main repo=https://github.com/acme/backend.git mode=unset verbose=unset args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
         fail "wrong container call: $(cat "$cdir/calls")"
@@ -160,14 +160,14 @@ STUB
         CODEO_SERVE_LOCK_TRIES=1 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$cbin:$PATH" SSH_ORIGINAL_COMMAND="start 12 feat/12-api backend --engine agy --verbose" \
         bash "$serve" request 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-12"* ]] ||
+    [[ $rc -eq 0 && "$out" == *"serve: started backend-tester-9bba5c53-12"* ]] ||
         fail "backend start engine+verbose: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
     grep -qF 'bundled-container codename=backend base=main repo=https://github.com/acme/backend.git mode=agy verbose=1 args=issue 12 feat/12-api --login-from-serve' "$cdir/calls" ||
         fail "wrong container call with engine+verbose: $(cat "$cdir/calls")"
 
-    # holds 12 backend finds backend-tester-12; holds 12 (codeo) prints none
+    # holds 12 backend finds backend-tester-9bba5c53-12; holds 12 (codeo) prints none
     out=$(CDIR="$cdir" HOME="$cdir/h" CODEO_SERVE_HOME="$chome" PATH="$cbin:$PATH" bash "$serve" holds 12 backend 2>&1)
-    [[ "$out" == "serve: holds backend-tester-12" ]] || fail "holds backend: $out"
+    [[ "$out" == "serve: holds backend-tester-9bba5c53-12" ]] || fail "holds backend: $out"
     out=$(CDIR="$cdir" HOME="$cdir/h" CODEO_SERVE_HOME="$chome" PATH="$cbin:$PATH" bash "$serve" holds 12 2>&1)
     [[ "$out" == "serve: none" ]] || fail "holds default: $out"
 }
@@ -195,15 +195,16 @@ exit 0
 STUB
     chmod +x "$cbin/docker" "$cbin/ssh"
 
-    # With default XDG_DATA_HOME (unset), target volume is unsuffixed backend-serve-tester
+    # With default XDG_DATA_HOME (unset), target volume is unsuffixed backend-serve-tester-9bba5c53
     local rc=0 out=""
     out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
         PATH="$cbin:$PATH" bash "$serve" sync backend acme/backend develop 2>&1) || rc=$?
     [[ $rc -eq 0 && "$out" == "serve: synced backend" ]] ||
         fail "sync: rc=$rc out='$out' calls=$(cat "$cdir/calls")"
     grep -qxF 'backend acme/backend develop' "$chome/serve-projects.conf" || fail "not registered locally"
-    grep -qF -- '-v backend-serve-tester:/dst' "$cdir/calls" || fail "target volume not populated: $(cat "$cdir/calls")"
-    grep -qF "me@spark.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
+    grep -qF -- '-v backend-serve-tester-9bba5c53:/dst' "$cdir/calls" || fail "target volume not populated: $(cat "$cdir/calls")"
+    grep -qF -- 'ubuntu:26.04@sha256:' "$cdir/calls" || fail "sync did not use digest-pinned utility image: $(cat "$cdir/calls")"
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- me@spark.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
         fail "spark not registered: $(cat "$cdir/calls")"
     grep -qF -- "-p 2222 -- me@studio.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
         fail "studio not registered: $(cat "$cdir/calls")"
@@ -213,7 +214,7 @@ STUB
     out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" XDG_DATA_HOME="$cxdg_data" CODEO_SERVE_HOME="$chome" \
         PATH="$cbin:$PATH" bash "$serve" sync backend acme/backend develop 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "sync custom xdg: rc=$rc out='$out'"
-    grep -qE -- '-v backend-serve-tester-[0-9a-f]{8}:/dst' "$cdir/calls" ||
+    grep -qE -- '-v backend-serve-tester-9bba5c53-[0-9a-f]{8}:/dst' "$cdir/calls" ||
         fail "custom xdg target volume missing hash suffix: $(cat "$cdir/calls")"
 }
 
@@ -357,14 +358,56 @@ STUB
     grep -qF "codeo --project backend list --pool-rows" "$cdir/calls" ||
         fail "pool list omitted --project: $(cat "$cdir/calls")"
 
-    # pool sync updates existing backend-serve-tester volume alongside primary volume
+    # pool sync updates existing backend-serve-tester-9bba5c53 volume alongside primary volume
     : >"$cdir/calls"
     rc=0
     out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
         PATH="$cbin:$PATH" bash "$pool" sync 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "pool sync secondary: rc=$rc out='$out'"
-    grep -qF -- '-v backend-serve-tester:/d' "$cdir/calls" ||
-        fail "pool sync did not update backend-serve-tester: $(cat "$cdir/calls")"
+    grep -qF -- '-v backend-serve-tester-9bba5c53:/d' "$cdir/calls" ||
+        fail "pool sync did not update backend-serve-tester-9bba5c53: $(cat "$cdir/calls")"
+}
+
+t_serve_uninstall_cleans_secondary_volumes_and_deauthorizes_workers() {
+    setup_case "$current"
+    local cssh="$cdir/ssh"
+    mkdir -p "$cssh"
+    printf 'backend acme/backend main\nfrontend acme/frontend develop\n' >"$chome/serve-projects.conf"
+    printf 'spark me 10.0.0.2 22\nstudio me 10.0.0.3 2222\n' >"$chome/pool.conf"
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAACTRLKEY codeo-serve\n' "$chome" "$serve" >"$cssh/authorized_keys"
+    cat >"$cbin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$CDIR/calls"
+case "$1" in
+    volume)
+        if [[ "$2" == rm && "$3" == "frontend-serve-tester-9bba5c53" ]]; then exit 1; fi
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    cat >"$cbin/ssh" <<'STUB'
+#!/bin/bash
+echo "ssh $*" >>"$CDIR/calls"
+case "$*" in
+    *'10.0.0.3'*) exit 255 ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker" "$cbin/ssh"
+
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
+        PATH="$cbin:$PATH" bash "$serve" uninstall 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"serve: uninstalled"* ]] || fail "uninstall failed: rc=$rc out='$out'"
+    grep -qF -- 'docker volume rm backend-serve-tester-9bba5c53' "$cdir/calls" || fail "secondary backend volume not removed: $(cat "$cdir/calls")"
+    grep -qF -- '-v frontend-serve-tester-9bba5c53:/d --entrypoint bash ubuntu:26.04@sha256:' "$cdir/calls" || fail "in-use frontend volume not wiped via util image: $(cat "$cdir/calls")"
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- me@10.0.0.2 bash -lc 'codeo serve deauthorize ssh-ed25519 AAAACTRLKEY'" "$cdir/calls" ||
+        fail "spark worker not deauthorized: $(cat "$cdir/calls")"
+    [[ "$out" == *"deauthorized controller key on pool worker spark"* ]] || fail "missing spark deauth message: $out"
+    [[ "$out" == *"warning: pool worker studio"* && "$out" == *"codeo serve deauthorize ssh-ed25519 AAAACTRLKEY"* ]] ||
+        fail "missing unreachable studio warning: $out"
+    [[ ! -e "$chome/serve-projects.conf" && ! -e "$chome/pool.conf" ]] || fail "serve-projects.conf or pool.conf left behind"
 }
 
 cases=(
@@ -374,6 +417,7 @@ cases=(
     t_pool_add_auto_registers_projects_and_holder_forwards_codename
     t_home_launch_forwards_project_marker
     t_pool_list_forwards_project_and_sync_updates_secondary_volumes
+    t_serve_uninstall_cleans_secondary_volumes_and_deauthorizes_workers
 )
 for current in "${cases[@]}"; do
     "$current"

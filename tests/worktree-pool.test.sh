@@ -164,11 +164,13 @@ studio eng 10.0.0.2 22 caps=macos,xcode,ios
 CONF
     cat >"$bin/ssh" <<STUB
 #!/usr/bin/env bash
+printf 'FLAGS %s\n' "\$*" >>"$calls.raw"
 target=""
 args=()
 while [[ \$# -gt 0 ]]; do
     case "\$1" in
-        -i|-o|-p) shift 2 ;;
+        -i|-o|-p|-F) shift 2 ;;
+        --) shift; while [[ \$# -gt 0 ]]; do args+=("\$1"); shift; done ;;
         *) args+=("\$1"); shift ;;
     esac
 done
@@ -198,6 +200,10 @@ STUB
     [[ $rc -eq 0 ]] || fail "worktree macos start failed: rc=$rc out=$out"
     [[ "$out" == *"home-launch: started on studio"* ]] || fail "wrong host selected: $out"
     grep -qF "eng@10.0.0.2 start-worktree 42 feat/42-ios" "$calls" || fail "did not send start-worktree to studio: $(cat "$calls")"
+    grep -qF -- "-F /dev/null" "$calls.raw" || fail "home-launch ssh lacked -F /dev/null: $(cat "$calls.raw")"
+    grep -qF -- "-o ForwardAgent=no" "$calls.raw" || fail "home-launch ssh lacked ForwardAgent=no: $(cat "$calls.raw")"
+    grep -qF -- "-o ClearAllForwardings=yes" "$calls.raw" || fail "home-launch ssh lacked ClearAllForwardings=yes: $(cat "$calls.raw")"
+    grep -qF -- " -- eng@10.0.0.2 " "$calls.raw" || fail "home-launch ssh lacked -- separator: $(cat "$calls.raw")"
     ! grep -qF "eng@10.0.0.1 start" "$calls" || fail "incorrectly started on linux1: $(cat "$calls")"
 
     # Requesting a capability no host has must fail clearly with zero ssh calls.
@@ -237,93 +243,124 @@ CONF
 
 t_worktree_lifecycle_and_isolation() {
     local d="$work/wt" bin="$work/wt/bin" wt_root="$work/wt/worktrees" trk="$work/wt/track.sh" trk_log="$work/wt/track.log"
-    mkdir -p "$d" "$wt_root"
+    local git_log="$work/wt/git.log" real_git
+    real_git=$(command -v git)
+    mkdir -p "$d"
     make_origin_repo "$d"
     make_stub_bin "$bin"
     make_stub_tracker "$trk" "$trk_log"
+    cat >"$bin/git" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$git_log"
+exec "$real_git" "\$@"
+STUB
+    chmod +x "$bin/git"
 
     local env_cmd=(env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1)
     local out rc=0
+    local a42="codeo-alice-2bd806c9-42" a43="codeo-alice-2bd806c9-43" b42="codeo-bob-81b637d8-42"
 
-    # Create worktree #42
+    # Create worktree #42 (let codeo-worktree.sh create wt_root so we verify 0700 on root, mirror, and worktree)
     out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" issue 42 feat/42-ios --yes 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == *"worktree: ready $wt_root/codeo-42"* ]] || fail "issue 42 failed: rc=$rc out=$out"
-    [[ -d "$wt_root/codeo-42" && -f "$wt_root/codeo-42/.codeo/active" ]] || fail "worktree or active lock missing"
-    [[ -f "$wt_root/.meta-codeo-42" ]] || fail "out-of-tree metadata missing"
-    # Verify metadata permissions are 0600 (portable ls -ld check)
-    local perm
-    perm=$(ls -ld "$wt_root/.meta-codeo-42" | awk '{print $1}')
+    [[ $rc -eq 0 && "$out" == *"worktree: ready $wt_root/$a42"* ]] || fail "issue 42 failed: rc=$rc out=$out"
+    [[ -d "$wt_root/$a42" && -f "$wt_root/$a42/.codeo/active" ]] || fail "worktree or active lock missing"
+    [[ -f "$wt_root/.meta-$a42" ]] || fail "out-of-tree metadata missing"
+    # Verify root, mirror, worktree are 0700 and metadata is 0600 (portable ls -ld check)
+    local perm p
+    for p in "$wt_root" "$wt_root/$a42" "$wt_root/.mirror-codeo-alice-2bd806c9.git"; do
+        perm=$(ls -ld "$p" | awk '{print $1}')
+        [[ "${perm:0:10}" == "drwx------" ]] || fail "$p mode not 0700: $perm"
+    done
+    perm=$(ls -ld "$wt_root/.meta-$a42" | awk '{print $1}')
     [[ "${perm:0:10}" == "-rw-------" ]] || fail "metadata mode not 0600: $perm"
+    # Verify sanitized git_run_auth flags were passed on git network/repo calls
+    grep -qF -- "-c core.hooksPath=/dev/null -c core.fsmonitor=false -c http.proxy= -c http.sslVerify=true" "$git_log" ||
+        fail "git_run_auth lacked hardened flags: $(cat "$git_log")"
     # git status must be clean (metadata out-of-tree, .codeo/active ignored)
-    [[ -z "$(git -C "$wt_root/codeo-42" status --porcelain)" ]] || fail "worktree dirty right after create: $(git -C "$wt_root/codeo-42" status --porcelain)"
+    [[ -z "$(git -C "$wt_root/$a42" status --porcelain)" ]] || fail "worktree dirty right after create: $(git -C "$wt_root/$a42" status --porcelain)"
     # role.sh compatibility: issue:42
     local role_out
-    role_out=$(bash "$repo/.devcontainer/scripts/role.sh" "$wt_root/codeo-42")
+    role_out=$(bash "$repo/.devcontainer/scripts/role.sh" "$wt_root/$a42")
     [[ "$role_out" == "issue:42" ]] || fail "role.sh returned '$role_out', want 'issue:42'"
-    bash "$repo/.devcontainer/scripts/role.sh" --check plan "$wt_root/codeo-42" || fail "role.sh --check plan failed"
-    grep -qF "add 42 worktree codeo-42" "$trk_log" || fail "tracker add not called: $(cat "$trk_log")"
+    bash "$repo/.devcontainer/scripts/role.sh" --check plan "$wt_root/$a42" || fail "role.sh --check plan failed"
+    grep -qF "add 42 worktree $a42" "$trk_log" || fail "tracker add not called: $(cat "$trk_log")"
+
+    # Multi-user isolation: bob creates his own #42 without colliding with alice's
+    out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=bob CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
+        bash "$repo/.devcontainer/codeo-worktree.sh" issue 42 feat/42-ios --yes 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"worktree: ready $wt_root/$b42"* ]] || fail "bob issue 42 failed: rc=$rc out=$out"
+    [[ -d "$wt_root/$a42" && -d "$wt_root/$b42" ]] || fail "alice and bob worktrees did not coexist"
+    env PATH="$bin:$PATH" STUB_GH_LOGIN=bob CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
+        bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 >/dev/null || fail "bob rm 42 failed"
+    [[ ! -e "$wt_root/$b42" && -d "$wt_root/$a42" ]] || fail "bob rm damaged alice's worktree"
 
     # holds, status, path, list
     out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" holds 42) || fail "holds 42 failed"
-    [[ "$out" == "codeo-42" ]] || fail "holds output: $out"
+    [[ "$out" == "$a42" ]] || fail "holds output: $out"
     out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" status 42) || fail "status 42 failed"
-    [[ "$out" == "serve: codeo-42 running lock taken" ]] || fail "status output: $out"
+    [[ "$out" == "serve: $a42 running lock taken" ]] || fail "status output: $out"
     out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" list --pool-rows) || fail "list failed"
-    [[ "$out" == *"worktree"*"codeo-42"*"clean"*"feat/42-ios"* ]] || fail "list output: $out"
+    [[ "$out" == *"worktree"*"$a42"*"clean"*"feat/42-ios"* ]] || fail "list output: $out"
 
     # Create sibling worktree #43 and make an unpushed commit in #43
     "${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" issue 43 feat/43-sibling --yes >/dev/null || fail "issue 43 failed"
-    printf 'sibling change\n' >"$wt_root/codeo-43/sibling.txt"
-    git -C "$wt_root/codeo-43" config user.name "Test"
-    git -C "$wt_root/codeo-43" config user.email "test@example.com"
-    git -C "$wt_root/codeo-43" add sibling.txt
-    git -C "$wt_root/codeo-43" commit -q -m "unpushed in 43"
+    printf 'sibling change\n' >"$wt_root/$a43/sibling.txt"
+    git -C "$wt_root/$a43" config user.name "Test"
+    git -C "$wt_root/$a43" config user.email "test@example.com"
+    git -C "$wt_root/$a43" add sibling.txt
+    git -C "$wt_root/$a43" commit -q -m "unpushed in 43"
 
     # Dirty #42 must block rm 42
-    printf 'wip\n' >"$wt_root/codeo-42/wip.txt"
+    printf 'wip\n' >"$wt_root/$a42/wip.txt"
     rc=0; out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 2>&1) || rc=$?
     [[ $rc -eq 1 && "$out" == *"holds work that exists only there"* ]] || fail "dirty rm 42 should fail: rc=$rc out=$out"
-    rm -f "$wt_root/codeo-42/wip.txt"
+    rm -f "$wt_root/$a42/wip.txt"
 
-    # Ownership gate: bob refused even with --force; --override records on tracker and succeeds
+    # Legacy-named worktree ownership gate: bob refused even with --force; --override records on tracker and succeeds
+    mkdir -p "$wt_root/codeo-99"
+    local meta_repo
+    meta_repo=$(sed -n 's/^repo=//p' "$wt_root/.meta-$a42")
+    printf 'owner=alice\nrepo=%s\nissue=99\nbranch=feat/99\n' "$meta_repo" >"$wt_root/.meta-codeo-99"
     rc=0; out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=bob CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
-        bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 --force 2>&1) || rc=$?
+        bash "$repo/.devcontainer/codeo-worktree.sh" rm 99 --force 2>&1) || rc=$?
     [[ $rc -eq 1 && "$out" == *"belongs to alice"* ]] || fail "ownership gate failed: rc=$rc out=$out"
-    [[ -d "$wt_root/codeo-42" ]] || fail "bob removed alice's worktree!"
+    [[ -d "$wt_root/codeo-99" ]] || fail "bob removed alice's worktree!"
+    # Failed override recording must fail closed and touch nothing
+    rc=0; out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=bob STUB_OVERRIDE_FAIL=1 CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
+        bash "$repo/.devcontainer/codeo-worktree.sh" rm 99 --override "alice is OOO" 2>&1) || rc=$?
+    [[ $rc -eq 1 && -d "$wt_root/codeo-99" ]] || fail "failed override should touch nothing: rc=$rc out=$out"
+    # Valid --override removes legacy worktree and records on tracker
+    out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=bob CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
+        bash "$repo/.devcontainer/codeo-worktree.sh" rm 99 --force --override "cleanup after alice" 2>&1) || fail "override rm 99 failed: $out"
+    grep -qF "override 99 alice cleanup after alice" "$trk_log" || fail "override not recorded: $(cat "$trk_log")"
+    [[ ! -e "$wt_root/codeo-99" ]] || fail "worktree 99 still exists"
 
     # Cross-repo refusal: another repository cannot touch #42 even with --override and --force!
     rc=0; out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="https://github.com/other/repo.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
         bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 --force --override "cross repo" 2>&1) || rc=$?
     [[ $rc -eq 1 && "$out" == *"belongs to repository"* ]] || fail "cross-repo gate failed: rc=$rc out=$out"
-    [[ -d "$wt_root/codeo-42" ]] || fail "cross-repo removed worktree!"
+    [[ -d "$wt_root/$a42" ]] || fail "cross-repo removed worktree!"
 
     # Symlink attack: if .codeo/active is a symlink, issue refuses to follow/clobber target
     local canary="$d/canary.txt"
     printf 'untouched\n' >"$canary"
-    rm -f "$wt_root/codeo-42/.codeo/active"
-    ln -s "$canary" "$wt_root/codeo-42/.codeo/active"
+    rm -f "$wt_root/$a42/.codeo/active"
+    ln -s "$canary" "$wt_root/$a42/.codeo/active"
     rc=0; out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" issue 42 feat/42-ios --yes 2>&1) || rc=$?
     [[ $rc -eq 1 && "$out" == *"symbolic link"* ]] || fail "symlink lock should fail: rc=$rc out=$out"
     [[ "$(cat "$canary")" == "untouched" ]] || fail "symlink target was clobbered!"
-    rm -f "$wt_root/codeo-42/.codeo/active"
+    rm -f "$wt_root/$a42/.codeo/active"
     "${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" issue 42 feat/42-ios --yes >/dev/null || fail "recreate lock failed"
-
-    # Failed override recording must fail closed and touch nothing
-    rc=0; out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=bob STUB_OVERRIDE_FAIL=1 CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
-        bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 --override "alice is OOO" 2>&1) || rc=$?
-    [[ $rc -eq 1 && -d "$wt_root/codeo-42" ]] || fail "failed override should touch nothing: rc=$rc out=$out"
 
     # Clean rm 42 as alice must succeed even while sibling #43 has unpushed commits, leaving #43 intact!
     out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" rm 42 2>&1) || fail "clean rm 42 failed: $out"
-    [[ ! -e "$wt_root/codeo-42" && ! -e "$wt_root/.meta-codeo-42" ]] || fail "worktree 42 or meta still exists"
-    [[ -d "$wt_root/codeo-43" && -f "$wt_root/codeo-43/sibling.txt" ]] || fail "sibling worktree 43 was damaged!"
-    grep -qF "mark 42 worktree codeo-42 removed" "$trk_log" || fail "tracker mark not called: $(cat "$trk_log")"
+    [[ ! -e "$wt_root/$a42" && ! -e "$wt_root/.meta-$a42" ]] || fail "worktree 42 or meta still exists"
+    [[ -d "$wt_root/$a43" && -f "$wt_root/$a43/sibling.txt" ]] || fail "sibling worktree 43 was damaged!"
+    grep -qF "mark 42 worktree $a42 removed" "$trk_log" || fail "tracker mark not called: $(cat "$trk_log")"
 
-    # Clean up #43 with --force as bob with --override
-    out=$(env PATH="$bin:$PATH" STUB_GH_LOGIN=bob CODEO_HOME="$d/home" CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
-        bash "$repo/.devcontainer/codeo-worktree.sh" rm 43 --force --override "cleanup after alice" 2>&1) || fail "override rm 43 failed: $out"
-    grep -qF "override 43 alice cleanup after alice" "$trk_log" || fail "override not recorded: $(cat "$trk_log")"
-    [[ ! -e "$wt_root/codeo-43" ]] || fail "worktree 43 still exists"
+    # Clean up #43 with --force as alice
+    out=$("${env_cmd[@]}" bash "$repo/.devcontainer/codeo-worktree.sh" rm 43 --force 2>&1) || fail "force rm 43 failed: $out"
+    [[ ! -e "$wt_root/$a43" ]] || fail "worktree 43 still exists"
 }
 
 t_serve_start_worktree_without_docker() {
@@ -332,7 +369,7 @@ t_serve_start_worktree_without_docker() {
     make_origin_repo "$d"
     # Build a PATH that has git/bash/coreutils/gh but NO docker!
     make_stub_bin "$bin"
-    for tool in bash git sed awk grep tr head tail cut wc sort cat mkdir rm mv cp mktemp dirname basename date uname hostname ls chmod env; do
+    for tool in bash git sed awk grep tr head tail cut wc sort cat mkdir rm mv cp mktemp dirname basename date uname hostname ls chmod env sha256sum shasum; do
         local p
         p=$(command -v "$tool" 2>/dev/null) || continue
         ln -sf "$p" "$bin/$tool"
@@ -355,6 +392,7 @@ role=worker
 CONF
 
     local out rc=0
+    local a42="codeo-alice-2bd806c9-42"
     # Refused by default when allow_start_worktree=1 is not set in serve.conf.
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_GH_AUTH=1 \
         SSH_ORIGINAL_COMMAND="start-worktree 42 feat/42-ios --engine agy --verbose" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
@@ -365,7 +403,7 @@ CONF
     rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_GH_AUTH=1 \
         SSH_ORIGINAL_COMMAND="start-worktree 42 feat/42-ios --engine agy --verbose" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == *"serve: started codeo-42"* ]] || fail "start-worktree failed: rc=$rc out=$out"
+    [[ $rc -eq 0 && "$out" == *"serve: started $a42"* ]] || fail "start-worktree failed: rc=$rc out=$out"
 
     # Disallowed flag on start-worktree is refused with exit 2.
     rc=0
@@ -376,12 +414,12 @@ CONF
     rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" \
         SSH_ORIGINAL_COMMAND="status 42" bash "$shome/codeo-serve.sh" request 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == "serve: codeo-42 running lock taken" ]] || fail "status 42 failed: rc=$rc out=$out"
+    [[ $rc -eq 0 && "$out" == "serve: $a42 running lock taken" ]] || fail "status 42 failed: rc=$rc out=$out"
 
     rc=0
     out=$(PATH="$bin" CODEO_SERVE_HOME="$shome" CODEO_HOME="$shome" CODEO_WORKTREE_ROOT="$wt_root" \
         bash "$shome/codeo-serve.sh" holds 42 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == "serve: holds codeo-42 worktree" ]] || fail "holds 42 failed: rc=$rc out=$out"
+    [[ $rc -eq 0 && "$out" == "serve: holds $a42 worktree" ]] || fail "holds 42 failed: rc=$rc out=$out"
 
     # holds for an absent issue on a Docker-less worker must print "serve: none" (exit 0), not fail the pool!
     rc=0
@@ -393,7 +431,7 @@ CONF
     rc=0
     out=$(PATH="$bin" STUB_GH_LOGIN=alice CODEO_HOME="$shome" CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="$d/origin.git" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_MAN_PAGE=1 \
         bash "$repo/.devcontainer/codeo" ls 2>&1) || rc=$?
-    [[ $rc -eq 0 && "$out" == *"worktree"*"codeo-42"*"feat/42-ios"* ]] || fail "codeo ls without docker failed: rc=$rc out=$out"
+    [[ $rc -eq 0 && "$out" == *"worktree"*"$a42"*"feat/42-ios"* ]] || fail "codeo ls without docker failed: rc=$rc out=$out"
 
     # codeo ls on a Docker-less host with 0 worktrees must succeed (exit 0) instead of dying.
     local empty_wt="$d/empty-wt"
@@ -414,7 +452,7 @@ STUB
     out=$(PATH="$bin" STUB_GH_LOGIN=alice CODEO_HOME="$shome" CODEO_SERVE_HOME="$shome" CODEO_REPO_URL="$d/origin.git" CODEO_WORKTREE_ROOT="$wt_root" CODEO_NO_MAN_PAGE=1 \
         bash "$repo/.devcontainer/codeo" open 42 --worktree 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || fail "codeo open 42 --worktree failed: rc=$rc out=$out"
-    grep -qF "$wt_root/codeo-42" "$code_log" || fail "code not invoked with worktree dir: $(cat "$code_log" 2>&1 || true)"
+    grep -qF "$wt_root/$a42" "$code_log" || fail "code not invoked with worktree dir: $(cat "$code_log" 2>&1 || true)"
 }
 
 t_remote_worktree_open_ssh() {
@@ -600,12 +638,12 @@ t_pool_end_to_end_rm_container_vs_worktree_on_worker() {
     done
 
     # Create a real worktree #42 on the simulated worker with unsaved dirty work.
-    local out rc=0
+    local out rc=0 a42="codeo-alice-2bd806c9-42"
     out=$(PATH="$wbin:$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$whome" CODEO_SERVE_HOME="$whome" \
         CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 \
         bash "$whome/codeo-worktree.sh" issue 42 feat/42-ios --yes 2>&1) || rc=$?
-    [[ $rc -eq 0 && -d "$wt_root/codeo-42" ]] || fail "worker worktree setup failed: rc=$rc out=$out"
-    printf 'unsaved work\n' >"$wt_root/codeo-42/dirty.txt"
+    [[ $rc -eq 0 && -d "$wt_root/$a42" ]] || fail "worker worktree setup failed: rc=$rc out=$out"
+    printf 'unsaved work\n' >"$wt_root/$a42/dirty.txt"
 
     # Controller docker stub: reports zero local containers/volumes so local_has always returns 1
     # and all operations must traverse codeo-pool.sh -> ssh -> worker.
@@ -632,8 +670,8 @@ case "\$1" in
     ps)
         if [[ -f "$cstate" ]]; then
             case "\$*" in
-                *State*) echo "codeo-alice-42 exited" ;;
-                *) echo "codeo-alice-42" ;;
+                *State*) echo "$a42 exited" ;;
+                *) echo "$a42" ;;
             esac
         fi
         exit 0
@@ -643,7 +681,7 @@ case "\$1" in
             case "\$*" in
                 *codeo.owner*) echo "alice" ;;
                 *codeo.repo*) echo "$repo_id_val" ;;
-                *Mounts*) echo "volume codeo-alice-42" ;;
+                *Mounts*) echo "volume $a42" ;;
                 *State.Running*) echo "false" ;;
                 *Config.Image*) echo "codeo-img:test" ;;
                 *) echo "alice" ;;
@@ -655,7 +693,7 @@ case "\$1" in
     volume)
         case "\$2" in
             ls)
-                if [[ -f "$vstate" ]]; then echo "codeo-alice-42"; fi
+                if [[ -f "$vstate" ]]; then echo "$a42"; fi
                 exit 0
                 ;;
             inspect)
@@ -714,7 +752,7 @@ for a in "\$@"; do remote_cmd=\$a; done
 printf '%s\n' "\$remote_cmd" >>"$ssh_log"
 case "\$remote_cmd" in
     *'codeo serve holds 42'*)
-        echo "serve: holds codeo-42 worktree"
+        echo "serve: holds $a42 worktree"
         exit 0
         ;;
     *'codeo serve env'*)
@@ -740,7 +778,7 @@ STUB
         CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1)
 
     # Case A: only a worktree exists on spark — rm --container --force must traverse ssh with
-    # --container (never --worktree), reach "nothing named codeo-alice-42 to remove", exit non-zero,
+    # --container (never --worktree), reach "nothing named codeo-alice-2bd806c9-42 to remove", exit non-zero,
     # and preserve the worktree + dirty file.
     rm -f "$cstate" "$vstate"
     : >"$ssh_log"
@@ -749,11 +787,11 @@ STUB
     [[ $rc -ne 0 ]] || fail "only-worktree rm --container --force unexpectedly succeeded: $out"
     grep -qF "codeo rm 42 --force --container" "$ssh_log" || fail "Case A did not send --container over ssh: $(cat "$ssh_log")"
     ! grep -qF -- "--worktree" "$ssh_log" || fail "Case A sent --worktree over ssh: $(cat "$ssh_log")"
-    [[ "$out" == *"nothing named codeo-alice-42 to remove"* ]] || fail "Case A failed for wrong reason: $out"
-    [[ -d "$wt_root/codeo-42" && -f "$wt_root/codeo-42/dirty.txt" && -f "$wt_root/.meta-codeo-42" ]] ||
+    [[ "$out" == *"nothing named $a42 to remove"* ]] || fail "Case A failed for wrong reason: $out"
+    [[ -d "$wt_root/$a42" && -f "$wt_root/$a42/dirty.txt" && -f "$wt_root/.meta-$a42" ]] ||
         fail "only-worktree rm --container --force deleted worktree!"
 
-    # Case B: both container codeo-alice-42 (+ volume) and worktree codeo-42 exist on spark —
+    # Case B: both container codeo-alice-2bd806c9-42 (+ volume) and worktree codeo-alice-2bd806c9-42 exist on spark —
     # rm --container must traverse ssh with --container, remove the container + volume on spark,
     # and leave the worktree intact.
     : >"$cstate"
@@ -766,9 +804,9 @@ STUB
     grep -qF "codeo rm 42 --container" "$ssh_log" || fail "Case B did not traverse ssh with --container: $(cat "$ssh_log")"
     ! grep -qF -- "--worktree" "$ssh_log" || fail "Case B sent --worktree over ssh: $(cat "$ssh_log")"
     [[ ! -f "$cstate" && ! -f "$vstate" ]] || fail "both-present rm --container did not remove container and volume"
-    grep -qE '^rm .*codeo-alice-42' "$dlog" || fail "docker rm not called for codeo-alice-42: $(cat "$dlog")"
-    grep -qE '^volume rm .*codeo-alice-42' "$dlog" || fail "docker volume rm not called for codeo-alice-42: $(cat "$dlog")"
-    [[ -d "$wt_root/codeo-42" && -f "$wt_root/codeo-42/dirty.txt" && -f "$wt_root/.meta-codeo-42" ]] ||
+    grep -qE "^rm .*$a42" "$dlog" || fail "docker rm not called for $a42: $(cat "$dlog")"
+    grep -qE "^volume rm .*$a42" "$dlog" || fail "docker volume rm not called for $a42: $(cat "$dlog")"
+    [[ -d "$wt_root/$a42" && -f "$wt_root/$a42/dirty.txt" && -f "$wt_root/.meta-$a42" ]] ||
         fail "both-present rm --container deleted the worktree!"
 }
 
@@ -863,8 +901,8 @@ t_list_real_worktree_script_failure() {
     cat >"$bin/docker" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
-    ps) printf 'codeo-alice-4\trunning\tUp 1 hour\n' ;;
-    inspect) printf '/codeo-alice-4\timg:1\tvol-4\talice\tacme/app\tissue\t/workspaces=volume:vol-4\n' ;;
+    ps) printf 'codeo-alice-2bd806c9-4\trunning\tUp 1 hour\n' ;;
+    inspect) printf '/codeo-alice-2bd806c9-4\timg:1\tvol-4\talice\tacme/app\tissue\t/workspaces=volume:vol-4\n' ;;
     exec) exit 0 ;;
 esac
 exit 0
@@ -888,7 +926,7 @@ STUB
         bash "$repo/.devcontainer/codeo" list >"$outf" 2>"$errf" || rc=$?
     out=$(cat "$outf"); err=$(cat "$errf")
     [[ $rc -eq 1 ]] || fail "invalid root: rc=$rc want 1 (err: $err)"
-    [[ "$out" == *"#4"*"container"*"codeo-alice-4"* && "$out" == *"#133"*"sandbox"*"codeo-133"* ]] ||
+    [[ "$out" == *"#4"*"container"*"codeo-alice-2bd806c9-4"* && "$out" == *"#133"*"sandbox"*"codeo-133"* ]] ||
         fail "invalid root: missing container/sandbox rows: $out"
     [[ "$err" == $'codeo: could not list worktrees\n  worktree: CODEO_WORKTREE_ROOT must be an absolute path' ]] ||
         fail "invalid root: unexpected stderr: $err"
@@ -916,8 +954,8 @@ STUB
     cat >"$bin/docker" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
-    ps) printf 'codeo-alice-4\trunning\tUp 1 hour\n' ;;
-    inspect) printf '/codeo-alice-4\timg:1\tvol-4\talice\tacme/app\tissue\t/workspaces=volume:vol-4\n' ;;
+    ps) printf 'codeo-alice-2bd806c9-4\trunning\tUp 1 hour\n' ;;
+    inspect) printf '/codeo-alice-2bd806c9-4\timg:1\tvol-4\talice\tacme/app\tissue\t/workspaces=volume:vol-4\n' ;;
     exec) exit 0 ;;
 esac
 exit 0
@@ -929,7 +967,7 @@ STUB
         bash "$repo/.devcontainer/codeo" list >"$outf" 2>"$errf" || rc=$?
     out=$(cat "$outf"); err=$(cat "$errf")
     [[ $rc -eq 0 && -z "$err" ]] || fail "success: rc=$rc err=$err"
-    [[ "$out" == *"#4"*"container"*"codeo-alice-4"* && "$out" == *"#42"*"worktree"*"codeo-42"*"feat/42-ios"* && "$out" == *"#133"*"sandbox"*"codeo-133"* ]] ||
+    [[ "$out" == *"#4"*"container"*"codeo-alice-2bd806c9-4"* && "$out" == *"#42"*"worktree"*"codeo-alice-2bd806c9-42"*"feat/42-ios"* && "$out" == *"#133"*"sandbox"*"codeo-133"* ]] ||
         fail "success: missing rows: $out"
 
     # Case 4: Help text and man page no longer claim worktree listing failures are silent.

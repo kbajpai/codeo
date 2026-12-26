@@ -163,10 +163,10 @@ t_status_and_ping_call_lines() {
     hl_setup lines
     echo "serve: ok" >"$hl_dir/ssh_out"
     hl_run status 5
-    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal status 5" ]] || fail "status call: $(cat "$hl_dir/calls")"
+    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 -- eng@host.docker.internal status 5" ]] || fail "status call: $(cat "$hl_dir/calls")"
     : >"$hl_dir/calls"
     hl_run ping
-    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal ping" ]] || fail "ping call: $(cat "$hl_dir/calls")"
+    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 -- eng@host.docker.internal ping" ]] || fail "ping call: $(cat "$hl_dir/calls")"
 }
 
 t_ssh_stdin_is_closed() {
@@ -239,7 +239,7 @@ t_ssh_options_pin_the_key_and_host() {
     hl_setup opts
     echo "serve: started codeo-5" >"$hl_dir/ssh_out"
     hl_run start 5 feat/5-x
-    local want="-i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts -p 2222 eng@host.docker.internal start 5 feat/5-x --engine claude"
+    local want="-F /dev/null -i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@host.docker.internal start 5 feat/5-x --engine claude"
     [[ "$(cat "$hl_dir/calls")" == "$want" ]] || fail "call: $(cat "$hl_dir/calls")"
 }
 
@@ -299,7 +299,7 @@ hp_run() {
     hl_err=$(cat "$hl_dir/err")
 }
 # hp_starts: the user@host of every logged start call, space separated.
-hp_starts() { grep ' start ' "$hl_dir/calls" | sed 's/.* -p [0-9]* \([^ ]*\) start .*/\1/' | tr '\n' ' '; }
+hp_starts() { grep ' start ' "$hl_dir/calls" | sed 's/.* -p [0-9]* -- \([^ ]*\) start .*/\1/' | tr '\n' ' '; }
 
 t_rotates_across_three_hosts() {
     hp_three rot
@@ -472,7 +472,7 @@ t_no_pool_file_behaves_as_before() {
     hl_run start 5 feat/5-x
     expect_rc 0
     [[ "$hl_out" == "serve: started codeo-5"$'\n'"home-launch: started on host.docker.internal" ]] || fail "stdout: $hl_out"
-    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal start 5 feat/5-x --engine claude" ]] || fail "call: $(cat "$hl_dir/calls")"
+    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 -- eng@host.docker.internal start 5 feat/5-x --engine claude" ]] || fail "call: $(cat "$hl_dir/calls")"
     [[ "$(wc -l <"$hl_dir/calls" | tr -d ' ')" == 1 ]] || fail "more than one call"
 }
 
@@ -515,8 +515,8 @@ t_ssh_options_are_unchanged_per_host() {
     hp_answer ua@ha status "serve: codeo-5 missing"
     hp_answer eng@host.docker.internal status "serve: codeo-5 missing"
     hp_run status 5
-    local pre="-i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts"
-    local want="$pre -p 2201 ua@ha status 5"$'\n'"$pre -p 2222 eng@host.docker.internal status 5"
+    local pre="-F /dev/null -i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts -o ForwardAgent=no -o ClearAllForwardings=yes"
+    local want="$pre -p 2201 -- ua@ha status 5"$'\n'"$pre -p 2222 -- eng@host.docker.internal status 5"
     [[ "$(cat "$hl_dir/calls")" == "$want" ]] || fail "calls: $(cat "$hl_dir/calls")"
 }
 
