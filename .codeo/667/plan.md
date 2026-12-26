@@ -26,10 +26,13 @@ None.
 - Documentation pages changed: none (existing docs already use generic `<codename>-serve-<owner>`).
 
 ### Footprint
-- files: templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-container.sh, templates/containers.manifest, docs/plans/667-preserve-legacy-serve-volume-compatibility.md, changelog.d/667.md, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/serve-multiproject.test.sh, tests/container-runtime.test.sh
-- wiki: none
-- exclusive: none
-- sequenced: none
+
+```
+files:      templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-container.sh, templates/containers.manifest, docs/plans/667-preserve-legacy-serve-volume-compatibility.md, changelog.d/667.md, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/serve-multiproject.test.sh, tests/container-runtime.test.sh
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Log
 
