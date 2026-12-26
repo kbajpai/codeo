@@ -498,6 +498,9 @@ verify() {
         line="- $(date -u +%Y-%m-%d) — override: $login over ${refused_owner:-unknown}: \"$override\""
         record_override "$file" "$line"
         echo "$line"
+        if ! bash "$CODEO_PLUGIN_ROOT/scripts/authz.sh" audit lock-override "$n" "$login" "over=${refused_owner:-unknown} branch=$branch" "$override"; then
+            echo "lock: warning: could not post GitHub audit comment for override on #$n" >&2
+        fi
         record_confirmed "$n" "$login" "$file" "$confirm"
         say "verified #$n as $login (by override${live_unreadable:+; live signals unreadable})"
         return 0
