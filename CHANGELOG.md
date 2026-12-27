@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.12.1 — 2026-12-27
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- `/codeo:docs` names `/codeo:docs wiki` as a next step only when the wiki was in scope with `wiki.publish` on (#665).
+- `docs-branch.sh open` leaves no worktree or branch behind when `git worktree add` fails, a `post-checkout` hook included, and always names a cause (#665).
+- A `docs/refresh-*` branch pushed without a pull request is named, with the command that deletes it, when the run ends with no change or its worktree is removed (#665).
+- `/codeo:doctor` no longer fails `ruleset-review` on a repository where one collaborator has push access, the committed `gate.mode` is `local`, 0 approvals are required and the gate does not require an approval; with code-owner review on, the row warns instead; the `gate` row now reads a `null` `gate.requireApproval` and a symlinked ruleset file as `codeo gate` does (#676).
+- `codeo gate` can merge on a solo repository whose base branch requires a review: it uses the admin bypass only when every condition in `docs/gate.md` holds, among them that one user can push, no team is configured, `gate.requireApproval` is off, the account can bypass the review rulesets and they hold no other unchecked rule, `codeo/gate` cannot be bypassed, no review thread is open and the required checks succeeded, and refuses otherwise. `codeo release` applies the same guard to its merge (#677).
+
 ## v1.12.0 — 2026-12-26
 
 Config schema: 1 (unchanged)
