@@ -220,6 +220,164 @@ t_failed_error_write_is_retried_at_exit() {
     assert_eq "error writes" 2 "$(gh_statuses | grep -c ' error not merged: PR #7 has an unresolved review thread')"
 }
 
+t_base_commit_during_bypass_check_is_not_merged_over() {
+    case_desc="base moves during bypass check"
+    gate_setup '{"mode":"local"}'
+    # Install the hook from tests/run.sh so Check #1 and Check #2 pass and only Check #3 triggers it
+    local hook="$GH_STATE/on-bypass-rollup"
+    gate_pr 7 "tests/run.sh=$(cat <<EOF
+cat >"$hook" <<'HOOK'
+#!/usr/bin/env bash
+rm -f "$hook"
+tmp=\$(mktemp -d)
+git clone -q "$scratch/origin.git" "\$tmp/c"
+git -C "\$tmp/c" config user.name Test
+git -C "\$tmp/c" config user.email test@example.com
+echo concurrent >"\$tmp/c/CONCURRENT.txt"
+git -C "\$tmp/c" add CONCURRENT.txt
+git -C "\$tmp/c" commit -qm "concurrent main commit"
+git -C "\$tmp/c" push -q origin main 2>/dev/null
+rm -rf "\$tmp"
+HOOK
+chmod +x "$hook"
+EOF
+)"
+    gh_solo 7
+    gh_pr_edit 7 '.labels=[{name:"ready-to-merge"}]'
+    gh_queue 7:2026-01-01T00:00:00Z
+    gate_run run 7
+    assert_eq "rc ($err)" 3 "$rc"
+    assert_contains "moved msg" "main moved during the run" "$err"
+    assert_eq "no merge" "" "$(merges)"
+    assert_eq "states" "pending " "$(states)"
+    assert_eq "last status" "pending re-validation pending" "$(last_status)"
+    assert_eq "7 keeps its label" 7 "$(jq -r '.[].number' "$GH_STATE/list.json")"
+}
+
+t_base_commit_during_retry_bypass_check_is_not_merged_over() {
+    solo_setup "base moves during retry bypass check"
+    echo 'the base branch policy prohibits the merge' >"$GH_STATE/merge-fail-once"
+    local hook="$GH_STATE/on-bypass-rollup"
+    cat >"$stubs/sleep" <<EOF
+#!/usr/bin/env bash
+cat >"$hook" <<'HOOK'
+#!/usr/bin/env bash
+rm -f "$hook"
+tmp=\$(mktemp -d)
+git clone -q "$scratch/origin.git" "\$tmp/c"
+git -C "\$tmp/c" config user.name Test
+git -C "\$tmp/c" config user.email test@example.com
+echo concurrent >"\$tmp/c/CONCURRENT-RETRY.txt"
+git -C "\$tmp/c" add CONCURRENT-RETRY.txt
+git -C "\$tmp/c" commit -qm "concurrent retry commit"
+git -C "\$tmp/c" push -q origin main 2>/dev/null
+rm -rf "\$tmp"
+HOOK
+chmod +x "$hook"
+EOF
+    chmod +x "$stubs/sleep"
+    gate_run run 7
+    assert_eq "rc ($err)" 3 "$rc"
+    assert_eq "one merge attempt" 1 "$(gh_calls | grep -c '^pr merge')"
+    assert_eq "last status" "pending re-validation pending" "$(last_status)"
+}
+
+t_head_moved_during_bypass_check_exits_3_with_pending() {
+    case_desc="head moves between recheck and bypass check"
+    gate_setup '{"mode":"local"}'
+    local hook="$GH_STATE/on-bypass-pr"
+    gate_pr 7 "tests/run.sh=$(cat <<EOF
+cat >"$hook" <<'HOOK'
+#!/usr/bin/env bash
+rm -f "$hook"
+jq '.headRefOid="2222222222222222222222222222222222222222"' "$GH_STATE/pr-7.json" >"$GH_STATE/pr-7.tmp"
+mv "$GH_STATE/pr-7.tmp" "$GH_STATE/pr-7.json"
+HOOK
+chmod +x "$hook"
+EOF
+)"
+    gh_solo 7
+    gate_run run 7
+    assert_eq "rc ($err)" 3 "$rc"
+    assert_contains "moved msg" "head moved" "$err"
+    assert_eq "no merge" "" "$(merges)"
+    assert_eq "states" "pending " "$(states)"
+    assert_eq "last status" "pending re-validation pending" "$(last_status)"
+
+    case_desc="head moves while checks are read in rollup"
+    gate_setup '{"mode":"local"}'
+    hook="$GH_STATE/on-bypass-rollup"
+    gate_pr 7 "tests/run.sh=$(cat <<EOF
+cat >"$hook" <<'HOOK'
+#!/usr/bin/env bash
+rm -f "$hook"
+jq '.data.repository.pullRequest.commits.nodes[0].commit.oid="2222222222222222222222222222222222222222"' "$GH_STATE/bypass-rollup" >"$GH_STATE/bypass-rollup.tmp"
+mv "$GH_STATE/bypass-rollup.tmp" "$GH_STATE/bypass-rollup"
+HOOK
+chmod +x "$hook"
+EOF
+)"
+    gh_solo 7
+    gate_run run 7
+    assert_eq "rc ($err)" 3 "$rc"
+    assert_contains "moved msg" "head moved" "$err"
+    assert_eq "no merge" "" "$(merges)"
+    assert_eq "states" "pending " "$(states)"
+    assert_eq "last status" "pending re-validation pending" "$(last_status)"
+}
+
+t_classic_protection_enforce_admins_refused_before_suites() {
+    solo_setup "classic protection enforce_admins"
+    echo '{"protection":{"enabled":true,"required_status_checks":{"contexts":[],"checks":[]}}}' >"$GH_STATE/bypass-branch"
+    echo '{"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":1,"require_code_owner_reviews":false,"require_last_push_approval":false}}' >"$GH_STATE/bypass-protection"
+    gate_run run 7
+    assert_eq "rc ($err)" 2 "$rc"
+    assert_contains "why" "classic branch protection" "$err"
+    assert_eq "no statuses" "" "$(gh_statuses)"
+    assert_eq "no writes" "" "$(gh_writes)"
+    assert_eq "no suite" "" "$(suite_log)"
+}
+
+t_unreadable_github_answer_exits_4_and_keeps_label() {
+    solo_setup "unreadable collaborators in run"
+    rm -f "$GH_STATE/bypass-collaborators"
+    gh_pr_edit 7 '.labels=[{name:"ready-to-merge"}]'
+    gh_queue 7:2026-01-01T00:00:00Z
+    gate_run run 7
+    assert_eq "rc ($err)" 4 "$rc"
+    assert_contains "infra msg" "could not check review bypass" "$err"
+    assert_lacks "not refusal" "needs a review" "$err"
+    assert_eq "no suite" "" "$(suite_log)"
+    assert_eq "no statuses" "" "$(gh_statuses)"
+    assert_eq "7 keeps its label" 7 "$(jq -r '.[].number' "$GH_STATE/list.json")"
+
+    # Approved PR whose bypass pr-view fails after suites exits 4 (not 2) and leaves the label
+    case_desc="unreadable pr view on approved PR after suites"
+    gate_setup '{"mode":"local"}'
+    gate_pr 7 "tests/run.sh=$(printf ': >"%s/bypass-pr-fail"' "$GH_STATE")"
+    gh_pr_edit 7 '.reviewDecision="APPROVED" | .labels=[{name:"ready-to-merge"}]'
+    gh_queue 7:2026-01-01T00:00:00Z
+    gate_run run 7
+    assert_eq "rc ($err)" 4 "$rc"
+    assert_contains "infra msg" "could not check review bypass" "$err"
+    assert_lacks "not refusal" "needs a review" "$err"
+    assert_eq "no merge" "" "$(merges)"
+    assert_eq "7 keeps its label" 7 "$(jq -r '.[].number' "$GH_STATE/list.json")"
+
+    # next does NOT skip an approved PR on a transient GitHub read error to pick a newer PR
+    solo_setup "next stops with exit 4 on unreadable read"
+    gate_pr 8
+    gh_pr_edit 7 '.reviewDecision="APPROVED" | .labels=[{name:"ready-to-merge"}]'
+    gh_pr_edit 8 '.reviewDecision="APPROVED" | .labels=[{name:"ready-to-merge"}]'
+    gh_queue 7:2026-01-01T00:00:00Z 8:2026-01-02T00:00:00Z
+    : >"$GH_STATE/bypass-pr-fail"
+    gate_run next
+    assert_eq "rc ($err)" 4 "$rc"
+    assert_lacks "not skipped" "skipping PR #7" "$err"
+    assert_eq "no merge" "" "$(merges)"
+    assert_contains "7 keeps its label" "7" "$(jq -r '.[].number' "$GH_STATE/list.json")"
+}
+
 cases=(
     t_solo_run_merges_with_admin_and_records_it t_approved_merge_has_no_admin t_blocked_run_refused_before_suites
     t_next_skips_blocked_and_runs_the_next t_no_merge_and_dry_run_validate_unapproved t_queue_accepts_blocked_pr
@@ -227,7 +385,9 @@ cases=(
     t_trusted_base_config_with_team_stops_after_pending t_condition_lost_on_merge_retry
     t_next_skips_on_a_team_only_the_base_has t_next_skips_on_require_approval_only_the_base_has
     t_next_skips_on_a_ruleset_only_the_base_has t_next_skips_when_the_base_config_is_unreadable
-    t_failed_error_write_is_retried_at_exit
+    t_failed_error_write_is_retried_at_exit t_base_commit_during_bypass_check_is_not_merged_over
+    t_base_commit_during_retry_bypass_check_is_not_merged_over t_head_moved_during_bypass_check_exits_3_with_pending
+    t_classic_protection_enforce_admins_refused_before_suites t_unreadable_github_answer_exits_4_and_keeps_label
 )
 for c in "${cases[@]}"; do "$c"; done
 

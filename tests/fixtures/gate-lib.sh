@@ -167,6 +167,9 @@ SSHSTUB
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$(dirname "$0")/gh.log"
 gh_bypass() {
+    if [[ -x $GH_STATE/on-bypass-$1 ]]; then
+        "$GH_STATE/on-bypass-$1"
+    fi
     [[ -f $GH_STATE/bypass-$1 ]] || { echo "gh: forbidden (HTTP 403)" >&2; exit 1; }
     cat "$GH_STATE/bypass-$1"
     exit 0
@@ -189,6 +192,7 @@ case "$1 $2" in
     "api repos"*)
         case $2 in
             repos/*/rulesets/*) gh_bypass "ruleset-${2##*/}" ;;
+            repos/*/branches/*/protection) gh_bypass protection ;;
             repos/*/branches/*) gh_bypass branch ;;
         esac
         ;;
@@ -201,6 +205,15 @@ gh_unqueue() {
 case "$1 $2" in
     "pr view")
         target=$3
+        if [[ $* == *"reviewDecision,headRefOid,baseRefName"* ]]; then
+            if [[ -x $GH_STATE/on-bypass-pr ]]; then
+                "$GH_STATE/on-bypass-pr" "$target"
+            fi
+            if [[ -f $GH_STATE/bypass-pr-fail ]]; then
+                echo "gh: Internal Server Error (HTTP 500)" >&2
+                exit 1
+            fi
+        fi
         if [[ ! -f $GH_STATE/pr-$target.json && -f $GH_STATE/branch-${target//\//_}.num ]]; then
             target=$(<"$GH_STATE/branch-${target//\//_}.num")
         fi
@@ -545,7 +558,7 @@ gh_solo() {
     echo '[{"type":"pull_request","ruleset_id":1,"parameters":{"required_approving_review_count":1}},{"type":"required_status_checks","ruleset_id":2,"parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}]' >"$GH_STATE/bypass-rules"
     echo '{"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}' >"$GH_STATE/bypass-ruleset-1"
     echo '{"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}' >"$GH_STATE/bypass-ruleset-2"
-    echo '{"protection":{"required_status_checks":{"contexts":[],"checks":[]}}}' >"$GH_STATE/bypass-branch"
+    echo '{"protection":{"enabled":false,"required_status_checks":{"contexts":[],"checks":[]}}}' >"$GH_STATE/bypass-branch"
     echo '{"check_runs":[]}' >"$GH_STATE/bypass-check-runs"
     echo '{"statuses":[]}' >"$GH_STATE/bypass-status"
     printf '{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":null}}]}}}}}\n' "$sha" >"$GH_STATE/bypass-rollup"
