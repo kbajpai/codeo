@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 52
+# codeo-template: 53
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -7,7 +7,7 @@
 # material and host data reach docker only on stdin, to a constant script; nothing from pool.conf reaches a shell
 # unquoted (each field is checked against a strict rule on every read).
 #
-#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active] | set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe] | list [--verbose]
+#   codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active] | set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--all] [--no-probe] | list [--verbose]
 set -euo pipefail
 _pool_orig_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
 export LC_ALL=C
@@ -21,7 +21,7 @@ die() {
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active] | set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe] | list [--verbose]'
+        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] [--caps <c1,c2,...>] [--priority <1-999>] [--max-containers <N>] [--max-load <D>] [--fallback|--active] | set <name|local> [--caps <c1,c2,...|none>] [--priority <1-999|default>] [--max-containers <0-999>] [--max-load <0|D>] [--fallback|--active] | remove <name> | hosts [--plain] | sync | holder [--kind] <N> | run [--project <cn>] [--runtime container|worktree] <host> shell|rm|open-path <N> [--force] | start [--project <cn>] [--runtime container|worktree] [--engine claude|agy] [--rebuild] [--allow-privileged] [--allow-branch-container] [--verbose] <host> <N> <branch> | pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--all] [--no-probe] | list [--verbose]'
         echo "Try 'codeo-pool.sh --help' for more information."
     } >&2
     exit 2
@@ -41,7 +41,7 @@ SYNOPSIS
   codeo-pool.sh sync
   codeo-pool.sh holder <N>
   codeo-pool.sh run <host> shell|rm <N> [--force]
-  codeo-pool.sh pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe]
+  codeo-pool.sh pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--all] [--no-probe]
   codeo-pool.sh list [--verbose]
 
 DESCRIPTION
@@ -1849,12 +1849,13 @@ caps_match() {
     return 0
 }
 
-# cmd_pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--no-probe]:
+# cmd_pick [--host <name>] [--caps <c1,c2,...>] [--linux-worker] [--format name|target] [--all] [--no-probe]:
 # select the least-loaded healthy matching pool host by priority tier (preferring primary workers over local
 # controller fallback unless --host local is passed), spilling over to local with a clear stderr notice when
-# all matching primary workers are unreachable or over threshold.
+# all matching primary workers are unreachable or over threshold. With --all, emit every eligible healthy host
+# in ranked (under-threshold, priority, load-score, config-order) order, one per line.
 cmd_pick() {
-    local want_host="" want_caps="" linux_worker=0 out_fmt=name no_probe=0
+    local want_host="" want_caps="" linux_worker=0 out_fmt=name all_matches=0 no_probe=0
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --host)
@@ -1875,6 +1876,10 @@ cmd_pick() {
                 [[ $# -ge 2 && ( "$2" == name || "$2" == target ) ]] || usage
                 out_fmt=$2
                 shift 2
+                ;;
+            --all)
+                all_matches=1
+                shift
                 ;;
             --no-probe)
                 no_probe=1
@@ -2041,6 +2046,23 @@ cmd_pick() {
             [[ -z "${creason[i]}" ]] || reasons="${reasons:+$reasons, }${creason[i]}"
         done
         die "no healthy pool host available${reasons:+ ($reasons)}"
+    fi
+
+    if ((all_matches == 1)); then
+        local ranked_lines="" idx
+        for ((i = 0; i < ccount; i++)); do
+            if ((probed == 1)) && [[ "${cstat[i]}" != up ]]; then continue; fi
+            ranked_lines="${ranked_lines}${cover[i]} ${cprio[i]} ${cscore[i]} ${i}"$'\n'
+        done
+        while read -r _ _ _ idx; do
+            [[ -n "$idx" ]] || continue
+            if [[ "$out_fmt" == target ]]; then
+                printf '%s\t%s@%s\t%s\n' "${cname[idx]}" "${cuser[idx]}" "${caddr[idx]}" "${cport[idx]}"
+            else
+                echo "${cname[idx]}"
+            fi
+        done < <(printf '%s' "$ranked_lines" | LC_ALL=C sort -k1,1n -k2,2n -k3,3n -k4,4n)
+        return 0
     fi
 
     # If local was selected while higher-priority matching workers existed, emit a clear spillover notice on stderr.

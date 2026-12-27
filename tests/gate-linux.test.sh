@@ -43,6 +43,9 @@ for a in "$@"; do
     elif [[ $a == -- ]]; then found_dd=1; fi
 done
 safe_target=${target//[^A-Za-z0-9._-]/_}
+if [[ -f "$here/err_${safe_target}" ]]; then
+    cat "$here/err_${safe_target}" >&2
+fi
 if [[ -f "$here/exit_${safe_target}" ]]; then
     exit "$(cat "$here/exit_${safe_target}")"
 fi
@@ -420,6 +423,184 @@ t_remote_linux_failure_table_names_failing_suite() {
     assert_contains "stderr preserved after suite 1" "stderr-marker-from-tests" "$body"
 }
 
+t_pool_failover_retries_next_healthy_worker_and_keeps_mac_running() {
+    case_desc="pool mode fails over across remaining healthy Linux workers on infra exits while keeping parallel macHost running"
+    local code
+    for code in 3 124 137 255; do
+        gate_setup '{"mode":"local","linuxHost":"pool","linuxMode":"optional","macHost":"studio","macMode":"required"}'
+        install_host_ssh_stub
+        local rlog="$scratch/failover-${code}.log"
+        rm -f "$rlog"
+        local suites
+        suites=$(jq -cn --arg rlog "$rlog" '[
+            {"name":"unit","paths":["**"],"build":"true","test":("bash -c '\''echo REMOTE_OK >> " + $rlog + "'\''"),"runner":"host","parallel":false},
+            {"name":"mac","paths":["**"],"build":"true","test":"bash tests/mac-check.sh","runner":"macos","parallel":false}
+        ]')
+        gate_config '{"mode":"local","linuxHost":"pool","linuxMode":"optional","macHost":"studio","macMode":"required"}' "$suites"
+        git -C "$work" commit -qam "failover suites $code"
+        git -C "$work" push -q origin main
+        gate_pr 7
+
+        local chome="$scratch/pool_failover_$code"
+        mkdir -p "$chome"
+        cat >"$chome/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+if [[ "$1" == pick && "$*" == *"--linux-worker"* && "$*" == *"--format target"* && "$*" == *"--all"* ]]; then
+    printf 'spark\teng@spark.lan\t22\n'
+    printf 'ubuntu\teng@ubuntu.lan\t2202\n'
+    exit 0
+fi
+exit 2
+STUB
+        chmod +x "$chome/codeo-pool.sh"
+        echo "$code" >"$stubs/exit_eng_spark.lan"
+        echo "gate-linux: preflight for suite shellcheck failed (exit 1)" >"$stubs/err_eng_spark.lan"
+
+        CODEO_HOME="$chome" gate_run run 7
+        assert_eq "code $code failover rc" 0 "$rc"
+        assert_eq "code $code tried spark once" 1 "$(grep -c ' -- eng@spark.lan ' "$stubs/ssh.log")"
+        assert_eq "code $code failed over to ubuntu once" 1 "$(grep -c ' -- eng@ubuntu.lan ' "$stubs/ssh.log")"
+        assert_contains "code $code used ubuntu port 2202" "-p 2202" "$(grep ' -- eng@ubuntu.lan ' "$stubs/ssh.log")"
+        assert_eq "code $code kept parallel studio running (called once)" 1 "$(grep -c ' -- studio ' "$stubs/ssh.log")"
+        assert_contains "code $code ran remotely on ubuntu" "REMOTE_OK" "$(cat "$rlog")"
+        assert_eq "code $code mac suite passed once" 1 "$(grep -c '^MAC ' "$GATE_LOG")"
+        assert_contains "code $code surfaced failover notice" "trying next pool worker (ubuntu (eng@ubuntu.lan))" "$err"
+        assert_contains "code $code surfaced worker error reason" "gate-linux: preflight for suite shellcheck failed (exit 1)" "$err"
+        assert_contains "code $code surfaced log tail" "codeo gate: | gate-linux: preflight for suite shellcheck failed (exit 1)" "$err"
+        assert_lacks "code $code did not fall back locally" "falling back to local execution" "$err"
+    done
+}
+
+t_pool_exhaustion_tries_each_worker_once_under_optional_and_required() {
+    case_desc="pool exhaustion tries each unique worker once and falls back (optional) or exits 4 (required) with diagnostics"
+    gate_setup '{"mode":"local","linuxHost":"pool","linuxMode":"optional"}'
+    install_host_ssh_stub
+    gate_pr 7
+
+    local chome="$scratch/pool_exhaust"
+    mkdir -p "$chome"
+    cat >"$chome/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+if [[ "$1" == pick && "$*" == *"--linux-worker"* && "$*" == *"--format target"* && "$*" == *"--all"* ]]; then
+    printf 'spark\teng@spark.lan\t22\n'
+    printf 'spark-dup\teng@spark.lan\t22\n'
+    printf 'ubuntu\teng@ubuntu.lan\t22\n'
+    exit 0
+fi
+exit 2
+STUB
+    chmod +x "$chome/codeo-pool.sh"
+    echo 3 >"$stubs/exit_eng_spark.lan"
+    echo "gate-linux: preflight for suite shellcheck failed (exit 1)" >"$stubs/err_eng_spark.lan"
+    echo 3 >"$stubs/exit_eng_ubuntu.lan"
+    echo "gate-linux: flock not found" >"$stubs/err_eng_ubuntu.lan"
+
+    CODEO_HOME="$chome" gate_run run 7
+    assert_eq "optional exhaustion rc" 0 "$rc"
+    assert_eq "optional spark tried once (deduped)" 1 "$(grep -c ' -- eng@spark.lan ' "$stubs/ssh.log")"
+    assert_eq "optional ubuntu tried once" 1 "$(grep -c ' -- eng@ubuntu.lan ' "$stubs/ssh.log")"
+    assert_contains "optional exhaustion notice" "all Linux pool workers unavailable" "$err"
+    assert_contains "optional fallback notice" "falling back to local execution" "$err"
+    assert_contains "optional surfaced spark reason" "preflight for suite shellcheck failed" "$err"
+    assert_contains "optional surfaced ubuntu reason" "gate-linux: flock not found" "$err"
+    assert_contains "optional surfaced log tail" "codeo gate: | gate-linux: flock not found" "$err"
+    assert_eq "optional local suites ran" 1 "$(grep -c '^TESTS ' "$GATE_LOG")"
+
+    # Under required mode, exhausting all pool workers exits 4 and keeps PR label.
+    gate_config '{"mode":"local","linuxHost":"pool","linuxMode":"required"}'
+    git -C "$work" commit -qam "pool required exhaustion"
+    git -C "$work" push -q origin main
+    gate_pr 8
+    rm -f "$stubs/ssh.log"
+    CODEO_HOME="$chome" gate_run run 8
+    assert_eq "required exhaustion rc" 4 "$rc"
+    assert_eq "required spark tried once" 1 "$(grep -c ' -- eng@spark.lan ' "$stubs/ssh.log")"
+    assert_eq "required ubuntu tried once" 1 "$(grep -c ' -- eng@ubuntu.lan ' "$stubs/ssh.log")"
+    assert_contains "required exhaustion msg" "all Linux pool workers unavailable" "$err"
+    assert_contains "required surfaced last reason" "gate-linux: flock not found" "$err"
+    assert_lacks "required keeps label" "--remove-label ready-to-merge" "$(gh_writes)"
+    assert_lacks "required does not merge" "pr merge 8" "$(gh_writes)"
+}
+
+t_pool_does_not_failover_on_pr_suite_failure() {
+    case_desc="pool mode fails PR immediately on genuine PR suite failure without retrying other workers"
+    gate_setup '{"mode":"local","linuxHost":"pool","linuxMode":"optional"}'
+    install_host_ssh_stub
+    local suites='[{"name":"unit","paths":["**"],"build":"true","test":"echo real-pr-failure >&2; exit 1","runner":"host","parallel":false}]'
+    gate_config '{"mode":"local","linuxHost":"pool","linuxMode":"optional"}' "$suites"
+    git -C "$work" commit -qam "failing pr suite"
+    git -C "$work" push -q origin main
+    gate_pr 7
+
+    local chome="$scratch/pool_prfail"
+    mkdir -p "$chome"
+    cat >"$chome/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+if [[ "$1" == pick && "$*" == *"--linux-worker"* && "$*" == *"--format target"* && "$*" == *"--all"* ]]; then
+    printf 'spark\teng@spark.lan\t22\n'
+    printf 'ubuntu\teng@ubuntu.lan\t22\n'
+    exit 0
+fi
+exit 2
+STUB
+    chmod +x "$chome/codeo-pool.sh"
+
+    CODEO_HOME="$chome" gate_run run 7
+    assert_eq "pr failure rc" 1 "$rc"
+    assert_eq "spark tried once" 1 "$(grep -c ' -- eng@spark.lan ' "$stubs/ssh.log")"
+    assert_eq "ubuntu never tried on pr failure" 0 "$(grep -c ' -- eng@ubuntu.lan ' "$stubs/ssh.log" || true)"
+    assert_contains "label removed on pr failure" "--remove-label ready-to-merge" "$(gh_writes)"
+}
+
+t_pool_backward_compat_when_pool_script_lacks_all_flag() {
+    case_desc="gate.sh falls back to single-target pick when installed codeo-pool.sh rejects --all"
+    gate_setup '{"mode":"local","linuxHost":"pool","linuxMode":"required"}'
+    install_host_ssh_stub
+    local rlog="$scratch/pool-compat.log"
+    rm -f "$rlog"
+    local suites
+    suites=$(jq -cn --arg rlog "$rlog" '[{"name":"unit","paths":["**"],"build":"true","test":("bash -c '\''echo COMPAT_OK >> " + $rlog + "'\''"),"runner":"host","parallel":false}]')
+    gate_config '{"mode":"local","linuxHost":"pool","linuxMode":"required"}' "$suites"
+    git -C "$work" commit -qam "compat suite"
+    git -C "$work" push -q origin main
+    gate_pr 7
+
+    local chome="$scratch/pool_legacy"
+    mkdir -p "$chome"
+    cat >"$chome/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+if [[ "$*" == *"--all"* ]]; then
+    echo "usage: codeo-pool.sh pick [--linux-worker] [--format name|target]" >&2
+    exit 2
+fi
+if [[ "$1" == pick && "$*" == *"--linux-worker"* && "$*" == *"--format target"* ]]; then
+    printf 'ubuntu\teng@ubuntu.lan\t22\n'
+    exit 0
+fi
+exit 1
+STUB
+    chmod +x "$chome/codeo-pool.sh"
+
+    CODEO_HOME="$chome" gate_run run 7
+    assert_eq "legacy pool compat rc" 0 "$rc"
+    assert_eq "ubuntu ran via fallback pick" 1 "$(grep -c ' -- eng@ubuntu.lan ' "$stubs/ssh.log")"
+    assert_contains "remote suite ran" "COMPAT_OK" "$(cat "$rlog")"
+}
+
+t_optional_explicit_host_surfaces_error_reason_and_log_tail() {
+    case_desc="explicit linuxHost under linuxMode=optional surfaces worker error reason and linux.log tail on fallback"
+    gate_setup '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"optional"}'
+    install_host_ssh_stub
+    gate_pr 7
+    echo 3 >"$stubs/exit_eng_i9.lan"
+    echo "gate-linux: preflight for suite tests failed (exit 1)" >"$stubs/err_eng_i9.lan"
+
+    gate_run run 7
+    assert_eq "explicit optional fallback rc" 0 "$rc"
+    assert_contains "reason in fallback line" "gate-linux: preflight for suite tests failed (exit 1); falling back to local execution" "$err"
+    assert_contains "tail printed on optional fallback" "codeo gate: | gate-linux: preflight for suite tests failed (exit 1)" "$err"
+}
+
 for fn in \
     t_remote_linux_runs_in_parallel_with_mac_and_sanitizes_env \
     t_optional_mode_falls_back_locally_when_worker_is_offline \
@@ -431,7 +612,12 @@ for fn in \
     t_env_override_sets_linux_host_and_sources \
     t_remote_linux_gives_suites_default_sigint_and_sigquit \
     t_remote_linux_sets_origin_base_for_overlay \
-    t_remote_linux_failure_table_names_failing_suite; do
+    t_remote_linux_failure_table_names_failing_suite \
+    t_pool_failover_retries_next_healthy_worker_and_keeps_mac_running \
+    t_pool_exhaustion_tries_each_worker_once_under_optional_and_required \
+    t_pool_does_not_failover_on_pr_suite_failure \
+    t_pool_backward_compat_when_pool_script_lacks_all_flag \
+    t_optional_explicit_host_surfaces_error_reason_and_log_tail; do
     "$fn"
 done
 

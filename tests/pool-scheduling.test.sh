@@ -435,6 +435,34 @@ STUB
     done
 }
 
+t_pick_all_returns_ranked_healthy_linux_workers() {
+    reset_env
+    cat >"$scratch/serve_home/pool.conf" <<'CONF'
+studio eng 10.0.0.4 22 caps=macos,xcode priority=5
+offline eng 10.0.0.9 22 caps=linux priority=5
+ubuntu eng 10.0.0.5 2222 caps=linux,docker priority=10 max_containers=4 max_load=0.85
+spark eng 10.0.0.2 22 caps=linux,docker priority=10 max_containers=4 max_load=0.85
+heavy eng 10.0.0.7 22 caps=linux,docker priority=10 max_containers=2 max_load=0.85
+slow eng 10.0.0.6 22 caps=linux priority=20 max_containers=4 max_load=0.85
+CONF
+    echo 255 >"$PS_CTL/rc_10.0.0.9"
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=macos/arm64\ncodeo=1.13.0\ncores=12\nload1=0.10\nload_norm=0.01\n' >"$PS_CTL/out_10.0.0.4_info"
+    printf 'serve: info\ndocker=ok\nrunning=1\nstopped=0\nplatform=linux/amd64\ncodeo=1.13.0\ncores=16\nload1=6.40\nload_norm=0.40\n' >"$PS_CTL/out_10.0.0.5_info"
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/arm64\ncodeo=1.13.0\ncores=16\nload1=1.60\nload_norm=0.10\n' >"$PS_CTL/out_10.0.0.2_info"
+    printf 'serve: info\ndocker=ok\nrunning=2\nstopped=0\nplatform=linux/amd64\ncodeo=1.13.0\ncores=16\nload1=1.60\nload_norm=0.10\n' >"$PS_CTL/out_10.0.0.7_info"
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.13.0\ncores=8\nload1=0.40\nload_norm=0.05\n' >"$PS_CTL/out_10.0.0.6_info"
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.13.0\ncores=8\nload1=0.05\nload_norm=0.01\n' >"$PS_CTL/out_host.docker.internal_info"
+
+    run_pool pick --linux-worker --format target --all
+    local want_target
+    want_target=$(printf 'spark\teng@10.0.0.2\t22\nubuntu\teng@10.0.0.5\t2222\nslow\teng@10.0.0.6\t22\nheavy\teng@10.0.0.7\t22')
+    [[ "$rc" -eq 0 && "$out" == "$want_target" ]] || fail "--all target mismatch: rc=$rc out=[$out] want=[$want_target] err=$err"
+
+    run_pool pick --linux-worker --all
+    local want_names=$'spark\nubuntu\nslow\nheavy'
+    [[ "$rc" -eq 0 && "$out" == "$want_names" ]] || fail "--all name mismatch: rc=$rc out=[$out] want=[$want_names] err=$err"
+}
+
 cases=(
     t_serve_info_reports_live_load_metrics_on_linux
     t_pick_prefers_least_loaded_primary_worker_over_controller_fallback
@@ -444,6 +472,7 @@ cases=(
     t_offline_dual_boot_worker_skipped_fast_in_parallel
     t_codeo_issue_auto_dispatches_when_controller_marked_fallback
     t_codeo_issue_and_serve_hosts_agree_on_controller_role
+    t_pick_all_returns_ranked_healthy_linux_workers
 )
 
 for current in "${cases[@]}"; do
