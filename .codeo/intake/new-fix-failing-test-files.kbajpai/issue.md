@@ -24,40 +24,38 @@ likely make it refuse merges, PR #678 included.
 
 ## Notes
 
-### Draft title
+### Revised draft (2026-12-27)
 
-fix(tests): authz, manpage and worktree-pool test files fail on main
-
-### Draft body
+Title: fix(tests): authz, manpage and worktree-pool test files fail in the dev container
+Labels: bug, priority: medium
 
 ### Description
 
-`bash tests/run.sh` exits 1 with `failed: authz.test.sh manpage.test.sh worktree-pool.test.sh`.
-`bash tests/mac-check.sh` exits 1 with `failed: worktree-pool.test.sh` (run in the Linux dev
-container, not on a Mac).
+In the dev container on `main` at `2dcacd5b`, `bash tests/run.sh authz manpage worktree-pool` fails in all three files.
 
-- `worktree-pool.test.sh`: `role.sh` sees the container marker files and reads the test's
-  `codeo-alice-…-42` folder as `stray`.
-- `manpage.test.sh`: `mandoc -T lint` reports STYLE lines longer than 80 bytes in the two `codeo.1` files.
-- `authz.test.sh`: `tools/release.sh --dry-run` as an `sde` exits 0. Cause not established.
+- `authz.test.sh`: `release_approvers_gate` expects `tools/release.sh --dry-run` as an `sde` to be denied; it exits 0. Cause not established.
+- `manpage.test.sh`: `mandoc -T lint` reports STYLE lines longer than 80 bytes in both `codeo.1` files.
+- `worktree-pool.test.sh`: `role.sh` returns `stray` where the test expects `issue:42`. Likely cause: it reads the container's marker files.
 
 ### Motivation / Context
 
-`codeo gate` runs these suites, so a failing `main` blocks merging through the local gate.
+`codeo gate` passed `tests` and `mac` for #679 on the gate host, so merging is not blocked. A full run in a dev container fails, which hides new failures from `/codeo:qc`. The `authz` case covers who may release.
+
+### Key Requirements
+
+- The three files pass in a dev container and stay passing on the gate host and the Mac.
+- The `authz` case is established as either a release permission gap or a test that depends on its environment, and fixed accordingly.
 
 ### Acceptance Criteria
-
 - [ ] `bash tests/run.sh` exits 0 in the dev container.
 - [ ] `bash tests/mac-check.sh` exits 0 in the dev container.
+- [ ] The issue or its pull request says what made the `authz` case fail.
 
 ### Out of Scope
 
-- The solo-repository gate merge (#677).
+- Failures on a remote Linux gate worker.
 
 ### Reference
 
-- QC dossier for #676: `.codeo/done/676/qc.md`, on PR #678.
-
-## Outcome
-
-_Pending — written at the hand-off._
+- `tests/authz.test.sh`, `tests/manpage.test.sh`, `tests/worktree-pool.test.sh`
+- #676, #677 (their QC saw the same failures), #679
