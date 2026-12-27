@@ -33,6 +33,11 @@ None.
   - `meta.test.sh`: not reproduced; the script had truncated the message and removed the log.
     `43645859` keeps failed logs.
 
+- Later work, not yet filed (`/codeo:issue` refused in this container; file it from a home checkout):
+  `container-runtime`, `pool-scheduling`, `ui` and `worktree-pool` tests download
+  `.sbx/codeo-sandbox.sh` from GitHub, so `tests/run.sh` fails under the container runner's
+  `--network=none`. Blocks this issue's three-suites criterion for `tests`, and #701.
+
 ## Outcome
 
 **Built** (`7c5ee8c0..7bd57221`)
@@ -82,3 +87,4 @@ the three suites passing under the gate's `docker run` flags is not met until it
 ## Log
 
 - 2026-12-27 — built plan tasks 1-4; task 5 left to the engineer · cost: codeo 1.13.1 · 53m · sonnet-5-6 937k in + 16.3M cached / 116k out · time: model 41m30s · tools 0m09s · network 0m01s · engineer 11m34s · idle 0m00s · wall 53m14s · on linux-aarch64
+- 2026-12-27 — diagnosed the first real-Docker run and fixed the check script; network-dependent tests to be filed · cost: codeo 1.13.1 · 92m · sonnet-5-6 1.1M in + 20.8M cached / 142k out · time: model 57m54s · tools 4m08s · network 2m14s · engineer 27m33s · idle 0m00s · wall 91m49s · on linux-aarch64
