@@ -1,8 +1,8 @@
-# Issue #new — issue
+# Issue #687 — issue
 
 ## Where this stands
 
-Drafted; waiting on Q1 and on approval of the two drafts below. Nothing filed yet.
+Filed.
 
 ## Questions
 
@@ -12,6 +12,7 @@ Drafted; waiting on Q1 and on approval of the two drafts below. Nothing filed ye
 **Options:** one approval covers both (recommended) · ask a second time.
 
 **Answer:**
+One approval covers both (engineer approved the drafts and the recommendation).
 
 ## Notes
 
