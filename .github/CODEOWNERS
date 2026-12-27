@@ -13,6 +13,7 @@
 /lib/version.sh @kbajpai
 /lib/gate-user.sh @kbajpai
 /lib/gate-bypass.sh @kbajpai
+/lib/gate-app.sh @kbajpai
 /scripts/inflight.sh @kbajpai
 /scripts/gate*.sh @kbajpai
 /scripts/run-suites.sh @kbajpai

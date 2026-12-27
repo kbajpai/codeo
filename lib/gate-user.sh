@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The per-user layer of the gate's settings: ${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json, one object per
-# lowercase "<owner>/<name>" holding any of mode, macHost, macMode, linuxHost, linuxMode, prReview. Source it (scripts/gate.sh does,
+# lowercase "<owner>/<name>" holding any of mode, macHost, macMode, linuxHost, linuxMode, prReview, appKeyFile. Source it (scripts/gate.sh does,
 # after lib/env.sh); it defines functions only. Messages go to stderr and start "codeo gate: ".
 #
 #   gate_user_file               prints the file's path; returns 1 when XDG_CONFIG_HOME and HOME are both empty
@@ -62,12 +62,22 @@ gate_check_value() {
     linuxHost)
         [[ $v != -* ]] || { printf 'gate.linuxHost must not start with "-" (it is passed to ssh): %s\n' "$v"; return 1; }
         ;;
+    appKeyFile)
+        case $v in
+            *$'\n'*) printf 'gate.appKeyFile must not contain newlines\n'; return 1 ;;
+            /*) ;;
+            *) printf 'gate.appKeyFile must be an absolute path: %s\n' "$v"; return 1 ;;
+        esac
+        case "/$v/" in
+            */../*) printf 'gate.appKeyFile must not contain ".." segments: %s\n' "$v"; return 1 ;;
+        esac
+        ;;
     queueLabel)
         printf 'queueLabel is repository-wide; set it in .codeo/config.json\n'
         return 1
         ;;
     *)
-        printf '%s is not a per-user setting (per-user: mode, macHost, macMode, linuxHost, linuxMode, prReview)\n' "$key"
+        printf '%s is not a per-user setting (per-user: mode, macHost, macMode, linuxHost, linuxMode, prReview, appKeyFile)\n' "$key"
         return 1
         ;;
     esac
@@ -171,7 +181,7 @@ gate_user_set() {
 gate_user_unset() {
     local gu_file gu_key key=$1 why
     case $key in
-    mode | macHost | macMode | linuxHost | linuxMode | prReview) ;;
+    mode | macHost | macMode | linuxHost | linuxMode | prReview | appKeyFile) ;;
     *)
         why=$(gate_check_value "$key" x) || true
         echo "codeo gate: $why" >&2
@@ -198,7 +208,7 @@ gate_user_show() {
     gu_key=$(gate_user_repo_key) || { echo "codeo gate: no usable repo.owner and repo.name in .codeo/config.json" >&2; return 2; }
     _gate_user_structure || return 2
     echo "file=$gu_file"
-    for k in mode macHost macMode linuxHost linuxMode prReview; do
+    for k in mode macHost macMode linuxHost linuxMode prReview appKeyFile; do
         rc=0
         v=$(_gate_user_value "$k") || rc=$?
         case $rc in

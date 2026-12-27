@@ -66,7 +66,7 @@ t_config_set_refuses_bad_values_and_unknown_keys() {
     assert_contains "queueLabel msg" 'queueLabel is repository-wide; set it in .codeo/config.json' "$err"
     user_run b config set colour red
     assert_eq "colour rc" 2 "$rc"
-    assert_contains "colour msg" "per-user: mode, macHost, macMode, linuxHost, linuxMode, prReview" "$err"
+    assert_contains "colour msg" "per-user: mode, macHost, macMode, linuxHost, linuxMode, prReview, appKeyFile" "$err"
     user_run b config set linuxMode maybe
     assert_eq "linuxMode rc" 2 "$rc"
     user_run b config set linuxHost -oProxyCommand=x
@@ -528,8 +528,33 @@ t_null_false_and_empty_user_file_report_expected_object() {
     done
 }
 
+t_config_app_key_file_validation_and_round_trip() {
+    gate_setup '{"mode":"github"}'
+    user_run ak config set appKeyFile relative/key.pem
+    assert_eq "relative rc" 2 "$rc"
+    assert_contains "relative msg" "must be an absolute path" "$err"
+    user_run ak config set appKeyFile /tmp/../etc/key.pem
+    assert_eq "dotdot rc" 2 "$rc"
+    assert_contains "dotdot msg" 'must not contain ".." segments' "$err"
+    user_run ak config set appKeyFile /home/gatekeeper/.config/codeo/app.pem
+    assert_eq "valid set rc" 0 "$rc"
+    user_run ak config get appKeyFile
+    assert_eq "get rc" 0 "$rc"
+    assert_eq "get val" /home/gatekeeper/.config/codeo/app.pem "$out"
+    user_run ak config show
+    assert_contains "show val" "appKeyFile=/home/gatekeeper/.config/codeo/app.pem" "$out"
+    user_run ak settings
+    assert_lacks "settings omits appKeyFile" "appKeyFile" "$out"
+    assert_lacks "settings omits key path" "/home/gatekeeper/.config/codeo/app.pem" "$out"
+    user_run ak config unset appKeyFile
+    assert_eq "unset rc" 0 "$rc"
+    user_run ak config get appKeyFile
+    assert_eq "get after unset rc" 1 "$rc"
+}
+
 cases=(
     t_config_set_show_unset_round_trip
+    t_config_app_key_file_validation_and_round_trip
     t_config_set_refuses_bad_values_and_unknown_keys
     t_config_key_is_lowercase_and_other_repositories_are_untouched
     t_config_unset_of_the_last_key_leaves_valid_json

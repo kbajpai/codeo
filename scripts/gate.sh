@@ -66,6 +66,10 @@ source "$gate_script_dir/../lib/ui.sh"
 source "$gate_script_dir/../lib/redact.sh"
 # shellcheck source=../lib/gate-bypass.sh
 source "$gate_script_dir/../lib/gate-bypass.sh"
+# shellcheck source=../lib/time.sh
+source "$gate_script_dir/../lib/time.sh"
+# shellcheck source=../lib/gate-app.sh
+source "$gate_script_dir/../lib/gate-app.sh"
 # The plugin root above this script: the gatekeeper's own installed copy of review.sh and gate-mac.sh, never a PR's.
 GATE_ROOT=$(cd "$gate_script_dir/.." && pwd)
 
@@ -260,6 +264,15 @@ gate_reload_trusted_settings() {
     gate_settings_load
     if [[ $mode != dry-run ]]; then
         gate_require_local "run"
+        if [[ -n ${g_app_id:-} ]]; then
+            if ! gate_app_init "$g_app_id" "$gate_repo" "$main_wt"; then
+                echo "codeo gate: $GATE_APP_ERR; stopping before gates" >&2
+                gate_status_sha=
+                exit "$EX_INFRA"
+            fi
+        else
+            gate_app_reset
+        fi
     fi
     if [[ $g_label != "$prev_label" && -n ${PR_JSON:-} ]]; then
         if jq -e --arg l "$g_label" '(.labels // []) | any(.name == $l)' <<< "$PR_JSON" > /dev/null 2>&1; then
@@ -933,10 +946,21 @@ gate_status() {
     GATE_STATUS_ERR=
     # recorded before the call: a signal during it runs the EXIT trap before the line after it
     [[ $state != success ]] || gate_status_last=success
-    if ! msg=$(gh api -X POST "repos/$gate_repo/statuses/$gate_status_sha" -f "state=$state" \
-        -f "context=$GATE_STATUS_CONTEXT" -f "description=$desc" 2>&1 > /dev/null 9>&-); then
-        GATE_STATUS_ERR=${msg%%$'\n'*}
-        return 1
+    if [[ -n ${g_app_id:-} ]]; then
+        if [[ ${_GATE_APP_ID:-} != "$g_app_id" ]]; then
+            GATE_STATUS_ERR="GitHub App $g_app_id token is not initialized (refusing operator fallback)"
+            return 1
+        fi
+        if ! gate_app_post_status "$gate_repo" "$gate_status_sha" "$state" "$GATE_STATUS_CONTEXT" "$desc"; then
+            GATE_STATUS_ERR=$GATE_APP_ERR
+            return 1
+        fi
+    else
+        if ! msg=$(gh api -X POST "repos/$gate_repo/statuses/$gate_status_sha" -f "state=$state" \
+            -f "context=$GATE_STATUS_CONTEXT" -f "description=$desc" 2>&1 > /dev/null 9>&-); then
+            GATE_STATUS_ERR=${msg%%$'\n'*}
+            return 1
+        fi
     fi
     gate_status_last=$state
 }
@@ -1354,7 +1378,7 @@ mac_start() {
     fi
     slug=${gate_repo//[^A-Za-z0-9._-]/-}
     [[ -n $slug ]] || slug=default
-    (cd "$dir" && exec setsid --wait bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA" "$slug")" "$tmo") \
+    (cd "$dir" && unset CODEO_GATE_APP_KEY_FILE && exec setsid --wait bash -c "$GATE_MAC_PIPELINE" _ "$dir" "$g_mac_host" "$(mac_remote_cmd "$TRIAL_SHA" "$slug")" "$tmo") \
         > "$log" 2>&1 9>&- &
     gate_mac_child=$!
     MAC_STATE=running
@@ -1615,7 +1639,7 @@ gate_run_linux_remote() {
     gate_status_phase "$status_desc"
     gate_prog_start linux "$msg" "$log" "$mlog" "$mhost"
     start_ts=$(date +%s)
-    (cd "$dir" && trap - INT QUIT && exec setsid --wait bash -c "$GATE_LINUX_PIPELINE" _ "$dir" \
+    (cd "$dir" && unset CODEO_GATE_APP_KEY_FILE && trap - INT QUIT && exec setsid --wait bash -c "$GATE_LINUX_PIPELINE" _ "$dir" \
         "$LINUX_RESOLVED_HOST" "$LINUX_RESOLVED_PORT" \
         "$(linux_remote_cmd "$TRIAL_SHA" "$BASE_SHA" "$slug" "$gate_allow_pr_dockerfile" "$gate_base_branch")" "$tmo") \
         > "$log" 2>&1 9>&- &
@@ -1788,7 +1812,7 @@ gate_run_preflight() {
     local sname=$1 pre=$2 tmo out rc=0
     [[ -n $pre ]] || return 0
     tmo=$(codeo_timeout_bin)
-    out=$(cd "$main_wt" && ${tmo:+"$tmo" 15} bash -c "$pre" 2>&1 9>&- < /dev/null) || rc=$?
+    out=$(cd "$main_wt" && ${tmo:+"$tmo" 15} env -u CODEO_GATE_APP_KEY_FILE bash -c "$pre" 2>&1 9>&- < /dev/null) || rc=$?
     if ((rc != 0)); then
         out=$(printf '%s\n' "$out" | tr -d '\r' | awk 'NF { print; exit }')
         echo "codeo gate: ${out:-preflight for suite $sname failed (exit $rc)}; nothing was reported on PR #$gate_pr_number" >&2
@@ -1939,7 +1963,7 @@ gate_run_container_suite() {
     if [[ -n ${CODEO_TEST_JOBS:-} ]]; then
         drun_args+=(-e "CODEO_TEST_JOBS=$CODEO_TEST_JOBS")
     fi
-    gate_exec "$name" "$suite_wt" docker run "${drun_args[@]}" "$img" \
+    gate_exec "$name" "$suite_wt" env -u CODEO_GATE_APP_KEY_FILE docker run "${drun_args[@]}" "$img" \
         bash -c "$GATE_STEP_WRAPPER" _ "$build" "$test" || rc=$?
     gate_container_teardown
     return "$rc"
@@ -2028,9 +2052,22 @@ run_gates() {
         fi
     done
 
+    # Warn when gate.appId is combined with any local runner: "host" suite (known same-user key access limit).
+    if [[ -n ${g_app_id:-} && $g_linux_mode != required ]]; then
+        local host_suite_list=""
+        for i in "${!s_names[@]}"; do
+            if [[ ${s_runners[$i]} == host ]]; then
+                host_suite_list="${host_suite_list:+$host_suite_list, }${s_names[$i]}"
+            fi
+        done
+        if [[ -n $host_suite_list ]]; then
+            echo "codeo gate: warning: gate.appId ($g_app_id) is combined with local runner \"host\" suite(s) ($host_suite_list); local host-runner suites run as the same OS user and can read the GitHub App private key — prefer runner \"container\" or gate.linuxMode \"required\"" >&2
+        fi
+    fi
+
     # 1. Always run qc-verdict from the installed plugin root (never from the PR tree).
     rc=0
-    gate_exec qc-verdict "$trial_wt" env -u CODEO_PROJECT_ROOT CODEO_PR_AUTHOR="$PR_AUTHOR" bash "$GATE_ROOT/scripts/qc-verdict.sh" \
+    gate_exec qc-verdict "$trial_wt" env -u CODEO_PROJECT_ROOT -u CODEO_GATE_APP_KEY_FILE CODEO_PR_AUTHOR="$PR_AUTHOR" bash "$GATE_ROOT/scripts/qc-verdict.sh" \
         "$BASE_SHA" "$PR_HEAD" || rc=$?
     if ((rc != 0)); then
         for idx in "${local_indices[@]}"; do
@@ -2265,7 +2302,7 @@ review_pr() {
     else
         rb_args=(--backend "$backend")
     fi
-    [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT bash "$@" 2> "$e"' _ "$err" \
+    [[ -n $detail ]] || gate_exec review "$trial_wt" bash -c 'e=$1; shift; exec env -u CODEO_PROJECT_ROOT -u CODEO_GATE_APP_KEY_FILE bash "$@" 2> "$e"' _ "$err" \
         "$GATE_ROOT/scripts/review.sh" run ${rb_args[@]+"${rb_args[@]}"} pr --base "$BASE_SHA" || rc=$?
     if [[ -n $detail ]]; then
         :
@@ -2510,6 +2547,15 @@ run_pr() {
     mkdir -p "$gate_state/logs/$pr"
     [[ ${CODEO_PROGRESS:-} == 0 ]] || printf 'codeo gate: PR #%s (%s)\n' "$pr" "${PR_HEAD_REF:-HEAD}" >&2 2> /dev/null || true
     if [[ $mode != dry-run ]]; then
+        if [[ -n ${g_app_id:-} ]]; then
+            if ! gate_app_init "$g_app_id" "$gate_repo" "$gate_cfg_root"; then
+                echo "codeo gate: $GATE_APP_ERR; stopping before gates (no status posted)" >&2
+                gate_status_sha=
+                return "$EX_INFRA"
+            fi
+        else
+            gate_app_reset
+        fi
         gate_status_sha=$PR_HEAD
         if ! gate_status pending "validating"; then
             if gate_status_perm_error "$GATE_STATUS_ERR"; then

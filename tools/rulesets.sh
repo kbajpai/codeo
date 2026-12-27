@@ -38,7 +38,7 @@ usage_error() { echo "rulesets: $*" >&2; usage_text >&2; exit 2; }
 
 required_paths=(/.codeo/config.json /.codeo/overlays/ /.github/ /scripts/qc-verdict.sh /scripts/overlap.sh
     /lib/env.sh /tests/ /.devcontainer/ /templates/ /templates/containers/ /tools/
-    /lib/version.sh /lib/gate-user.sh /lib/gate-bypass.sh /scripts/inflight.sh /scripts/gate*.sh /scripts/run-suites.sh
+    /lib/version.sh /lib/gate-user.sh /lib/gate-bypass.sh /lib/gate-app.sh /scripts/inflight.sh /scripts/gate*.sh /scripts/run-suites.sh
     /scripts/scope.sh /scripts/doctor.sh /scripts/setup.sh /scripts/codeo-init.sh /scripts/review.sh
     /scripts/rulesets.sh /hooks/ /.claude/settings.json /.claude-plugin/ /install.sh)
 

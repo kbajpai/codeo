@@ -1336,6 +1336,51 @@ doctor_agy_warns_when_container_file_sets_review_default_and_config_keys_checks_
     printf '%s\n' "$healthy" > .codeo/config.json
 }
 
+doctor_gate_warns_for_appid_with_local_host_suite_and_not_without() {
+    # 1. gate.appId + local runner: "host" suite -> warns (and marks markdown row ⚠️)
+    jq --argjson g '{"mode":"local","appId":77777}' \
+        '.gate = $g | .suites = [{"name":"unit","paths":["**"],"build":"true","test":"echo ok","runner":"host","parallel":false}]' \
+        <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="codeo/gate" GH_INTEGRATION=77777 gate_run
+    [[ $rc -eq 0 ]] || fail "expected exit 0 with appId + host suite warning: $out"
+    grep -q '^ok gate: .*warning: gate\.appId is combined with local runner "host" suite(s)' <<<"$out" ||
+        fail "missing gate.appId + host suite warning on host: $out"
+    GH_CHECKS="codeo/gate" GH_INTEGRATION=77777 gate_run --markdown
+    grep -q '^| gate | ⚠️ | .*warning: gate\.appId is combined with local runner "host" suite(s)' <<<"$out" ||
+        fail "gate.appId + host suite warning not marked ⚠️ in markdown: $out"
+
+    # 2. Same inside a container -> still warns
+    : > "$work/marker"
+    GH_CHECKS="codeo/gate" GH_INTEGRATION=77777 CODEO_DOCKERENV="$work/marker" gate_run
+    grep -q '^ok gate: .*warning: gate\.appId is combined with local runner "host" suite(s)' <<<"$out" ||
+        fail "missing gate.appId + host suite warning inside container: $out"
+
+    # 3. gate.appId + runner: "host" + linuxMode: "required" -> NO warning
+    jq --argjson g '{"mode":"local","appId":77777,"linuxHost":"eng@fast.lan","linuxMode":"required"}' \
+        '.gate = $g | .suites = [{"name":"unit","paths":["**"],"build":"true","test":"echo ok","runner":"host","parallel":false}]' \
+        <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="codeo/gate" GH_INTEGRATION=77777 gate_run --markdown
+    [[ $rc -eq 0 ]] || fail "expected exit 0 with linuxMode required: $out"
+    ! grep -q 'local runner "host"' <<<"$out" || fail "unexpected host-suite warning under linuxMode required: $out"
+    grep -q '^| gate | ✅ |' <<<"$out" || fail "gate row not ✅ under linuxMode required: $out"
+
+    # 4. gate.appId + only container/macos suites (no host suite) -> NO warning
+    jq --argjson g '{"mode":"local","appId":77777}' \
+        '.gate = $g | .suites = [{"name":"mac","paths":["**"],"build":"true","test":"echo ok","runner":"macos","parallel":false}]' \
+        <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="codeo/gate" GH_INTEGRATION=77777 gate_run --markdown
+    [[ $rc -eq 0 ]] || fail "expected exit 0 with macos-only suite: $out"
+    ! grep -q 'local runner "host"' <<<"$out" || fail "unexpected host-suite warning with macos-only suite: $out"
+    grep -q '^| gate | ✅ |' <<<"$out" || fail "gate row not ✅ with macos-only suite: $out"
+
+    # 5. gate.appId unset + runner: "host" -> NO warning
+    jq --argjson g '{"mode":"local"}' \
+        '.gate = $g | .suites = [{"name":"unit","paths":["**"],"build":"true","test":"echo ok","runner":"host","parallel":false}]' \
+        <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="codeo/gate" gate_run
+    ! grep -q 'local runner "host"' <<<"$out" || fail "unexpected host-suite warning when gate.appId unset: $out"
+}
+
 cases=(
     doctor_tools_fails_naming_every_missing_tool
     doctor_tools_is_ok_when_all_resolve
@@ -1437,6 +1482,7 @@ cases=(
     doctor_gate_docs_name_the_row
     doctor_gate_docs_say_the_committed_mode_decides
     doctor_gate_docs_describe_the_container_skip
+    doctor_gate_warns_for_appid_with_local_host_suite_and_not_without
     doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep
     doctor_agy_warns_when_container_file_sets_review_default_and_config_keys_checks_points
 )

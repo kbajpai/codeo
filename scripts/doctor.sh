@@ -1395,12 +1395,25 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         report fail gate 'multi-developer repo (gate.requireApproval active) has runner "host" suite(s); switch to runner "container", gate.mode "github", or set gate.allowHostRunner: true'
     elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} || -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
         # codeo gate runs on the host: its tools and the Mac are not this container's to probe.
-        report unverified gate "local; settings valid; host-only checks skipped inside a container (codeo gate runs on the host; run /codeo:doctor there)"
+        gate_cfg_app_id=$(jq -r 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null and (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then (.gate.appId | tostring) else "" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null || true)
+        gate_linuxmode_pre=$(sed -n 's/^linuxMode=//p' <<<"$gate_set")
+        gate_app_host_warn=""
+        if [[ -n $gate_cfg_app_id && $gate_linuxmode_pre != required ]] \
+            && jq -e '[.suites[]? | select((.runner // "host") == "host")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+            gate_app_host_warn='; warning: gate.appId is combined with local runner "host" suite(s) (same OS user can read the App key; prefer runner "container" or linuxMode "required")'
+        fi
+        report unverified gate "local; settings valid; host-only checks skipped inside a container (codeo gate runs on the host; run /codeo:doctor there)${gate_app_host_warn}"
     else
         gate_host=$(sed -n 's/^macHost=//p' <<<"$gate_set")
         gate_macmode=$(sed -n 's/^macMode=//p' <<<"$gate_set")
         gate_linuxhost=$(sed -n 's/^linuxHost=//p' <<<"$gate_set")
         gate_linuxmode=$(sed -n 's/^linuxMode=//p' <<<"$gate_set")
+        gate_cfg_app_id=$(jq -r 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null and (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then (.gate.appId | tostring) else "" end' "$CODEO_STATE_DIR/config.json" 2>/dev/null || true)
+        gate_app_host_warn=""
+        if [[ -n $gate_cfg_app_id && $gate_linuxmode != required ]] \
+            && jq -e '[.suites[]? | select((.runner // "host") == "host")] | length > 0' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+            gate_app_host_warn='; warning: gate.appId is combined with local runner "host" suite(s) (same OS user can read the App key; prefer runner "container" or linuxMode "required")'
+        fi
         gate_has_container=0
         gate_need_mac=0
         gate_need_linux=0
@@ -1411,6 +1424,10 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
         for r in flock setsid git gh jq; do
             command -v "$r" >/dev/null 2>&1 || gate_miss+=("$r")
         done
+        if [[ -n $gate_cfg_app_id ]]; then
+            gate_found+=(openssl)
+            command -v openssl >/dev/null 2>&1 || gate_miss+=(openssl)
+        fi
         if [[ $gate_has_container -eq 1 && $gate_linuxmode != required ]]; then
             gate_found+=(docker)
             command -v docker >/dev/null 2>&1 || gate_miss+=(docker)
@@ -1453,6 +1470,7 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
                 gate_tail="; suite preflight skipped (read-only; pass --run-probes to run)"
             fi
             [[ -n $(codeo_timeout_bin) ]] || gate_tail="${gate_tail}; warning: no timeout or gtimeout on PATH, a Mac run is not time-limited"
+            [[ -z $gate_app_host_warn ]] || gate_tail="${gate_tail}${gate_app_host_warn}"
             gate_linux_tail=""
             gate_linux_state=ok
             gate_linux_msg=""
@@ -1502,7 +1520,7 @@ if [[ $config_ok -eq 1 && ( -n $gate_user_err || ( -n $gate_mode && $gate_mode !
                 fi
             fi
             gate_ok_status=ok
-            [[ $gate_preflight_skipped -eq 0 ]] || gate_ok_status=unverified
+            [[ $gate_preflight_skipped -eq 0 && -z $gate_app_host_warn ]] || gate_ok_status=unverified
             if [[ $gate_linux_state == bad && $gate_linuxmode == required ]]; then
                 report fail gate "$gate_linux_msg"
             else

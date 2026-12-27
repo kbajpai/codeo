@@ -59,7 +59,7 @@ The queue alone is not a merge lock on GitHub. The trial merge and the squash me
 The gatekeeper is a Linux machine with:
 
 - `flock` and `setsid` (util-linux; Linux only); `setsid` must support `--wait` (util-linux 2.24 or later), and the gate refuses to run with exit 2 when `setsid --wait true` fails,
-- `git`, `gh` (logged in as someone who may merge and may write commit statuses) and `jq`,
+- `git`, `gh` (logged in as someone who may merge and may write commit statuses) and `jq`, plus `openssl` when `gate.appId` is set,
 - `docker`, only when at least one suite uses `runner: "container"`,
 - any host suite's declared `suites[].preflight` prerequisite (for example, `bash tools/shellcheck.sh --check-host` in `kbajpai/codeo`, where a missing or mismatched tool exits 4 without touching the PR and `/codeo:doctor` reports it on the `gate` row; projects with no shellcheck preflight do not need `shellcheck` installed),
 - `tar` and `ssh`, only when `gate.macMode` or `gate.linuxMode` is not `off` (the gate refuses to run with exit 2 without `tar`), and `timeout` or `gtimeout`, optional there; `/codeo:doctor` probes only the tools required by the project's configured runners/suites. These probes, suite preflights, and the `ssh` check describe the machine that runs `codeo gate`, so inside a dev container or sandbox (`/.dockerenv`, `/run/.containerenv` or the sandbox marker) the row validates the settings and the user file, and fails on a bad one, but skips every probe and prints ⚠️ (`ok` in plain text) with `host-only checks skipped inside a container`; run `/codeo:doctor` on the host for the full check.
@@ -88,7 +88,7 @@ Check the setup with `codeo gate status`, which prints the effective settings, w
 { "acme/widgets": { "mode": "local", "macHost": "mini", "macMode": "advisory", "prReview": "off" } }
 ```
 
-The six per-user keys are `mode`, `macHost`, `macMode`, `linuxHost`, `linuxMode` and `prReview`, with the same allowed values as their `gate.*` namesakes. `queueLabel` stays repository-wide, because the label is a hand-over between people. The file is created with mode `0600`. The `codeo/` directory is created with mode `0700` when it does not exist, and an existing directory keeps its mode. The entry for another repository is never changed.
+The seven per-user keys are `mode`, `macHost`, `macMode`, `linuxHost`, `linuxMode`, `prReview` and `appKeyFile`. The first six take the same allowed values as their `gate.*` namesakes; `appKeyFile` is per-user only (an absolute path to the gatekeeper's GitHub App private key, never stored in `.codeo/config.json` and omitted from `settings` and `status` output so the key location never appears in logs). `queueLabel` stays repository-wide, because the label is a hand-over between people. The file is created with mode `0600`. The `codeo/` directory is created with mode `0700` when it does not exist, and an existing directory keeps its mode. The entry for another repository is never changed.
 
 | Command | What it does |
 |---|---|
@@ -277,7 +277,49 @@ A status call that fails:
 - A failed `success` write, or a permission/authentication refusal (HTTP 401/403/404) on the initial `pending` write, ends the run with exit 4: nothing is merged and the queue label is kept (the `pending` refusal stops before any gate runs).
 - Any other failed `pending`, `failure` or `error` write (such as a transient network or 5xx error) prints one warning line and the run goes on. A failed gate still takes the label off and posts its comment.
 
-**GitHub App pinning (`gate.appId`).** Without `gate.appId`, the `codeo-gate` ruleset accepts `codeo/gate` from any account or app that can write commit statuses on the repository. Set `gate.appId` to your GitHub App's numeric `integration_id` in `.codeo/config.json` and run `scripts/rulesets.sh apply` (or `tools/rulesets.sh apply`) to pin `codeo/gate` to that app; `/codeo:doctor` verifies the pinned `integration_id` under committed `gate.mode: "local"` (and warns when unpinned).
+### GitHub App pinning (`gate.appId`)
+
+Without `gate.appId`, the `codeo-gate` ruleset accepts `codeo/gate` from any account or app that can write commit statuses on the repository, and `codeo gate` / `codeo release` post statuses using the operator's own `gh` login (reading no key). Set `gate.appId` to your GitHub App's numeric `integration_id` in `.codeo/config.json` so `codeo gate` and `codeo release` post every `codeo/gate` status with an installation access token of that App while keeping all other GitHub calls (`pr view`, `pr merge`, comments, labels, rulesets) on the operator's login.
+
+**Creating the GitHub App and its permissions:**
+
+1. Create a GitHub App under your user or organization settings (**Settings → Developer settings → GitHub Apps → New GitHub App**). Give it a name (for example `codeo-gate`), set any placeholder Homepage URL, uncheck **Active** under **Webhook**, and set **Where can this GitHub App be installed?** to **Only on this account**.
+2. Grant only the single minimal repository permission required: **Commit statuses: Read and write**. Leave every other repository, organization, and account permission at **No access**.
+3. Create the App, record its numeric **App ID** (this is the value for `gate.appId`), generate a **Private key** (`.pem`), and install the App on the repository (selecting only the repositories it gates).
+
+**Placing the private key on the gatekeeper:**
+
+- Place the `.pem` private key **strictly on the gatekeeper, outside the repository** (never inside the working tree, a worktree, or `.git/`, and never as a symbolic link) with owner-only permissions (`chmod 0600`):
+  ```bash
+  mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/codeo"
+  chmod 0700 "${XDG_CONFIG_HOME:-$HOME/.config}/codeo"
+  install -m 0600 /path/to/downloaded.pem "${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate-app-<appId>.pem"
+  ```
+- Key path resolution order:
+  1. `CODEO_GATE_APP_KEY_FILE` (absolute path, one-run override),
+  2. per-user `appKeyFile` in `${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate.json` (`codeo gate config set appKeyFile /abs/path/to/key.pem`),
+  3. default `${XDG_CONFIG_HOME:-$HOME/.config}/codeo/gate-app-<appId>.pem`.
+- Before any suite or merge runs, `codeo gate` and `codeo release` validate the key (regular non-symlink file, outside the repository, no group or other permission bits, readable, valid RSA private key for `openssl`), sign a short-lived RS256 JWT, look up the repository installation, and mint a repository-scoped `statuses: write` installation access token. Any failure (missing/unreadable key, permissions wider than `0600`, key inside the repository, invalid key, missing `openssl`, App not installed, or missing `statuses: write` permission) stops immediately with an error naming the cause and **never falls back to the operator's login** (posting nothing).
+- The installation token is passed strictly per-command (`GH_TOKEN=...`) to the `codeo/gate` status POST call only (never exported) and automatically refreshed before expiry (within 5 minutes of `expires_at`, and reactively once on HTTP 401), so runs longer than 1 hour still post their final status.
+- Neither the key, its path, nor a token is passed to any suite environment (stripped by `env -i`), mounted into container suites, shipped to `linuxHost` or `macHost` SSH workers, or printed in logs, comments, or status text.
+
+**Roll-out order for turning the pin on:**
+
+1. Create the GitHub App with **Commit statuses: Read and write**, install it on the repository, and note its numeric App ID.
+2. Place the mode-`0600` private key outside the repository on the gatekeeper (and install `openssl` if absent).
+3. Upgrade the gatekeeper to a codeo release that supports App status posting.
+4. Set `gate.appId` in `.codeo/config.json` in a pull request and merge it while the `codeo-gate` ruleset is still unpinned; verify on a run that `codeo/gate` is posted by the App (not your user login).
+5. From an up-to-date `main`, run `scripts/rulesets.sh apply` (or `tools/rulesets.sh apply`) and `check` to write `integration_id` into `codeo-gate.json`. `/codeo:doctor` verifies the pinned `integration_id` under committed `gate.mode: "local"` (and warns when unpinned).
+
+**Recovery from a blocked merge:**
+
+- **Key lost, rotated, or wrong permissions:** generate a new private key in the GitHub App settings, replace the file on the gatekeeper with `chmod 0600`, and re-run `codeo gate` or `codeo release`.
+- **App uninstalled or `statuses: write` revoked:** reinstall the App on the repository or restore **Commit statuses: Read and write** in the App's permissions, accept any pending permission update on the installation, and re-run.
+- **Locked out after pinning before a working gatekeeper key is in place:** temporarily disable the `codeo-gate` ruleset (or remove the `integration_id` pin on `codeo/gate`) in GitHub repository settings (**Settings → Rules → Rulesets → codeo-gate**), land the fix, and re-run `scripts/rulesets.sh apply` (or `tools/rulesets.sh apply`).
+
+**Known limit with local `runner: "host"` suites:**
+
+A local `runner: "host"` suite runs as the same OS user as the gatekeeper, so PR code in it can read the `0600` private key directly from disk and mint/post a passing `codeo/gate` status. Stripping the environment (`env -i`) does not prevent same-user file reads. `codeo gate` and `/codeo:doctor` warn whenever `gate.appId` is combined with a local `runner: "host"` suite (including under `gate.linuxMode: "optional"`, where suites can fall back locally), and do not warn when all suites use `runner: "container"` or `runner: "macos"` or when Linux suites are offloaded with `gate.linuxMode: "required"`.
 
 **Fork pull requests.** The gate refuses a pull request from a fork, so it gets no status and cannot be merged while `codeo-gate` is active. Put its commits on a branch of this repository and open a pull request from there.
 
