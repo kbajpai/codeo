@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Q1-Q3 answered. The `gate.sh` container-checkout fix (Q1) still has to be filed from `codeo-home`;
-see `## Notes`. Next: draft #701's plan, sequenced after that fix's release.
+Q1-Q3 answered, and a draft plan awaits approval (`plan-draft.md`, not committed). The `gate.sh` container-checkout fix (Q1) still has to be filed from `codeo-home`;
+see `## Notes`. The plan is sequenced after that fix's release.
 
 ## Questions
 
@@ -122,6 +122,9 @@ On spark.lan, the user is kbajpai, id -u prints 1000 (id -g is 1000), and docker
   names an unmounted gatekeeper path, so `git` fails inside the container. Build the checkout as
   `scripts/gate-linux.sh` does (`git init`, fetch base and trial, set `origin/<base>`), with tests
   in `tests/gate.test.sh`. #701's config change waits for the release that contains this fix.
+- Control for Q1 (2026-12-27): in a self-contained checkout in this dev container,
+  `containers`, `shellcheck` and `tests` all exit 0, so the unmounted `.git` accounts for the
+  failures. Not covered there: `--network=none` and the dropped capabilities.
 
 ## Outcome
 
