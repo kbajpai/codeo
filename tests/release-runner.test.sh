@@ -67,6 +67,11 @@ make_fixture() {
 {
   "schema": 1,
   "codename": "codeo",
+  "plugin": {
+    "repo": "kbajpai/codeo",
+    "ref": "v$cur_ver",
+    "sha": "1111111111111111111111111111111111111111"
+  },
   "baseBranch": "main",
   "repo": { "owner": "kbajpai", "name": "codeo" },
   "wiki": { "publish": $wiki_pub },
@@ -91,12 +96,14 @@ EOF
     git -C "$work" add -A
     git -C "$work" commit -qm "initial"
     git -C "$work" push -q -u origin main
+    git -C "$work" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 
     # Stub gh binary supporting auth status, open PR list, PR create (capturing body), commit status,
     # PR get, and squash merge (returning real .sha, optional lag retry, optional post-merge main move,
-    # optional head-modified 409, optional drifted tree sabotage), plus the reads of lib/gate-bypass.sh:
-    # `pr view` (reviewDecision is STUB_REVIEW_DECISION, empty by default) and a solo repository whose
-    # bypass holds, unless STUB_SECOND_PUSHER is set or $logdir/open-thread exists.
+    # optional head-modified 409, optional drifted tree sabotage), for both release/* and chore/pin-sha-*
+    # PRs, plus the reads of lib/gate-bypass.sh: `pr view` (reviewDecision is STUB_REVIEW_DECISION, empty
+    # by default) and a solo repository whose bypass holds, unless STUB_SECOND_PUSHER is set or
+    # $logdir/open-thread exists.
     cat >"$stubbin/gh" <<'GHEOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -107,12 +114,29 @@ if [[ "${1:-}" == "auth" && "${2:-}" == "status" ]]; then
     echo "Logged in to github.com as testuser"
     exit 0
 fi
-release_head() {
+pr_ref_for() {
+    local pr=${1:-} ref=""
+    if [[ -n $pr && -f "$logdir/pr-map.tsv" ]]; then
+        ref=$(awk -F'\t' -v p="$pr" '$1 == p { r = $2 } END { print r }' "$logdir/pr-map.tsv")
+    fi
+    if [[ -z $ref && -n $pr && -f "$logdir/open-prs.json" ]]; then
+        ref=$(jq -r --argjson p "$pr" '[.[] | select(.number == $p)][0].head.ref // ""' "$logdir/open-prs.json" 2>/dev/null || true)
+    fi
+    if [[ -z $ref ]]; then
+        ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -n 1 || true)
+    fi
+    if [[ -z $ref ]]; then
+        ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/chore/pin-sha-*' | head -n 1 || true)
+    fi
+    printf '%s' "$ref"
+}
+pr_head_for() {
     local ref
-    ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -n 1 || true)
-    [[ -z $ref ]] || git -C "$origin" rev-parse "refs/heads/$ref"
+    ref=$(pr_ref_for "${1:-}")
+    [[ -z $ref ]] || git -C "$origin" rev-parse "refs/heads/$ref" 2>/dev/null || true
 }
 if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
+    pr_arg=${3:-}
     if [[ -n ${STUB_BYPASS_PR_FAIL:-} ]]; then
         echo "gh: Internal Server Error (HTTP 500)" >&2
         exit 1
@@ -123,7 +147,7 @@ if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
     fi
     decision=${STUB_REVIEW_DECISION:-}
     [[ ! -f "$logdir/require-review" ]] || decision=REVIEW_REQUIRED
-    hsha=$(release_head)
+    hsha=$(pr_head_for "$pr_arg")
     if [[ -n ${STUB_BYPASS_MOVE_HEAD_LATER:-} && -f "$logdir/pr-view-seen" ]]; then
         hsha="2222222222222222222222222222222222222222"
     fi
@@ -138,6 +162,7 @@ if [[ "${1:-}" == "api" ]]; then
     head_arg=""
     body_file=""
     query=""
+    pr_field=""
     while (($# > 0)); do
         case $1 in
             -X) method=$2; shift 2 ;;
@@ -146,6 +171,7 @@ if [[ "${1:-}" == "api" ]]; then
                     head=*) head_arg=${2#head=} ;;
                     body=@*) body_file=${2#body=@} ;;
                     query=*) query=$2 ;;
+                    pr=*) pr_field=${2#pr=} ;;
                 esac
                 shift 2
                 ;;
@@ -219,7 +245,7 @@ if [[ "${1:-}" == "api" ]]; then
                     git -C "$tmp/c" push -q origin main
                     rm -rf "$tmp"
                 fi
-                echo "{\"data\":{\"repository\":{\"pullRequest\":{\"commits\":{\"nodes\":[{\"commit\":{\"oid\":\"$(release_head)\",\"statusCheckRollup\":null}}]}}}}}"
+                echo "{\"data\":{\"repository\":{\"pullRequest\":{\"commits\":{\"nodes\":[{\"commit\":{\"oid\":\"$(pr_head_for "$pr_field")\",\"statusCheckRollup\":null}}]}}}}}"
             fi
             exit 0
             ;;
@@ -236,18 +262,28 @@ if [[ "${1:-}" == "api" ]]; then
             exit 0
             ;;
         "GET repos/"*"/pulls/"*)
-            rel_ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -n 1 || true)
-            hsha=""
-            if [[ -n $rel_ref ]]; then
-                hsha=$(git -C "$origin" rev-parse "refs/heads/$rel_ref" 2>/dev/null || true)
-            fi
+            pr_num=${endpoint##*/}
+            hsha=$(pr_head_for "$pr_num")
             echo "{\"merged\":false,\"head\":{\"sha\":\"$hsha\"}}"
             exit 0
             ;;
         "POST repos/"*"/pulls")
-            pr_num=${STUB_NEXT_PR:-777}
+            if [[ $head_arg == chore/pin-sha-* ]]; then
+                if [[ -n ${STUB_PIN_PR_CREATE_FAIL:-} ]]; then
+                    echo "gh: Validation Failed (HTTP 422)" >&2
+                    exit 1
+                fi
+                pr_num=${STUB_PIN_PR:-778}
+            else
+                pr_num=${STUB_NEXT_PR:-777}
+            fi
+            printf '%s\t%s\n' "$pr_num" "$head_arg" >>"$logdir/pr-map.tsv"
             if [[ -n $body_file && -f $body_file ]]; then
-                cp "$body_file" "$logdir/pr-body.txt"
+                if [[ $head_arg == chore/pin-sha-* ]]; then
+                    cp "$body_file" "$logdir/pin-pr-body.txt"
+                else
+                    cp "$body_file" "$logdir/pr-body.txt"
+                fi
             fi
             echo "{\"number\":$pr_num,\"html_url\":\"https://github.com/kbajpai/codeo/pull/$pr_num\",\"head\":{\"ref\":\"$head_arg\"}}"
             exit 0
@@ -257,6 +293,13 @@ if [[ "${1:-}" == "api" ]]; then
             exit 0
             ;;
         "PUT repos/"*"/pulls/"*"/merge")
+            pr_num=${endpoint%/merge}
+            pr_num=${pr_num##*/}
+            merge_ref=$(pr_ref_for "$pr_num")
+            if [[ $merge_ref == chore/pin-sha-* && -n ${STUB_PIN_MERGE_FAIL:-} ]]; then
+                echo "gh: Pull Request is not mergeable (HTTP 405)" >&2
+                exit 1
+            fi
             if [[ -n ${STUB_MERGE_HEAD_MODIFIED:-} ]]; then
                 echo "gh: Head branch was modified. Review and try the merge again. (HTTP 409)" >&2
                 exit 1
@@ -279,13 +322,12 @@ if [[ "${1:-}" == "api" ]]; then
                 msha=$(git -C "$tmp/c" rev-parse HEAD)
                 git -C "$tmp/c" push -q origin main
             else
-                rel_ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -n 1)
-                git -C "$tmp/c" fetch -q origin "$rel_ref" >/dev/null 2>&1
-                git -C "$tmp/c" merge --squash -q "origin/$rel_ref" >/dev/null 2>&1
-                git -C "$tmp/c" commit -qm "release squash merge" >/dev/null 2>&1
+                git -C "$tmp/c" fetch -q origin "$merge_ref" >/dev/null 2>&1
+                git -C "$tmp/c" merge --squash -q "origin/$merge_ref" >/dev/null 2>&1
+                git -C "$tmp/c" commit -qm "squash merge $merge_ref" >/dev/null 2>&1
                 msha=$(git -C "$tmp/c" rev-parse HEAD)
                 git -C "$tmp/c" push -q origin main >/dev/null 2>&1
-                if [[ -n ${STUB_POST_MERGE_EXTRA_COMMIT:-} ]]; then
+                if [[ $merge_ref == release/* && -n ${STUB_POST_MERGE_EXTRA_COMMIT:-} ]]; then
                     echo "later" >"$tmp/c/LATER.txt"
                     git -C "$tmp/c" add LATER.txt
                     git -C "$tmp/c" commit -qm "concurrent post-merge commit" >/dev/null 2>&1
@@ -325,7 +367,8 @@ exit "${STUB_DOCS_RC:-0}"
 EOF
     chmod +x "$stubbin/stub-docs-check.sh"
 
-    # Stub tools/release.sh (prepare creates real "## vX.Y.Z — YYYY-MM-DD" CHANGELOG section + SHA256SUMS)
+    # Stub tools/release.sh (prepare creates real "## vX.Y.Z — YYYY-MM-DD" CHANGELOG section, updates plugin.ref
+    # and removes plugin.sha, and writes SHA256SUMS; publish pushes refs/tags/<tag> at --commit; pin-sha sets plugin.sha).
     cat >"$stubbin/stub-release-tool.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -342,6 +385,8 @@ case $sub in
         } >CHANGELOG.md.new
         mv CHANGELOG.md.new CHANGELOG.md
         printf '{"name":"codeo","version":"%s"}\n' "$ver" >.claude-plugin/plugin.json
+        jq --arg r "$tag" '.plugin.ref = $r | del(.plugin.sha)' .codeo/config.json >.codeo/config.json.new
+        mv .codeo/config.json.new .codeo/config.json
         if command -v sha256sum >/dev/null 2>&1; then # gnu-free: ok
             sha256sum install.sh >SHA256SUMS # gnu-free: ok
         else
@@ -350,7 +395,35 @@ case $sub in
         exit 0
         ;;
     publish)
-        exit "${STUB_PUBLISH_RC:-0}"
+        if [[ ${STUB_PUBLISH_RC:-0} != 0 ]]; then
+            exit "${STUB_PUBLISH_RC}"
+        fi
+        shift 2
+        commit_sha=""
+        while (($# > 0)); do
+            case $1 in
+                --commit) commit_sha=$2; shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        if [[ -n $commit_sha && -z ${STUB_PUBLISH_NO_TAG:-} ]]; then
+            git -C "${STUB_ORIGIN:?}" update-ref "refs/tags/$tag" "$commit_sha"
+        fi
+        exit 0
+        ;;
+    pin-sha)
+        if [[ ${STUB_PIN_SHA_RC:-0} != 0 ]]; then
+            echo "release: stub pin-sha failed" >&2
+            exit "${STUB_PIN_SHA_RC}"
+        fi
+        cur_ref=$(jq -r '.plugin.ref // ""' .codeo/config.json)
+        [[ $cur_ref == "$tag" ]] || { echo "release: .codeo/config.json plugin.ref is $cur_ref, expected $tag" >&2; exit 1; }
+        tsha=$(git ls-remote origin "refs/tags/$tag" | awk '{print $1}' | head -n 1)
+        [[ -n $tsha ]] || { echo "release: tag $tag not found on origin" >&2; exit 1; }
+        jq --arg s "$tsha" '.plugin.sha = $s' .codeo/config.json >.codeo/config.json.new
+        mv .codeo/config.json.new .codeo/config.json
+        echo "release: pinned plugin.sha for $tag to $tsha in .codeo/config.json"
+        exit 0
         ;;
 esac
 exit 1
@@ -373,6 +446,9 @@ if [[ "${1:-}" == "settings" ]]; then
     exit "$settings_rc"
 fi
 echo "codeo gate: all 167 linux tests and 29 macOS tests passed"
+if [[ "${1:-}" == "run" && "${2:-}" == "${STUB_PIN_PR:-778}" && -n ${STUB_PIN_GATE_RC:-} ]]; then
+    exit "${STUB_PIN_GATE_RC}"
+fi
 [[ -z ${STUB_GATE_OPEN_THREAD:-} ]] || : >"${STUB_LOGDIR:?}/open-thread"
 [[ -z ${STUB_GATE_REQUIRE_REVIEW:-} ]] || : >"${STUB_LOGDIR:?}/require-review"
 if [[ -n ${STUB_GATE_MOVE_MAIN:-} ]]; then
@@ -946,6 +1022,143 @@ assert_contains "infra msg" "could not check the review bypass" "$err"
 assert_not_contains "not review refusal" "needs a review" "$err"
 assert_contains "last status error" "state=error" "$(last_status)"
 assert_eq "no merge attempt" 0 "$(puts)"
+
+# --- Case 20 (#687): full release automatically opens, gates, merges pin PR under single approval, and passes doctor plugin-allow ---
+case_name="full_release_pins_plugin_sha_and_passes_doctor_plugin_allow"
+make_fixture c687_happy 1.9.0 "- Added automatic plugin.sha pin (#687)." false
+# Provide a SINGLE 'y\n' on stdin — proves one approval covers both release PR merge and pin PR merge.
+CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0 --date 2026-12-25
+assert_eq "happy rc" 0 "$rc"
+assert_contains "summary notes pin PR" "Pin SHA:  follow-up PR chore/pin-sha-v1.10.0 will pin plugin.sha after publish" "$out"
+assert_contains "final line reports pin PR" "pinned plugin.sha (PR #778)" "$out"
+tag_sha=$(git -C "$origin" rev-parse "refs/tags/v1.10.0")
+assert_eq "origin/main plugin.ref" "v1.10.0" "$(git -C "$origin" show main:.codeo/config.json | jq -r '.plugin.ref')"
+assert_eq "origin/main plugin.sha equals tag commit" "$tag_sha" "$(git -C "$origin" show main:.codeo/config.json | jq -r '.plugin.sha')"
+assert_eq "worktree main plugin.sha equals tag commit" "$tag_sha" "$(jq -r '.plugin.sha' "$work/.codeo/config.json")"
+assert_eq "remote pin branch deleted" "" "$(git -C "$origin" for-each-ref --format='%(refname)' 'refs/heads/chore/pin-sha-*')"
+assert_contains "pin PR gated" "gate run 778 --no-merge" "$(cat "$logdir/gate.log")"
+assert_contains "pin PR merged" "PUT repos/kbajpai/codeo/pulls/778/merge" "$(cat "$logdir/gh.log")"
+assert_contains "pin-sha tool ran" "release-tool pin-sha v1.10.0" "$(cat "$logdir/release-tool.log")"
+
+# Prove real scripts/doctor.sh passes plugin-allow on main after the release!
+mkdir -p "$fx/plugin-base/kbajpai"
+ln -s "$origin" "$fx/plugin-base/kbajpai/codeo.git"
+doc_out=$(
+    cd "$work" && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_PLUGIN_BASE="file://$fx/plugin-base" \
+    CODEO_DOCTOR_SERIAL_READS=1 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    bash "$repo/scripts/doctor.sh" 2>/dev/null || true
+)
+assert_contains "doctor plugin-allow passes" "ok plugin-allow: kbajpai/codeo@v1.10.0, plugin.sha set" "$doc_out"
+
+# --- Case 21 (#687): pin PR gate or merge failure exits non-zero, never reports done, and names recovery command ---
+case_name="pin_gate_failure_exits_nonzero_and_names_recovery"
+make_fixture c687_pin_gate_fail 1.9.0 "- Added feature (#687)." false
+STUB_PIN_GATE_RC=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "pin gate fail rc" 1 "$rc"
+assert_contains "names tag published" "tag v1.10.0 is published" "$err"
+assert_contains "names recovery cmd" "codeo release v1.10.0" "$err"
+assert_not_contains "does not report done" "codeo release: published v1.10.0 at" "$out"
+assert_eq "plugin.sha still unset on main" "" "$(git -C "$origin" show main:.codeo/config.json | jq -r '.plugin.sha // ""')"
+
+# --- Case 22 (#687): re-running after failed pin resumes open pin PR without republishing ---
+case_name="rerun_resumes_open_pin_pr_without_republishing"
+pin_head=$(git -C "$origin" rev-parse refs/heads/chore/pin-sha-v1.10.0)
+tag_sha=$(git -C "$origin" rev-parse refs/tags/v1.10.0)
+cat >"$logdir/open-prs.json" <<EOF
+[
+  {"number":778,"base":{"ref":"main"},"head":{"ref":"chore/pin-sha-v1.10.0","sha":"$pin_head","repo":{"full_name":"kbajpai/codeo"}},"html_url":"https://github.com/kbajpai/codeo/pull/778"}
+]
+EOF
+rm -f "$logdir/release-tool.log" "$logdir/gate.log" "$logdir/gh.log"
+CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "resume pin rc" 0 "$rc"
+assert_contains "Pin Summary shown" "=== Pin Summary: v1.10.0 ===" "$out"
+assert_contains "pinned message" "codeo release: pinned plugin.sha for v1.10.0 to $tag_sha on main (PR #778)" "$out"
+[[ ! -f "$logdir/release-tool.log" ]] || fail "resume of open pin PR should not invoke prepare, publish, or pin-sha: $(cat "$logdir/release-tool.log")"
+assert_contains "gated resumed pin PR" "gate run 778 --no-merge" "$(cat "$logdir/gate.log")"
+assert_contains "merged resumed pin PR" "PUT repos/kbajpai/codeo/pulls/778/merge" "$(cat "$logdir/gh.log")"
+assert_eq "origin/main plugin.sha set" "$tag_sha" "$(git -C "$origin" show main:.codeo/config.json | jq -r '.plugin.sha')"
+assert_eq "worktree main plugin.sha set" "$tag_sha" "$(jq -r '.plugin.sha' "$work/.codeo/config.json")"
+assert_eq "remote pin branch deleted" "" "$(git -C "$origin" for-each-ref --format='%(refname)' 'refs/heads/chore/pin-sha-*')"
+assert_eq "remote release branch cleaned" "" "$(git -C "$origin" for-each-ref --format='%(refname)' 'refs/heads/release/*')"
+
+# --- Case 23 (#687): pin merge failure exits non-zero; re-running bare `codeo release` opens fresh pin PR without republishing; already-pinned refuses ---
+case_name="pin_merge_failure_and_fresh_pin_resume_plus_already_pinned_refusal"
+make_fixture c687_pin_merge_fail 1.9.0 "- Added feature (#687)." false
+STUB_PIN_MERGE_FAIL=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "pin merge fail rc" 1 "$rc"
+assert_contains "merge fail names recovery cmd" "codeo release v1.10.0" "$err"
+assert_not_contains "does not report done" "codeo release: published v1.10.0 at" "$out"
+
+# Delete remote pin branch to simulate fresh pin PR creation on resume (and corrupt plugin.sha to test mismatch recovery too).
+git -C "$origin" update-ref -d refs/heads/chore/pin-sha-v1.10.0
+tag_sha=$(git -C "$origin" rev-parse refs/tags/v1.10.0)
+rm -f "$logdir/release-tool.log" "$logdir/gate.log" "$logdir/gh.log" "$logdir/pr-map.tsv"
+
+# --preview detects incomplete pin even with empty changelog.d/
+run_runner "" --preview
+assert_eq "preview pending pin rc" 0 "$rc"
+assert_contains "preview reports unpinned tag" "tag v1.10.0 is published at $tag_sha, but plugin.sha on main is not pinned" "$out"
+assert_contains "preview prints host cmd" "codeo release v1.10.0" "$out"
+
+# --dry-run verifies pin locally without pushing or opening a PR
+run_runner "" v1.10.0 --dry-run
+assert_eq "pin dry-run rc" 0 "$rc"
+assert_contains "pin dry-run msg" "dry-run complete for plugin.sha pin of v1.10.0" "$out"
+assert_eq "no pin branch pushed in dry-run" "" "$(git -C "$origin" for-each-ref --format='%(refname)' 'refs/heads/chore/pin-sha-*')"
+
+# --prepare-only opens pin PR and gates it without merging
+rm -f "$logdir/release-tool.log" "$logdir/gate.log" "$logdir/gh.log" "$logdir/pr-map.tsv"
+run_runner "" v1.10.0 --prepare-only
+assert_eq "pin prepare-only rc" 0 "$rc"
+assert_contains "pin prepare-only msg" "prepare-only complete for plugin.sha pin of v1.10.0" "$out"
+assert_not_contains "prepare-only did not merge" "/merge" "$(cat "$logdir/gh.log")"
+assert_not_contains "prepare-only did not call publish" "publish" "$(cat "$logdir/release-tool.log")"
+
+# Delete remote pin branch again so bare `codeo release` opens a fresh pin PR and merges it without republishing!
+git -C "$origin" update-ref -d refs/heads/chore/pin-sha-v1.10.0
+rm -f "$logdir/release-tool.log" "$logdir/gate.log" "$logdir/gh.log" "$logdir/pr-map.tsv"
+CODEO_RELEASE_CONFIRM=1 run_runner $'y\n'
+assert_eq "bare resume rc" 0 "$rc"
+assert_contains "bare resume pinned" "pinned plugin.sha for v1.10.0 to $tag_sha" "$out"
+assert_contains "ran pin-sha" "release-tool pin-sha v1.10.0" "$(cat "$logdir/release-tool.log")"
+assert_not_contains "did not run prepare" "prepare" "$(cat "$logdir/release-tool.log")"
+assert_not_contains "did not run publish" "publish" "$(cat "$logdir/release-tool.log")"
+assert_eq "origin/main plugin.sha equals tag" "$tag_sha" "$(git -C "$origin" show main:.codeo/config.json | jq -r '.plugin.sha')"
+
+# Re-running `codeo release v1.10.0` once plugin.sha ALREADY matches tag_sha refuses cleanly!
+rm -f "$logdir/release-tool.log" "$logdir/gate.log" "$logdir/gh.log"
+CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "already pinned rc" 1 "$rc"
+assert_not_contains "already pinned did not open PR" "POST repos/" "$(cat "$logdir/gh.log" 2>/dev/null || true)"
+[[ ! -f "$logdir/release-tool.log" ]] || fail "already pinned should not call release-tool"
+
+# --- Case 24 (#687): solo bypass guard applies on pin-only resume (disclosed in summary; non-solo refused before gate) ---
+case_name="pin_only_resume_enforces_solo_bypass_guard"
+make_fixture c687_pin_bypass 1.9.0 "- Added feature (#687)." false
+STUB_PIN_GATE_RC=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "setup fail rc" 1 "$rc"
+git -C "$origin" update-ref -d refs/heads/chore/pin-sha-v1.10.0
+rm -f "$logdir/release-tool.log" "$logdir/gate.log" "$logdir/gh.log" "$logdir/pr-map.tsv" "$logdir/pr-view-seen" "$logdir/rollup-count"
+# Non-solo repo with REVIEW_REQUIRED refuses BEFORE gating pin PR
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_SECOND_PUSHER=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "non-solo pin resume rc" 1 "$rc"
+assert_contains "non-solo pin resume msg" "pin PR #778 needs a review the release cannot bypass" "$err"
+assert_not_contains "gate not run for non-solo pin" "run 778" "$(cat "$logdir/gate.log" 2>/dev/null || true)"
+# Solo repo with REVIEW_REQUIRED discloses bypass in Pin Summary and merges pin PR cleanly
+git -C "$origin" update-ref -d refs/heads/chore/pin-sha-v1.10.0
+rm -f "$logdir/release-tool.log" "$logdir/gate.log" "$logdir/gh.log" "$logdir/pr-map.tsv" "$logdir/pr-view-seen" "$logdir/rollup-count"
+STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "solo pin resume rc" 0 "$rc"
+assert_contains "Pin Summary records bypass" "Review:   required; will be bypassed (solo repository: alice)" "$out"
+assert_contains "merged solo pin PR" "PUT repos/kbajpai/codeo/pulls/778/merge" "$(cat "$logdir/gh.log")"
 
 if ((failures > 0)); then
     exit 1

@@ -3,7 +3,8 @@
 # Runs all pre-approval checks (version confirmation, pins refresh/check, docs/man check, release prepare,
 # PR creation, full codeo gate --no-merge validation) with zero mutation to main, tags, GitHub Releases, or
 # the GitHub Wiki, then pauses once for explicit interactive engineer approval before merging, publishing,
-# verifying, cleaning up, and handing off post-publish wiki refresh and host updates.
+# verifying, pinning plugin.sha via a gated follow-up PR, cleaning up, and handing off post-publish wiki
+# refresh and host updates. Re-running after a failed pin completes the pin without republishing.
 #
 #   release.sh [vX.Y.Z] [--dry-run] [--prepare-only] [--date YYYY-MM-DD] [--skip-pins] [--skip-docs] [--preview]
 #   release.sh -h | --help
@@ -29,12 +30,17 @@ sha40_re='^[0-9a-f]{40}$'
 
 rel_tmp=""
 rel_pub_wt=""
+rel_pin_wt=""
 rel_repo_root=""
 rel_cleanup() {
     ui_cleanup
     if [[ -n $rel_pub_wt && -n $rel_repo_root ]]; then
         git -C "$rel_repo_root" worktree remove --force "$rel_pub_wt" >/dev/null 2>&1 || true
         rel_pub_wt=""
+    fi
+    if [[ -n $rel_pin_wt && -n $rel_repo_root ]]; then
+        git -C "$rel_repo_root" worktree remove --force "$rel_pin_wt" >/dev/null 2>&1 || true
+        rel_pin_wt=""
     fi
     [[ -z $rel_tmp ]] || rm -rf "$rel_tmp"
     rel_tmp=""
@@ -131,6 +137,57 @@ check_tag_absent() {
     esac
 }
 
+# resolve_origin_tag_sha <root> <tag>: prints the 40-char commit SHA of refs/tags/<tag> on origin
+# (peeling annotated tags). Returns 0 when found, 2 when absent, 1 when origin cannot be reached.
+resolve_origin_tag_sha() {
+    local root=$1 tag=$2 out="" line="" peeled="" plain="" sha=""
+    out=$(GIT_TERMINAL_PROMPT=0 git -C "$root" ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}" 2>/dev/null) || return 1
+    while IFS= read -r line; do
+        case ${line#*[[:space:]]} in
+            "refs/tags/$tag^{}") peeled=${line%%[[:space:]]*} ;;
+            "refs/tags/$tag") plain=${line%%[[:space:]]*} ;;
+        esac
+    done <<<"$out"
+    sha=${peeled:-$plain}
+    [[ $sha =~ $sha40_re ]] || return 2
+    printf '%s\n' "$sha"
+}
+
+# read_base_plugin_pin <root> <base>: sets PIN_BASE_REF and PIN_BASE_SHA from origin/<base>:.codeo/config.json.
+# Returns 1 when origin/<base>:.codeo/config.json cannot be read or is not a JSON object.
+read_base_plugin_pin() {
+    local root=$1 base=$2 cfg=""
+    PIN_BASE_REF=""
+    PIN_BASE_SHA=""
+    cfg=$(git -C "$root" show "origin/$base:.codeo/config.json" 2>/dev/null) || return 1
+    jq -e 'type == "object"' >/dev/null 2>&1 <<<"$cfg" || return 1
+    PIN_BASE_REF=$(jq -r '.plugin.ref // ""' <<<"$cfg" 2>/dev/null) || return 1
+    PIN_BASE_SHA=$(jq -r '.plugin.sha // ""' <<<"$cfg" 2>/dev/null) || return 1
+}
+
+# check_pending_pin <root> <base> <want_tag>: returns 0 (setting PENDING_PIN_TAG and PENDING_PIN_SHA) when
+# origin/<base>:.codeo/config.json pins plugin.ref to a tag already published on origin whose commit SHA does not
+# match plugin.sha (missing or mismatched), and want_tag is empty or equals that tag.
+# Returns 2 when no pending pin applies, or 1 if origin cannot be reached.
+check_pending_pin() {
+    local root=$1 base=$2 want_tag=$3 tag_sha="" rc=0
+    PENDING_PIN_TAG=""
+    PENDING_PIN_SHA=""
+    read_base_plugin_pin "$root" "$base" || return 2
+    [[ $PIN_BASE_REF =~ $version_re ]] || return 2
+    [[ -z $want_tag || $want_tag == "$PIN_BASE_REF" ]] || return 2
+    tag_sha=$(resolve_origin_tag_sha "$root" "$PIN_BASE_REF") || rc=$?
+    case $rc in
+        0) ;;
+        2) return 2 ;;
+        *) return 1 ;;
+    esac
+    [[ $PIN_BASE_SHA != "$tag_sha" ]] || return 2
+    PENDING_PIN_TAG=$PIN_BASE_REF
+    PENDING_PIN_SHA=$tag_sha
+    return 0
+}
+
 # read_current_version <root> <base>: prints current semver (without leading v) from origin/<base>:.claude-plugin/plugin.json, else working tree.
 read_current_version() {
     local root=$1 base=$2 v=""
@@ -191,7 +248,17 @@ suggest_version() {
 # print_preview <root> <base> <explicit-tag> <flags-display> <container-mode 0|1>
 print_preview() {
     local root=$1 base=$2 want_tag=$3 flags=$4 is_cont=$5
-    local cur frags f body all_bodies="" sug sug_tag sug_bump target_tag
+    local cur frags f body all_bodies="" sug sug_tag sug_bump target_tag pin_rc=0
+    check_pending_pin "$root" "$base" "$want_tag" || pin_rc=$?
+    if ((pin_rc == 0)); then
+        if ((is_cont)); then
+            echo "codeo release: running inside a dev container or sandbox — previewing pending release without mutating the repository"
+        fi
+        echo "codeo release: tag $PENDING_PIN_TAG is published at $PENDING_PIN_SHA, but plugin.sha on $base is not pinned"
+        echo "codeo release: run on the host to complete the plugin.sha pin:"
+        echo "  codeo release $PENDING_PIN_TAG${flags:+ $flags}"
+        return 0
+    fi
     cur=$(read_current_version "$root" "$base")
     frags=$(list_fragments "$root" "$base")
     if [[ -z $frags ]]; then
@@ -238,6 +305,26 @@ find_open_release_pr() {
              | if . == null then empty else [(.number|tostring), .head.ref, .head.sha, .html_url] | @tsv end' \
             <<<"$json"
     fi
+}
+
+# find_open_pin_pr <owner> <repo> <base> <tag>:
+# prints "<number>\t<head_ref>\t<head_sha>\t<html_url>" or empty; fails non-zero if gh api fails.
+find_open_pin_pr() {
+    local owner=$1 repo=$2 base=$3 tag=$4 json full_repo="$1/$2"
+    json=$(gh api -X GET "repos/$owner/$repo/pulls" -f state=open -f base="$base" -f per_page=50 2>/dev/null) || return 1
+    jq -r --arg ref "chore/pin-sha-$tag" --arg base "$base" --arg full "$full_repo" \
+        '[.[] | select(.base.ref == $base and (.head.repo.full_name // "") == $full and .head.ref == $ref)][0]
+         | if . == null then empty else [(.number|tostring), .head.ref, .head.sha, .html_url] | @tsv end' \
+        <<<"$json"
+}
+
+# post_gate_status <owner/repo> <sha> <state> <description>: single place posting codeo/gate commit statuses.
+post_gate_status() {
+    local full_repo=$1 sha=$2 state=$3 desc=${4:0:140}
+    gh api -X POST "repos/$full_repo/statuses/$sha" \
+        -f "state=$state" \
+        -f context="codeo/gate" \
+        -f "description=$desc" >/dev/null
 }
 
 # find_release_worktree <root> <branch>: prints path of existing linked worktree checked out on <branch>, or empty.
@@ -356,15 +443,13 @@ recheck_release_refs() {
     cur_head=$(git -C "$root" rev-parse "origin/$branch")
     if [[ $cur_base != "$base_sha" ]]; then
         if [[ -n $status_repo && $mode == local ]]; then
-            gh api -X POST "repos/$status_repo/statuses/$pr_head" \
-                -f state=pending -f context="codeo/gate" -f description="re-validation pending" >/dev/null 2>&1 || true
+            post_gate_status "$status_repo" "$pr_head" pending "re-validation pending" 2>/dev/null || true
         fi
         die_moved "origin/$base moved from ${base_sha:0:7} to ${cur_base:0:7} $when; re-run 'codeo release $tag'"
     fi
     if [[ $cur_head != "$pr_head" ]]; then
         if [[ -n $status_repo && $mode == local ]]; then
-            gh api -X POST "repos/$status_repo/statuses/$pr_head" \
-                -f state=pending -f context="codeo/gate" -f description="re-validation pending" >/dev/null 2>&1 || true
+            post_gate_status "$status_repo" "$pr_head" pending "re-validation pending" 2>/dev/null || true
         fi
         die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} $when; re-run 'codeo release $tag'"
     fi
@@ -399,37 +484,35 @@ recheck_bypass() {
     }
 }
 
-# refuse_approved_merge <owner/repo> <head_sha> <gate_mode>: dies with BYPASS_REFUSAL after a failed
+# refuse_approved_merge <owner/repo> <head_sha> <gate_mode> [note]: dies with BYPASS_REFUSAL after a failed
 # recheck_bypass. In local mode codeo/gate is pending or success by then, so it is replaced with error.
 refuse_approved_merge() {
-    local full_repo=$1 head=$2 mode=$3
+    local full_repo=$1 head=$2 mode=$3 note=${4:-}
     local refused=$BYPASS_REFUSAL desc="not merged: $GATE_BYPASS_REASON"
-    # GitHub limits a status description to 140 characters.
     if [[ $mode == local ]]; then
-        gh api -X POST "repos/$full_repo/statuses/$head" \
-            -f state=error \
-            -f context="codeo/gate" \
-            -f "description=${desc:0:140}" >/dev/null ||
+        post_gate_status "$full_repo" "$head" error "$desc" ||
             refused+="; could not post the codeo/gate error status on ${head:0:12}"
     fi
+    [[ -z $note ]] || refused+="; $note"
     die "$refused"
 }
 
 # merge_release_pr <root> <owner> <repo> <base> <branch> <pr_num> <base_sha> <pr_head> <tag> <pr_url> <gate_mode>
-#   <shown_bypass_user>
+#   <shown_bypass_user> [commit_title] [refusal_note]
 # Sets global merged_sha on success. Retries up to 3 times on GitHub required-status propagation lag;
 # exits 3 if head or base moves, exits 1 on other failures.
 merge_release_pr() {
     local root=$1 owner=$2 repo=$3 base=$4 branch=$5 pr_num=$6 base_sha=$7 pr_head=$8 tag=$9 pr_url=${10} gate_mode=${11} shown_user=${12}
+    local commit_title=${13:-"release $tag (#$pr_num)"} refusal_note=${14:-}
     local retries=0 delay=${CODEO_RELEASE_MERGE_RETRY_DELAY:-5}
-    local mout="" mrc=0 mlow="" pr_state="" pr_merged="" pr_head_now="" cur_base="" cur_head=""
+    local mout="" mrc=0 mlow="" pr_state="" pr_merged="" pr_head_now=""
     merged_sha=""
     while :; do
         mrc=0
         mout=$(gh api -X PUT "repos/$owner/$repo/pulls/$pr_num/merge" \
             -f merge_method=squash \
             -f "sha=$pr_head" \
-            -f "commit_title=release $tag (#$pr_num)" 2>&1) || mrc=$?
+            -f "commit_title=$commit_title" 2>&1) || mrc=$?
         if ((mrc == 0)); then
             merged_sha=$(jq -r '.sha // empty' <<<"$mout" 2>/dev/null) || merged_sha=""
             if [[ ! $merged_sha =~ $sha40_re ]]; then
@@ -459,19 +542,366 @@ merge_release_pr() {
             recheck_bypass "$shown_user" "$tag" "$root" "$owner/$repo" "$base" "$pr_num" "$pr_head" "$gate_mode" || brc=$?
             if ((brc == 3)); then
                 if [[ $gate_mode == local ]]; then
-                    gh api -X POST "repos/$owner/$repo/statuses/$pr_head" \
-                        -f state=pending -f context="codeo/gate" -f description="re-validation pending" >/dev/null 2>&1 || true
+                    post_gate_status "$owner/$repo" "$pr_head" pending "re-validation pending" 2>/dev/null || true
                 fi
                 die_moved "$BYPASS_REFUSAL"
             elif ((brc != 0)); then
-                refuse_approved_merge "$owner/$repo" "$pr_head" "$gate_mode"
+                refuse_approved_merge "$owner/$repo" "$pr_head" "$gate_mode" "$refusal_note"
             fi
             # Re-read base and head AFTER the bypass check so a move during the check never merges over unvalidated commits.
             recheck_release_refs "$root" "$base" "$branch" "$base_sha" "$pr_head" "while retrying merge" "$tag" "$owner/$repo" "$gate_mode"
             continue
         fi
-        die "could not merge PR #$pr_num ($(head -n 1 <<<"$mout")); check PR state at $pr_url"
+        die "could not merge PR #$pr_num ($(head -n 1 <<<"$mout")); check PR state at $pr_url and re-run 'codeo release $tag'"
     done
+}
+
+# verify_pin_commit <root> <base_sha> <head_sha> <tag> <tag_sha>: proves <head_sha> touches strictly
+# .codeo/config.json relative to <base_sha>, trial-merges cleanly with <base_sha>, and sets
+# .plugin.ref == <tag> and .plugin.sha == <tag_sha>. Prints a single error line to stderr and returns 1 on failure.
+verify_pin_commit() {
+    local root=$1 base_sha=$2 head_sha=$3 tag=$4 tag_sha=$5
+    local changed="" tree="" cfg="" got_ref="" got_sha=""
+    changed=$(git -C "$root" diff --name-only "$base_sha...$head_sha" 2>/dev/null) || {
+        echo "cannot diff $base_sha...$head_sha" >&2
+        return 1
+    }
+    if [[ $changed != ".codeo/config.json" ]]; then
+        echo "pin branch changes unexpected paths (expected only .codeo/config.json, got: $(tr '\n' ' ' <<<"$changed"))" >&2
+        return 1
+    fi
+    tree=$(git -C "$root" merge-tree --write-tree "$base_sha" "$head_sha" 2>/dev/null | head -n 1) || {
+        echo "trial merge of pin branch into base conflicted" >&2
+        return 1
+    }
+    [[ $tree =~ $sha40_re ]] || {
+        echo "unexpected trial-merge tree SHA for pin branch: '$tree'" >&2
+        return 1
+    }
+    cfg=$(git -C "$root" show "$tree:.codeo/config.json" 2>/dev/null) || {
+        echo "cannot read .codeo/config.json from pin trial-merge tree" >&2
+        return 1
+    }
+    got_ref=$(jq -r '.plugin.ref // ""' <<<"$cfg" 2>/dev/null) || got_ref=""
+    got_sha=$(jq -r '.plugin.sha // ""' <<<"$cfg" 2>/dev/null) || got_sha=""
+    if [[ $got_ref != "$tag" || $got_sha != "$tag_sha" ]]; then
+        echo "pin branch sets plugin.ref='$got_ref' plugin.sha='$got_sha' (expected '$tag' / '$tag_sha')" >&2
+        return 1
+    fi
+}
+
+# run_pin_sha_in_wt <wt> <tag>: runs tools/release.sh pin-sha <tag> (or CODEO_RELEASE_TOOL_CMD) inside <wt>.
+run_pin_sha_in_wt() {
+    local wt=$1 tag=$2 log=$rel_tmp/pin-sha.log prc=0
+    if [[ -n ${CODEO_RELEASE_TOOL_CMD:-} ]]; then
+        (cd "$wt" && "$CODEO_RELEASE_TOOL_CMD" pin-sha "$tag") >"$log" 2>&1 || prc=$?
+    else
+        (cd "$wt" && bash "$wt/tools/release.sh" pin-sha "$tag") >"$log" 2>&1 || prc=$?
+    fi
+    if ((prc != 0)); then
+        cat "$log" >&2
+        die "tag $tag is published, but tools/release.sh pin-sha $tag failed; re-run 'codeo release $tag' to complete the plugin.sha pin"
+    fi
+}
+
+# prepare_pin_pr <root> <owner> <repo> <base> <tag> <tag_sha> <pin_base_sha>:
+# Ensures an open chore/pin-sha-<tag> PR exists with verified .codeo/config.json contents.
+# Sets globals PIN_PR_NUM, PIN_PR_URL, PIN_HEAD, PIN_RESUMED.
+prepare_pin_pr() {
+    local root=$1 owner=$2 repo=$3 base=$4 tag=$5 tag_sha=$6 pin_base_sha=$7
+    local pin_branch="chore/pin-sha-$tag" open_pin="" _pin_ref="" verr="" ls_rc=0
+    PIN_PR_NUM=""
+    PIN_PR_URL=""
+    PIN_HEAD=""
+    PIN_RESUMED=0
+
+    open_pin=$(find_open_pin_pr "$owner" "$repo" "$base" "$tag") ||
+        die "tag $tag is published, but cannot query open pull requests to check for $pin_branch; re-run 'codeo release $tag' to complete the plugin.sha pin"
+    if [[ -n $open_pin ]]; then
+        IFS=$'\t' read -r PIN_PR_NUM _pin_ref PIN_HEAD PIN_PR_URL <<<"$open_pin"
+        git -C "$root" fetch -q origin "$pin_branch" ||
+            die "tag $tag is published, but cannot fetch origin/$pin_branch for open pin PR #$PIN_PR_NUM; re-run 'codeo release $tag' to complete the plugin.sha pin"
+        PIN_HEAD=$(git -C "$root" rev-parse "origin/$pin_branch")
+        if ! verr=$(verify_pin_commit "$root" "$pin_base_sha" "$PIN_HEAD" "$tag" "$tag_sha" 2>&1); then
+            die "tag $tag is published, but open pin PR #$PIN_PR_NUM ($PIN_PR_URL) is invalid ($verr); fix or close PR #$PIN_PR_NUM and re-run 'codeo release $tag'"
+        fi
+        PIN_RESUMED=1
+        return 0
+    fi
+
+    git -C "$root" ls-remote --exit-code --heads origin "refs/heads/$pin_branch" >/dev/null 2>&1 || ls_rc=$?
+    case $ls_rc in
+        0)
+            git -C "$root" fetch -q origin "$pin_branch" ||
+                die "tag $tag is published, but cannot fetch existing origin/$pin_branch; re-run 'codeo release $tag' to complete the plugin.sha pin"
+            PIN_HEAD=$(git -C "$root" rev-parse "origin/$pin_branch")
+            if ! verr=$(verify_pin_commit "$root" "$pin_base_sha" "$PIN_HEAD" "$tag" "$tag_sha" 2>&1); then
+                die "tag $tag is published, but remote branch origin/$pin_branch exists without an open PR and is invalid ($verr); delete origin/$pin_branch and re-run 'codeo release $tag'"
+            fi
+            ;;
+        2)
+            rel_pin_wt="$rel_tmp/pin-wt"
+            git -C "$root" worktree add -q --detach "$rel_pin_wt" "$pin_base_sha" ||
+                die "tag $tag is published, but cannot create detached worktree for $pin_branch; re-run 'codeo release $tag' to complete the plugin.sha pin"
+            run_pin_sha_in_wt "$rel_pin_wt" "$tag"
+            local st
+            st=$(git -C "$rel_pin_wt" status --porcelain)
+            if [[ -z $st ]]; then
+                die "tag $tag is published, but tools/release.sh pin-sha $tag left .codeo/config.json unchanged; re-run 'codeo release $tag' to complete the plugin.sha pin"
+            fi
+            git -C "$rel_pin_wt" add .codeo/config.json
+            git -C "$rel_pin_wt" commit -q -m "chore: pin plugin.sha for $tag" ||
+                die "tag $tag is published, but could not commit plugin.sha pin for $tag; re-run 'codeo release $tag' to complete the plugin.sha pin"
+            PIN_HEAD=$(git -C "$rel_pin_wt" rev-parse HEAD)
+            if ! verr=$(verify_pin_commit "$root" "$pin_base_sha" "$PIN_HEAD" "$tag" "$tag_sha" 2>&1); then
+                die "tag $tag is published, but generated pin commit is invalid ($verr); re-run 'codeo release $tag' to complete the plugin.sha pin"
+            fi
+            git -C "$rel_pin_wt" push -q origin "HEAD:refs/heads/$pin_branch" ||
+                die "tag $tag is published, but could not push $pin_branch to origin; re-run 'codeo release $tag' to complete the plugin.sha pin"
+            git -C "$root" worktree remove --force "$rel_pin_wt" >/dev/null 2>&1 || true
+            rel_pin_wt=""
+            git -C "$root" fetch -q origin "$pin_branch" ||
+                die "tag $tag is published, but cannot fetch pushed origin/$pin_branch; re-run 'codeo release $tag' to complete the plugin.sha pin"
+            ;;
+        *)
+            die "tag $tag is published, but cannot reach origin to check branch $pin_branch; re-run 'codeo release $tag' to complete the plugin.sha pin"
+            ;;
+    esac
+
+    local pin_body_file=$rel_tmp/pin-pr-body.md pin_pr_json=""
+    {
+        echo "Automated \`plugin.sha\` pin for published release \`$tag\` (\`$tag_sha\`) via \`codeo release\`."
+    } >"$pin_body_file"
+    pin_pr_json=$(gh api -X POST "repos/$owner/$repo/pulls" \
+        -f "title=chore: pin plugin.sha for $tag" \
+        -f "head=$pin_branch" \
+        -f "base=$base" \
+        -F "body=@$pin_body_file") ||
+        die "tag $tag is published, but could not open pin PR for $pin_branch; re-run 'codeo release $tag' to complete the plugin.sha pin"
+    PIN_PR_NUM=$(jq -r '.number // empty' <<<"$pin_pr_json")
+    PIN_PR_URL=$(jq -r '.html_url // empty' <<<"$pin_pr_json")
+    [[ -n $PIN_PR_NUM && -n $PIN_PR_URL ]] ||
+        die "tag $tag is published, but received an unexpected GitHub response when opening pin PR for $pin_branch; re-run 'codeo release $tag' to complete the plugin.sha pin"
+}
+
+# run_pin_gate <root> <base> <pin_branch> <pin_pr_num> <pin_pr_url> <pin_base_sha> <pin_head> <tag> <gate_flag>
+# Sets global PIN_GATE_SUMMARY on success.
+run_pin_gate() {
+    local root=$1 base=$2 pin_branch=$3 pin_pr_num=$4 pin_pr_url=$5 pin_base_sha=$6 pin_head=$7 tag=$8 gate_flag=$9
+    local pin_gate_log=$rel_tmp/pin-gate.log pin_gate_rc=0
+    PIN_GATE_SUMMARY=""
+    ui_spin_stop
+    if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+        set +e
+        (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
+        pin_gate_rc=${PIPESTATUS[0]}
+        set -e
+    else
+        set +e
+        (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
+        pin_gate_rc=${PIPESTATUS[0]}
+        set -e
+    fi
+    if ((pin_gate_rc == 3)); then
+        die_moved "tag $tag is published, but origin/$base or pin PR #$pin_pr_num moved during gate validation; re-run 'codeo release $tag' to complete the plugin.sha pin"
+    elif ((pin_gate_rc == 75)); then
+        die "tag $tag is published, but another codeo gate run holds the lock (exit 75); wait and re-run 'codeo release $tag' to complete the plugin.sha pin"
+    elif ((pin_gate_rc != 0)); then
+        die "tag $tag is published, but codeo gate failed for pin PR #$pin_pr_num ($pin_pr_url, exit $pin_gate_rc); fix and re-run 'codeo release $tag' to complete the plugin.sha pin"
+    fi
+    recheck_release_refs "$root" "$base" "$pin_branch" "$pin_base_sha" "$pin_head" "during pin PR gate validation" "$tag"
+    PIN_GATE_SUMMARY=$(tail -n 20 "$pin_gate_log" 2>/dev/null || true)
+}
+
+# merge_verified_pin_pr <root> <owner> <repo> <base> <tag> <tag_sha> <pin_base_sha> <pin_pr_num> <pin_pr_url> <pin_head> <shown_bypass_user>
+# Re-checks refs and bypass, posts codeo/gate success in local mode, squash-merges the pin PR, verifies
+# origin/<base>:.codeo/config.json now carries plugin.sha == tag_sha, and deletes origin/chore/pin-sha-<tag>.
+merge_verified_pin_pr() {
+    local root=$1 owner=$2 repo=$3 base=$4 tag=$5 tag_sha=$6 pin_base_sha=$7 pin_pr_num=$8 pin_pr_url=$9 pin_head=${10} shown_user=${11}
+    local pin_branch="chore/pin-sha-$tag"
+    local pin_note="tag $tag is published; resolve and re-run 'codeo release $tag' to finish pinning plugin.sha"
+    local eff_mode="" brc=0
+
+    recheck_release_refs "$root" "$base" "$pin_branch" "$pin_base_sha" "$pin_head" "before merging pin PR" "$tag"
+    eff_mode=$(read_gate_mode "$root")
+    recheck_bypass "$shown_user" "$tag" "$root" "$owner/$repo" "$base" "$pin_pr_num" "$pin_head" "$eff_mode" || brc=$?
+    if ((brc == 3)); then
+        die_moved "$BYPASS_REFUSAL"
+    elif ((brc != 0)); then
+        refuse_approved_merge "$owner/$repo" "$pin_head" "$eff_mode" "$pin_note"
+    fi
+    # Re-read base and head AFTER the bypass check so a move during the check never merges over unvalidated commits.
+    recheck_release_refs "$root" "$base" "$pin_branch" "$pin_base_sha" "$pin_head" "during the pin PR bypass check" "$tag"
+    if [[ $eff_mode == local ]]; then
+        post_gate_status "$owner/$repo" "$pin_head" success "pin plugin.sha for $tag approved and validated" ||
+            die "tag $tag is published, but could not post codeo/gate success status on pin PR #$pin_pr_num (${pin_head:0:12}); re-run 'codeo release $tag' to complete the plugin.sha pin"
+    fi
+
+    merged_sha=""
+    merge_release_pr "$root" "$owner" "$repo" "$base" "$pin_branch" "$pin_pr_num" "$pin_base_sha" "$pin_head" "$tag" "$pin_pr_url" "$eff_mode" "$shown_user" "chore: pin plugin.sha for $tag (#$pin_pr_num)" "$pin_note"
+
+    git -C "$root" fetch -q origin "$base" ||
+        die "tag $tag is published and pin PR #$pin_pr_num merged, but cannot fetch origin/$base to verify plugin.sha; re-run 'codeo release $tag'"
+    git -C "$root" merge-base --is-ancestor "$merged_sha" "origin/$base" 2>/dev/null ||
+        die "tag $tag is published, but merged pin commit ${merged_sha:0:12} is not an ancestor of origin/$base; re-run 'codeo release $tag'"
+    read_base_plugin_pin "$root" "$base" ||
+        die "tag $tag is published, but cannot read .codeo/config.json on origin/$base after merging pin PR #$pin_pr_num"
+    if [[ $PIN_BASE_REF != "$tag" || $PIN_BASE_SHA != "$tag_sha" ]]; then
+        die "tag $tag is published, but origin/$base:.codeo/config.json has plugin.ref='$PIN_BASE_REF' plugin.sha='$PIN_BASE_SHA' (expected $tag / $tag_sha); re-run 'codeo release $tag'"
+    fi
+    git -C "$root" push -q origin --delete "$pin_branch" >/dev/null 2>&1 || true
+}
+
+# cleanup_release_artifacts <root> <base> <tag> [wt]: deletes remote/local release/<tag> branch & clean worktree,
+# and fast-forwards <root> if it is cleanly checked out on <base>.
+cleanup_release_artifacts() {
+    local root=$1 base=$2 tag=$3 wt=${4:-}
+    local rel_branch="release/$tag"
+    if [[ -z $wt ]]; then
+        wt=$(find_release_worktree "$root" "$rel_branch") || wt=""
+    fi
+    git -C "$root" push -q origin --delete "$rel_branch" >/dev/null 2>&1 || true
+    if [[ -n $wt && -d $wt ]]; then
+        if [[ -z $(git -C "$wt" status --porcelain 2>/dev/null || echo dirty) ]]; then
+            git -C "$root" worktree remove "$wt" >/dev/null 2>&1 || true
+        fi
+    fi
+    git -C "$root" branch -D "$rel_branch" >/dev/null 2>&1 || true
+    local cur_branch
+    cur_branch=$(git -C "$root" branch --show-current 2>/dev/null || true)
+    if [[ $cur_branch == "$base" && -z $(git -C "$root" status --porcelain 2>/dev/null) ]]; then
+        git -C "$root" merge --ff-only -q "origin/$base" 2>/dev/null || true
+    fi
+}
+
+# run_pin_only_resume <root> <owner> <repo> <base> <tag> <tag_sha> <base_sha> <dry_run> <prepare_only> <skip_docs> <wiki_publish> <t0>
+# Completes an incomplete plugin.sha pin for an already-published tag without re-running prepare or publish.
+run_pin_only_resume() {
+    local root=$1 owner=$2 repo=$3 base=$4 tag=$5 tag_sha=$6 pin_base_sha=$7 dry_run=$8 prepare_only=$9 skip_docs=${10} wiki_publish=${11} t0=${12}
+    local pin_tot=5 pin_branch="chore/pin-sha-$tag"
+    ((!dry_run && !prepare_only)) || pin_tot=4
+    local pin_bypass_user="" eff_gate_mode="" bypass_rc=0
+
+    ui_step_done "[2/$pin_tot] version" "resuming incomplete plugin.sha pin for published $tag (${tag_sha:0:7})"
+
+    if ((dry_run)); then
+        ui_step_start "[3/$pin_tot] pin-sha" "verifying plugin.sha pin locally for $tag (dry-run)..."
+        local open_pin="" _pin_ref="" verr=""
+        PIN_PR_NUM="" PIN_PR_URL="" PIN_HEAD="" PIN_RESUMED=0
+        open_pin=$(find_open_pin_pr "$owner" "$repo" "$base" "$tag") ||
+            die "cannot query open pull requests to check for $pin_branch"
+        if [[ -n $open_pin ]]; then
+            IFS=$'\t' read -r PIN_PR_NUM _pin_ref PIN_HEAD PIN_PR_URL <<<"$open_pin"
+            git -C "$root" fetch -q origin "$pin_branch" || die "cannot fetch origin/$pin_branch for open pin PR #$PIN_PR_NUM"
+            PIN_HEAD=$(git -C "$root" rev-parse "origin/$pin_branch")
+            if ! verr=$(verify_pin_commit "$root" "$pin_base_sha" "$PIN_HEAD" "$tag" "$tag_sha" 2>&1); then
+                die "open pin PR #$PIN_PR_NUM ($PIN_PR_URL) is invalid ($verr)"
+            fi
+            PIN_RESUMED=1
+            ui_step_done "[3/$pin_tot] pin-sha" "verified open pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
+        else
+            rel_pin_wt="$rel_tmp/pin-wt"
+            git -C "$root" worktree add -q --detach "$rel_pin_wt" "$pin_base_sha" || die "cannot create detached worktree for dry-run pin check"
+            run_pin_sha_in_wt "$rel_pin_wt" "$tag"
+            git -C "$rel_pin_wt" add .codeo/config.json
+            git -C "$rel_pin_wt" commit -q -m "chore: pin plugin.sha for $tag" || die "could not commit dry-run pin check"
+            PIN_HEAD=$(git -C "$rel_pin_wt" rev-parse HEAD)
+            if ! verr=$(verify_pin_commit "$root" "$pin_base_sha" "$PIN_HEAD" "$tag" "$tag_sha" 2>&1); then
+                die "dry-run pin commit is invalid ($verr)"
+            fi
+            git -C "$root" worktree remove --force "$rel_pin_wt" >/dev/null 2>&1 || true
+            rel_pin_wt=""
+            ui_step_done "[3/$pin_tot] pin-sha" "verified locally @ ${PIN_HEAD:0:7} (dry-run; not pushed)"
+        fi
+
+        ui_step_start "[4/$pin_tot] gate" "validating pin (dry-run)..."
+        if ((PIN_RESUMED)); then
+            run_pin_gate "$root" "$base" "$pin_branch" "$PIN_PR_NUM" "$PIN_PR_URL" "$pin_base_sha" "$PIN_HEAD" "$tag" "--dry-run"
+            ui_step_done "[4/$pin_tot] gate" "PR #$PIN_PR_NUM dry-run passed"
+        else
+            PIN_GATE_SUMMARY="dry-run verified: .codeo/config.json sets plugin.ref=$tag plugin.sha=$tag_sha"
+            ui_step_done "[4/$pin_tot] gate" "dry-run verified"
+        fi
+    else
+        ui_step_start "[3/$pin_tot] pin-sha" "preparing pin PR $pin_branch for $tag..."
+        prepare_pin_pr "$root" "$owner" "$repo" "$base" "$tag" "$tag_sha" "$pin_base_sha"
+        if ((PIN_RESUMED)); then
+            ui_step_done "[3/$pin_tot] pin-sha" "resumed pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
+        else
+            ui_step_done "[3/$pin_tot] pin-sha" "opened pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
+        fi
+
+        if ((!prepare_only)); then
+            eff_gate_mode=$(read_gate_mode "$root")
+            check_bypass "$root" "$owner/$repo" "$base" "$PIN_PR_NUM" "$PIN_HEAD" "$eff_gate_mode" || bypass_rc=$?
+            case $bypass_rc in
+                0) ((!GATE_BYPASS)) || pin_bypass_user=$GATE_BYPASS_USER ;;
+                3) die_moved "pin PR #$PIN_PR_NUM head moved ($GATE_BYPASS_REASON); re-run 'codeo release $tag'" ;;
+                4) die "could not check the review bypass for pin PR #$PIN_PR_NUM: $GATE_BYPASS_REASON" ;;
+                *) die "pin PR #$PIN_PR_NUM needs a review the release cannot bypass: $GATE_BYPASS_REASON" ;;
+            esac
+        fi
+
+        ui_step_start "[4/$pin_tot] gate" "running gate validation on pin PR #$PIN_PR_NUM..."
+        run_pin_gate "$root" "$base" "$pin_branch" "$PIN_PR_NUM" "$PIN_PR_URL" "$pin_base_sha" "$PIN_HEAD" "$tag" "--no-merge"
+        ui_step_done "[4/$pin_tot] gate" "pin PR #$PIN_PR_NUM passed (--no-merge)"
+    fi
+
+    ui_spin_stop
+    echo ""
+    echo "=== Pin Summary: $tag ==="
+    echo "PR:       ${PIN_PR_URL:-(dry-run local check)}"
+    echo "Base:     $base @ ${pin_base_sha:0:12}"
+    echo "Head:     $pin_branch @ ${PIN_HEAD:0:12}"
+    echo "Tag SHA:  $tag_sha"
+    [[ -z $pin_bypass_user ]] || echo "Review:   required; will be bypassed (solo repository: $pin_bypass_user)"
+    echo ""
+    echo "--- Gate Results ---"
+    if [[ -n ${PIN_GATE_SUMMARY:-} ]]; then
+        printf '%s\n' "$PIN_GATE_SUMMARY"
+    else
+        echo "gate passed"
+    fi
+    echo "====================="
+    echo ""
+
+    if ((dry_run)); then
+        echo "codeo release: dry-run complete for plugin.sha pin of $tag; $base untouched"
+        ui_done_summary "$((SECONDS - t0))"
+        exit 0
+    fi
+
+    if ((prepare_only)); then
+        echo "codeo release: prepare-only complete for plugin.sha pin of $tag (PR #$PIN_PR_NUM: $PIN_PR_URL); $base untouched"
+        echo "codeo release: run on your interactive host terminal to approve and merge the pin PR:"
+        echo "  codeo release $tag$( ((skip_docs)) && echo ' --skip-docs' || true )"
+        ui_done_summary "$((SECONDS - t0))"
+        exit 0
+    fi
+
+    local reply
+    reply=$(confirm_interactive "codeo release: approve merge of plugin.sha pin for $tag (PR #$PIN_PR_NUM)? [y/N] ")
+    case $reply in
+        y | Y | yes | YES) ;;
+        *)
+            echo "codeo release: aborted by engineer; $base untouched (pin PR #$PIN_PR_NUM stays open at $PIN_PR_URL)" >&2
+            exit 1
+            ;;
+    esac
+
+    ui_step_start "[5/$pin_tot] merge" "merging pin PR #$PIN_PR_NUM and syncing $base..."
+    merge_verified_pin_pr "$root" "$owner" "$repo" "$base" "$tag" "$tag_sha" "$pin_base_sha" "$PIN_PR_NUM" "$PIN_PR_URL" "$PIN_HEAD" "$pin_bypass_user"
+    cleanup_release_artifacts "$root" "$base" "$tag"
+    ui_step_done "[5/$pin_tot] merge" "pinned plugin.sha for $tag to ${tag_sha:0:7} (PR #$PIN_PR_NUM)"
+
+    echo "codeo release: pinned plugin.sha for $tag to $tag_sha on $base (PR #$PIN_PR_NUM)"
+    if ((!skip_docs)) && [[ $wiki_publish == true ]]; then
+        echo "codeo release: wiki refresh: run /codeo:docs wiki from your home checkout to review and publish updated wiki pages"
+    fi
+    echo "codeo release: next steps on each host:"
+    echo "  codeo update"
+    ui_done_summary "$((SECONDS - t0))"
+    exit 0
 }
 
 main() {
@@ -575,7 +1005,7 @@ main() {
         fi
     fi
 
-    local t0=$SECONDS tot=8
+    local t0=$SECONDS tot=9
     ((!dry_run && !prepare_only)) || tot=6
     rel_tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-release-run.XXXXXX")
 
@@ -600,6 +1030,16 @@ main() {
 
     # Step 2: Version selection & resumability check
     ui_step_start "[2/$tot] version" "checking open release PRs and changelog.d/..."
+    local pin_chk_rc=0
+    check_pending_pin "$root" "$base_branch" "$want_tag" || pin_chk_rc=$?
+    case $pin_chk_rc in
+        0)
+            run_pin_only_resume "$root" "$owner" "$repo_name" "$base_branch" "$PENDING_PIN_TAG" "$PENDING_PIN_SHA" \
+                "$base_sha" "$dry_run" "$prepare_only" "$skip_docs" "$wiki_publish" "$t0"
+            ;;
+        1) die "cannot reach origin to check for published tag $PIN_BASE_REF" ;;
+        2) ;;
+    esac
     local open_pr="" pr_num="" pr_ref="" pr_head="" pr_url="" tag="" resumed=0
     open_pr=$(find_open_release_pr "$owner" "$repo_name" "$base_branch" "$want_tag") ||
         die "cannot query open pull requests for $owner/$repo_name from GitHub"
@@ -893,6 +1333,7 @@ main() {
     echo "Tree:     $verified_tree"
     echo "Pins:     $pins_summary"
     echo "Docs:     $( ((skip_docs)) && echo skipped || echo checked )"
+    echo "Pin SHA:  follow-up PR chore/pin-sha-$tag will pin plugin.sha after publish"
     [[ -z $bypass_user ]] || echo "Review:   required; will be bypassed (solo repository: $bypass_user)"
     echo ""
     echo "--- Gate Results ---"
@@ -944,7 +1385,7 @@ main() {
     [[ -z $qa_out ]] || echo "$qa_out"
 
     local reply
-    reply=$(confirm_interactive "codeo release: approve merge and publish of $tag (PR #$pr_num)? [y/N] ")
+    reply=$(confirm_interactive "codeo release: approve merge, publish, and plugin.sha pin of $tag (PR #$pr_num)? [y/N] ")
     case $reply in
         y | Y | yes | YES) ;;
         *)
@@ -969,34 +1410,32 @@ main() {
     # Re-read base and head AFTER the bypass check so a move during the check never merges over unvalidated commits.
     recheck_release_refs "$root" "$base_branch" "$branch" "$base_sha" "$pr_head" "during the bypass check" "$tag"
     if [[ $eff_gate_mode == local ]]; then
-        gh api -X POST "repos/$owner/$repo_name/statuses/$pr_head" \
-            -f state=success \
-            -f context="codeo/gate" \
-            -f description="release $tag approved and validated" >/dev/null ||
+        post_gate_status "$owner/$repo_name" "$pr_head" success "release $tag approved and validated" ||
             die "could not post codeo/gate success status on ${pr_head:0:12}; nothing merged"
     fi
 
     merged_sha=""
     merge_release_pr "$root" "$owner" "$repo_name" "$base_branch" "$branch" "$pr_num" "$base_sha" "$pr_head" "$tag" "$pr_url" "$eff_gate_mode" "$bypass_user"
+    local release_sha=$merged_sha
 
     git -C "$root" fetch -q origin "$base_branch" || die "cannot fetch origin/$base_branch after merge"
-    git -C "$root" merge-base --is-ancestor "$merged_sha" "origin/$base_branch" 2>/dev/null ||
-        die "merged commit ${merged_sha:0:12} is not an ancestor of origin/$base_branch; aborting publish"
+    git -C "$root" merge-base --is-ancestor "$release_sha" "origin/$base_branch" 2>/dev/null ||
+        die "merged commit ${release_sha:0:12} is not an ancestor of origin/$base_branch; aborting publish"
     local merged_tree
-    merged_tree=$(git -C "$root" rev-parse "$merged_sha^{tree}")
+    merged_tree=$(git -C "$root" rev-parse "$release_sha^{tree}")
     [[ $merged_tree == "$verified_tree" ]] ||
-        die "merged commit ${merged_sha:0:12} tree ($merged_tree) differs from gated tree ($verified_tree); aborting publish"
-    ui_step_done "[6/$tot] merge" "merged PR #$pr_num at ${merged_sha:0:7}"
+        die "merged commit ${release_sha:0:12} tree ($merged_tree) differs from gated tree ($verified_tree); aborting publish"
+    ui_step_done "[6/$tot] merge" "merged PR #$pr_num at ${release_sha:0:7}"
 
-    # Step 7: Tag, publish GitHub Release, and verify assets via tools/release.sh at $merged_sha (never a stale $root copy)
+    # Step 7: Tag, publish GitHub Release, and verify assets via tools/release.sh at $release_sha (never a stale $root copy)
     ui_step_start "[7/$tot] publish" "publishing $tag and verifying assets..."
     local pub_log=$rel_tmp/publish.log pub_rc=0
     if [[ -n ${CODEO_RELEASE_TOOL_CMD:-} ]]; then
-        (cd "$root" && "$CODEO_RELEASE_TOOL_CMD" publish "$tag" --commit "$merged_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
+        (cd "$root" && "$CODEO_RELEASE_TOOL_CMD" publish "$tag" --commit "$release_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
     else
         rel_pub_wt="$rel_tmp/pub-wt"
-        git -C "$root" worktree add -q --detach "$rel_pub_wt" "$merged_sha" || die "cannot create detached checkout of $merged_sha for publish"
-        (cd "$rel_pub_wt" && bash "$rel_pub_wt/tools/release.sh" publish "$tag" --commit "$merged_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
+        git -C "$root" worktree add -q --detach "$rel_pub_wt" "$release_sha" || die "cannot create detached checkout of $release_sha for publish"
+        (cd "$rel_pub_wt" && bash "$rel_pub_wt/tools/release.sh" publish "$tag" --commit "$release_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
         git -C "$root" worktree remove --force "$rel_pub_wt" >/dev/null 2>&1 || true
         rel_pub_wt=""
     fi
@@ -1005,25 +1444,45 @@ main() {
         cat "$pub_log" >&2
         die "tools/release.sh publish $tag failed"
     fi
-    ui_step_done "[7/$tot] publish" "published $tag at ${merged_sha:0:7}"
+    ui_step_done "[7/$tot] publish" "published $tag at ${release_sha:0:7}"
 
-    # Step 8: Cleanup (remote branch, worktree, fast-forward home checkout) & post-publish wiki hand-off
-    ui_step_start "[8/$tot] cleanup" "cleaning release branch/worktree and syncing home..."
-    git -C "$root" push -q origin --delete "$branch" >/dev/null 2>&1 || true
-    if [[ -n $wt && -d $wt ]]; then
-        if [[ -z $(git -C "$wt" status --porcelain 2>/dev/null || echo dirty) ]]; then
-            git -C "$root" worktree remove "$wt" >/dev/null 2>&1 || true
-        fi
+    # Step 8: Pin plugin.sha on $base_branch via a gated follow-up PR (covered by the single release approval)
+    ui_step_start "[8/$tot] pin-sha" "pinning plugin.sha for $tag on $base_branch..."
+    local pub_tag_sha="" tag_res_rc=0 pin_base_sha="" pin_pr_num=""
+    pub_tag_sha=$(resolve_origin_tag_sha "$root" "$tag") || tag_res_rc=$?
+    if ((tag_res_rc != 0)); then
+        die "tag $tag publish finished, but origin does not list refs/tags/$tag; check the tag and re-run 'codeo release $tag' to finish pinning plugin.sha"
     fi
-    git -C "$root" branch -D "$branch" >/dev/null 2>&1 || true
-    local cur_branch
-    cur_branch=$(git -C "$root" branch --show-current 2>/dev/null || true)
-    if [[ $cur_branch == "$base_branch" && -z $(git -C "$root" status --porcelain 2>/dev/null) ]]; then
-        git -C "$root" merge --ff-only -q "origin/$base_branch" 2>/dev/null || true
+    [[ $pub_tag_sha == "$release_sha" ]] ||
+        die "tag $tag on origin resolves to ${pub_tag_sha:0:12}, not merged release commit ${release_sha:0:12}; inspect the tag before pinning plugin.sha"
+    git -C "$root" fetch -q origin "$base_branch" --tags ||
+        die "tag $tag is published, but cannot fetch origin/$base_branch to pin plugin.sha; re-run 'codeo release $tag'"
+    pin_base_sha=$(git -C "$root" rev-parse "origin/$base_branch")
+    read_base_plugin_pin "$root" "$base_branch" ||
+        die "tag $tag is published, but cannot read .codeo/config.json on origin/$base_branch; re-run 'codeo release $tag'"
+    if [[ $PIN_BASE_REF == "$tag" && $PIN_BASE_SHA == "$pub_tag_sha" ]]; then
+        ui_step_done "[8/$tot] pin-sha" "plugin.sha already pinned to ${pub_tag_sha:0:7}"
+    else
+        [[ $PIN_BASE_REF == "$tag" ]] ||
+            die "tag $tag is published, but origin/$base_branch:.codeo/config.json has plugin.ref='$PIN_BASE_REF' (expected $tag); inspect $base_branch and pin plugin.sha manually"
+        local pin_branch="chore/pin-sha-$tag"
+        prepare_pin_pr "$root" "$owner" "$repo_name" "$base_branch" "$tag" "$pub_tag_sha" "$pin_base_sha"
+        pin_pr_num=$PIN_PR_NUM
+        run_pin_gate "$root" "$base_branch" "$pin_branch" "$PIN_PR_NUM" "$PIN_PR_URL" "$pin_base_sha" "$PIN_HEAD" "$tag" "--no-merge"
+        merge_verified_pin_pr "$root" "$owner" "$repo_name" "$base_branch" "$tag" "$pub_tag_sha" "$pin_base_sha" "$PIN_PR_NUM" "$PIN_PR_URL" "$PIN_HEAD" "$bypass_user"
+        ui_step_done "[8/$tot] pin-sha" "pinned plugin.sha to ${pub_tag_sha:0:7} (PR #$pin_pr_num)"
     fi
-    ui_step_done "[8/$tot] cleanup" "cleaned $branch and fast-forwarded $base_branch"
 
-    echo "codeo release: published $tag at $merged_sha (PR #$pr_num)"
+    # Step 9: Cleanup (remote branch, worktree, fast-forward home checkout) & post-publish wiki hand-off
+    ui_step_start "[9/$tot] cleanup" "cleaning release branch/worktree and syncing home..."
+    cleanup_release_artifacts "$root" "$base_branch" "$tag" "$wt"
+    ui_step_done "[9/$tot] cleanup" "cleaned $branch and fast-forwarded $base_branch"
+
+    if [[ -n $pin_pr_num ]]; then
+        echo "codeo release: published $tag at $release_sha (PR #$pr_num); pinned plugin.sha (PR #$pin_pr_num)"
+    else
+        echo "codeo release: published $tag at $release_sha (PR #$pr_num)"
+    fi
     if ((!skip_docs)) && [[ $wiki_publish == true ]]; then
         if [[ -n ${CODEO_RELEASE_WIKI_CMD:-} ]]; then
             warn_override CODEO_RELEASE_WIKI_CMD "$CODEO_RELEASE_WIKI_CMD"
