@@ -23,6 +23,12 @@ source "$plugin_root/lib/version.sh"
 source "$plugin_root/lib/ui.sh"
 # shellcheck source=../lib/gate-bypass.sh
 source "$plugin_root/lib/gate-bypass.sh"
+# shellcheck source=../lib/time.sh
+source "$plugin_root/lib/time.sh"
+# shellcheck source=../lib/gate-user.sh
+source "$plugin_root/lib/gate-user.sh"
+# shellcheck source=../lib/gate-app.sh
+source "$plugin_root/lib/gate-app.sh"
 
 version_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
 date_re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
@@ -318,9 +324,56 @@ find_open_pin_pr() {
         <<<"$json"
 }
 
+rel_app_id=""
+
+# read_gate_app_id <root> <base>: prints gate.appId from origin/<base>:.codeo/config.json (empty when unset),
+# or dies if present and not a positive integer.
+read_gate_app_id() {
+    local root=$1 base=$2 raw="" cfg=$rel_tmp/app-base-config.json
+    git -C "$root" show "origin/$base:.codeo/config.json" >"$cfg" 2>/dev/null || { rm -f "$cfg"; return 0; }
+    raw=$(jq -r 'if (.gate | type) == "object" and (.gate | has("appId")) and .gate.appId != null then
+        if (.gate.appId | type) == "number" and (.gate.appId | floor) == .gate.appId and .gate.appId >= 1 then (.gate.appId | tostring)
+        else "BAD" end
+      else "" end' "$cfg" 2>/dev/null) || raw=BAD
+    rm -f "$cfg"
+    [[ $raw != BAD ]] || die "gate.appId in origin/$base:.codeo/config.json must be a positive integer"
+    printf '%s' "$raw"
+}
+
+# init_release_gate_app <root> <owner/repo> <base> <eff_mode>: when eff_mode is local and gate.appId is set,
+# validates the App private key and mints/verifies an installation access token upfront (fail closed, no
+# operator fallback). When eff_mode != local or gate.appId is unset, resets App state and reads no key.
+init_release_gate_app() {
+    local root=$1 full_repo=$2 base=$3 mode=$4
+    rel_app_id=""
+    if [[ $mode != local ]]; then
+        gate_app_reset
+        return 0
+    fi
+    rel_app_id=$(read_gate_app_id "$root" "$base")
+    if [[ -z $rel_app_id ]]; then
+        gate_app_reset
+        return 0
+    fi
+    if ! gate_app_init "$rel_app_id" "$full_repo" "$root"; then
+        die "$GATE_APP_ERR; stopping before suites or merge (no status posted)"
+    fi
+}
+
 # post_gate_status <owner/repo> <sha> <state> <description>: single place posting codeo/gate commit statuses.
 post_gate_status() {
     local full_repo=$1 sha=$2 state=$3 desc=${4:0:140}
+    if [[ -n ${rel_app_id:-} ]]; then
+        if [[ ${_GATE_APP_ID:-} != "$rel_app_id" ]]; then
+            echo "codeo release: GitHub App $rel_app_id token is not initialized (refusing operator fallback)" >&2
+            return 1
+        fi
+        if ! gate_app_post_status "$full_repo" "$sha" "$state" "codeo/gate" "$desc"; then
+            echo "codeo release: $GATE_APP_ERR" >&2
+            return 1
+        fi
+        return 0
+    fi
     gh api -X POST "repos/$full_repo/statuses/$sha" \
         -f "state=$state" \
         -f context="codeo/gate" \
@@ -724,6 +777,7 @@ merge_verified_pin_pr() {
 
     recheck_release_refs "$root" "$base" "$pin_branch" "$pin_base_sha" "$pin_head" "before merging pin PR" "$tag"
     eff_mode=$(read_gate_mode "$root")
+    init_release_gate_app "$root" "$owner/$repo" "$base" "$eff_mode"
     recheck_bypass "$shown_user" "$tag" "$root" "$owner/$repo" "$base" "$pin_pr_num" "$pin_head" "$eff_mode" || brc=$?
     if ((brc == 3)); then
         die_moved "$BYPASS_REFUSAL"
@@ -833,6 +887,7 @@ run_pin_only_resume() {
 
         if ((!prepare_only)); then
             eff_gate_mode=$(read_gate_mode "$root")
+            init_release_gate_app "$root" "$owner/$repo" "$base" "$eff_gate_mode"
             check_bypass "$root" "$owner/$repo" "$base" "$PIN_PR_NUM" "$PIN_HEAD" "$eff_gate_mode" || bypass_rc=$?
             case $bypass_rc in
                 0) ((!GATE_BYPASS)) || pin_bypass_user=$GATE_BYPASS_USER ;;
@@ -1222,6 +1277,7 @@ main() {
     local eff_gate_mode="" bypass_user="" bypass_rc=0
     if ((!dry_run && !prepare_only)); then
         eff_gate_mode=$(read_gate_mode "$root")
+        init_release_gate_app "$root" "$owner/$repo_name" "$base_branch" "$eff_gate_mode"
         check_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" || bypass_rc=$?
         case $bypass_rc in
             0) ((!GATE_BYPASS)) || bypass_user=$GATE_BYPASS_USER ;;
@@ -1400,6 +1456,7 @@ main() {
 
     # The mode may have changed while the release waited; the statuses and the merge follow the current one.
     eff_gate_mode=$(read_gate_mode "$root")
+    init_release_gate_app "$root" "$owner/$repo_name" "$base_branch" "$eff_gate_mode"
     bypass_rc=0
     recheck_bypass "$bypass_user" "$tag" "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" || bypass_rc=$?
     if ((bypass_rc == 3)); then

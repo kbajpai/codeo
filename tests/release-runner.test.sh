@@ -110,6 +110,7 @@ set -euo pipefail
 logdir=${STUB_LOGDIR:?}
 origin=${STUB_ORIGIN:?}
 echo "gh $*" >>"$logdir/gh.log"
+printf 'TOKEN=%s ARGS=%s\n' "${GH_TOKEN:-<none>}" "$*" >>"$logdir/gh-tokens.log"
 if [[ "${1:-}" == "auth" && "${2:-}" == "status" ]]; then
     echo "Logged in to github.com as testuser"
     exit 0
@@ -175,7 +176,7 @@ if [[ "${1:-}" == "api" ]]; then
                 esac
                 shift 2
                 ;;
-            --jq) shift 2 ;;
+            --jq|-H|--header|--input) shift 2 ;;
             -*) shift ;;
             *) [[ -z $endpoint ]] && endpoint=$1; shift ;;
         esac
@@ -288,7 +289,41 @@ if [[ "${1:-}" == "api" ]]; then
             echo "{\"number\":$pr_num,\"html_url\":\"https://github.com/kbajpai/codeo/pull/$pr_num\",\"head\":{\"ref\":\"$head_arg\"}}"
             exit 0
             ;;
+        "GET repos/"*"/installation")
+            if [[ -n ${STUB_APP_INST_404:-} ]]; then
+                echo "gh: Not Found (HTTP 404)" >&2
+                exit 1
+            fi
+            printf '{"id":8001,"app_id":%s,"permissions":{"statuses":"write"}}\n' "${STUB_APP_ID:-42424}"
+            exit 0
+            ;;
+        "POST app/installations/"*"/access_tokens")
+            if [[ -n ${STUB_APP_PERM_422:-} ]]; then
+                echo "gh: The permissions requested are not granted to this installation. (HTTP 422)" >&2
+                exit 1
+            fi
+            mint_n=0
+            [[ ! -f "$logdir/app-mint-count" ]] || mint_n=$(cat "$logdir/app-mint-count")
+            mint_n=$((mint_n + 1))
+            printf '%s\n' "$mint_n" >"$logdir/app-mint-count"
+            ttl=3600
+            if ((mint_n == 1)) && [[ -n ${STUB_APP_TTL:-} ]]; then
+                ttl=$STUB_APP_TTL
+            fi
+            exp_iso=$(jq -nr --argjson e "$(($(date +%s) + ttl))" '$e | todateiso8601')
+            perm="write"
+            [[ -z ${STUB_APP_PERM_READ:-} ]] || perm="read"
+            printf '{"token":"ghs_rel_app_tok_%s","expires_at":"%s","permissions":{"statuses":"%s"}}\n' "$mint_n" "$exp_iso" "$perm"
+            exit 0
+            ;;
         "POST repos/"*"/statuses/"*)
+            if [[ -n ${STUB_APP_STATUS_401_ON_PIN:-} && -f "$logdir/status-seen-once" && ! -f "$logdir/status-401-fired" ]]; then
+                : >"$logdir/status-401-fired"
+                echo "gh: Bad credentials (HTTP 401)" >&2
+                exit 1
+            fi
+            : >"$logdir/status-seen-once"
+            printf 'TOKEN=%s ENDPOINT=%s\n' "${GH_TOKEN:-<none>}" "$endpoint" >>"$logdir/status-tokens.log"
             echo "{\"state\":\"success\"}"
             exit 0
             ;;
@@ -1159,6 +1194,89 @@ STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v
 assert_eq "solo pin resume rc" 0 "$rc"
 assert_contains "Pin Summary records bypass" "Review:   required; will be bypassed (solo repository: alice)" "$out"
 assert_contains "merged solo pin PR" "PUT repos/kbajpai/codeo/pulls/778/merge" "$(cat "$logdir/gh.log")"
+
+# --- Case 25 (#689): gate.appId posts release + pin statuses with App token only; other calls keep operator login ---
+case_name="gate_appid_posts_release_and_pin_statuses_with_app_token_only"
+make_fixture c689_app_ok 1.9.0 "- Added feature (#689)." false
+jq '.gate.appId = 42424' "$work/.codeo/config.json" >"$work/.codeo/config.tmp"
+mv "$work/.codeo/config.tmp" "$work/.codeo/config.json"
+git -C "$work" add .codeo/config.json
+git -C "$work" commit -qm "enable gate.appId"
+git -C "$work" push -q origin main
+rel_key_dir="$scratch/rel-key-vault"
+mkdir -p "$rel_key_dir"
+chmod 700 "$rel_key_dir"
+rel_key="$rel_key_dir/app.pem"
+openssl genrsa 2048 >"$rel_key" 2>/dev/null
+chmod 600 "$rel_key"
+CODEO_GATE_APP_KEY_FILE="$rel_key" GH_TOKEN="ghp_rel_operator" CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "app release rc" 0 "$rc"
+assert_eq "two statuses posted" "2" "$(wc -l <"$logdir/status-tokens.log" | tr -d ' ')"
+assert_contains "statuses used app tok" "TOKEN=ghs_rel_app_tok_1" "$(cat "$logdir/status-tokens.log")"
+assert_not_contains "statuses never used op tok" "ghp_rel_operator" "$(cat "$logdir/status-tokens.log")"
+other_rel_calls=$(grep -v -E 'repos/kbajpai/codeo/statuses/|repos/kbajpai/codeo/installation|app/installations/' "$logdir/gh-tokens.log" || true)
+assert_contains "merge kept op tok" "TOKEN=ghp_rel_operator ARGS=api -X PUT repos/kbajpai/codeo/pulls/777/merge" "$other_rel_calls"
+assert_contains "pin merge kept op tok" "TOKEN=ghp_rel_operator ARGS=api -X PUT repos/kbajpai/codeo/pulls/778/merge" "$other_rel_calls"
+assert_not_contains "other calls never got app tok" "ghs_rel_app_tok_" "$other_rel_calls"
+assert_not_contains "err hides key path" "$rel_key_dir" "$err"
+assert_not_contains "out hides key path" "$rel_key_dir" "$out"
+
+# --- Case 26 (#689): release refreshes App token on long run / 401 before pin status ---
+case_name="gate_appid_refreshes_expired_token_on_pin_status"
+make_fixture c689_app_refresh 1.9.0 "- Added feature (#689)." false
+jq '.gate.appId = 42424' "$work/.codeo/config.json" >"$work/.codeo/config.tmp"
+mv "$work/.codeo/config.tmp" "$work/.codeo/config.json"
+git -C "$work" add .codeo/config.json
+git -C "$work" commit -qm "enable gate.appId"
+git -C "$work" push -q origin main
+STUB_APP_STATUS_401_ON_PIN=1 CODEO_GATE_APP_KEY_FILE="$rel_key" GH_TOKEN="ghp_rel_operator" CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "refresh release rc" 0 "$rc"
+assert_contains "release status used tok 1" "TOKEN=ghs_rel_app_tok_1" "$(head -n 1 "$logdir/status-tokens.log")"
+assert_contains "pin status refreshed to tok 2" "TOKEN=ghs_rel_app_tok_2" "$(tail -n 1 "$logdir/status-tokens.log")"
+
+# --- Case 27 (#689): unusable App token cases stop release before suites or merge with zero fallback ---
+case_name="gate_appid_unusable_token_stops_before_suites_or_merge"
+rel_bad_0644="$rel_key_dir/wide.pem"
+cp "$rel_key" "$rel_bad_0644"
+chmod 644 "$rel_bad_0644"
+for spec in \
+    "missing|$rel_key_dir/missing.pem|private key file not found" \
+    "wide_0644|$rel_bad_0644|group or other permissions" \
+    "not_installed|$rel_key|not installed" \
+    "no_perm|$rel_key|lacks statuses:write permission"; do
+    IFS='|' read -r sub kfile want_cause <<<"$spec"
+    make_fixture "c689_bad_$sub" 1.9.0 "- Added feature (#689)." false
+    jq '.gate.appId = 42424' "$work/.codeo/config.json" >"$work/.codeo/config.tmp"
+    mv "$work/.codeo/config.tmp" "$work/.codeo/config.json"
+    git -C "$work" add .codeo/config.json
+    git -C "$work" commit -qm "enable gate.appId"
+    git -C "$work" push -q origin main
+    case $sub in
+        not_installed)
+            STUB_APP_INST_404=1 CODEO_GATE_APP_KEY_FILE="$kfile" GH_TOKEN="ghp_rel_operator" CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+            ;;
+        no_perm)
+            STUB_APP_PERM_422=1 CODEO_GATE_APP_KEY_FILE="$kfile" GH_TOKEN="ghp_rel_operator" CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+            ;;
+        *)
+            CODEO_GATE_APP_KEY_FILE="$kfile" GH_TOKEN="ghp_rel_operator" CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+            ;;
+    esac
+    assert_eq "$sub rc" 1 "$rc"
+    assert_contains "$sub cause" "$want_cause" "$err"
+    assert_not_contains "$sub hides key path" "$rel_key_dir" "$err"
+    assert_not_contains "$sub no gate run" "gate run" "$(cat "$logdir/gate.log" 2>/dev/null || true)"
+    assert_not_contains "$sub no merge" "/merge" "$(cat "$logdir/gh.log" 2>/dev/null || true)"
+    assert_eq "$sub zero statuses" "" "$(cat "$logdir/status-tokens.log" 2>/dev/null || true)"
+done
+
+# --- Case 28 (#689): gate.appId unset reads no key and posts with operator login ---
+case_name="gate_appid_unset_reads_no_key_in_release"
+make_fixture c689_unset 1.9.0 "- Added feature (#689)." false
+CODEO_GATE_APP_KEY_FILE="/nonexistent/must-not-read.pem" GH_TOKEN="ghp_rel_operator" CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.10.0
+assert_eq "unset appId release rc" 0 "$rc"
+[[ ! -e "$logdir/app-mint-count" ]] || fail "minted token when gate.appId unset"
+assert_contains "operator token used" "TOKEN=ghp_rel_operator" "$(cat "$logdir/status-tokens.log")"
 
 if ((failures > 0)); then
     exit 1
