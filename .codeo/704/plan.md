@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Q1 and Q2 are answered. The draft is at the review gate, in `.codeo/704/plan-draft.md` (not committed),
-waiting for approve, request changes or reject.
+The plan is approved: `docs/plans/2026-12-27-gate-container-checkout-704.md`. Checking the footprint.
 
 ## Questions
 
@@ -88,6 +87,15 @@ Calls made without asking; say so in an answer if any is wrong.
   refs/codeo-gate/* refs."
 - Not looked at: gatekeepers whose UID is not 1000, and repositories that use SHA-256 objects
   beyond passing the gatekeeper's object format to `git init`.
+
+### Footprint
+
+```
+files:      scripts/gate.sh, tests/gate-suites.test.sh, tests/gate-container-real.sh, docs/gate.md, changelog.d/**, docs/plans/2026-12-27-gate-container-checkout-704.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #701 — docs/gate.md (Q2)
+```
 
 ## Outcome
 
