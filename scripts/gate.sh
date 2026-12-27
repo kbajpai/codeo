@@ -1946,6 +1946,11 @@ gate_run_host_suite() {
 # so <dir>/.git names nothing outside <dir>; FETCH_HEAD and the reflogs would name the source, so they go.
 gate_suite_checkout() {
     local dir=$1 fmt
+    # git init would adopt a leftover, and its config, which a container could have written
+    if [[ -e $dir || -L $dir ]]; then
+        echo "cannot remove the old checkout at $dir" >&2
+        return 1
+    fi
     fmt=$(git rev-parse --show-object-format) &&
         git update-ref refs/codeo-gate/base "$BASE_SHA" &&
         git update-ref refs/codeo-gate/trial "$TRIAL_SHA" &&

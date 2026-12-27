@@ -746,6 +746,39 @@ t_container_checkouts_are_removed() {
     unset CONTAINER_PROBE
 }
 
+t_container_checkout_that_cannot_be_removed_is_refused() {
+    container_setup main
+    gate_pr 7 "api/main.py=ok"
+    local real_git real_rm old=$work/.git/codeo/gate/trial-7-api
+    real_git=$(PATH=$gate_path command -v git)
+    real_rm=$(PATH=$gate_path command -v rm)
+    echo true >"$scratch/probe.sh"
+    # what a killed run or other-uid files leave: a checkout that rm cannot take away
+    mkdir -p "${old%/*}"
+    git init -q "$old"
+    cat >"$stubs/rm" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+    [[ \$a == */trial-7-api ]] && exit 1
+done
+exec "$real_rm" "\$@"
+EOF
+    cat >"$stubs/git" <<EOF
+#!/usr/bin/env bash
+[[ \$1 == -C && \$2 == */trial-7-api ]] && echo "\$*" >>"$scratch/git-in-old"
+exec "$real_git" "\$@"
+EOF
+    chmod +x "$stubs/rm" "$stubs/git"
+    CONTAINER_PROBE=$scratch/probe.sh gate_run run 7
+    "$real_rm" -f "$stubs/rm" "$stubs/git"
+    assert_eq "rc" 4 "$rc"
+    assert_contains "says why" "codeo gate: cannot prepare isolated checkout for container suite \"api\": cannot remove the old checkout at " "$err"
+    assert_contains "names the directory" "/codeo/gate/trial-7-api" "$err"
+    assert_eq "no git inside the old checkout" "" "$(cat "$scratch/git-in-old" 2>/dev/null)"
+    assert_lacks "label kept" "--remove-label" "$(gh_writes)"
+    assert_lacks "not merged" "pr merge" "$(gh_writes)"
+}
+
 cases=(
     t_gate_has_no_hardcoded_codeo_checks
     t_adopted_repo_uses_plugin_qc_verdict_without_repo_copy
@@ -754,6 +787,7 @@ cases=(
     t_container_suite_has_a_self_contained_checkout
     t_container_checkout_failure_is_infrastructure
     t_container_checkouts_are_removed
+    t_container_checkout_that_cannot_be_removed_is_refused
     t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak
     t_gate_fails_closed_on_bad_suites_schema_and_build_precedence
     t_host_suites_isolate_trial_wt_between_suites
