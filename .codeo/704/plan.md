@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-The plan is approved: `docs/plans/2026-12-27-gate-container-checkout-704.md`. The footprint check
-raised Q3 and Q4 (overlaps with #701). The hand-off waits for them.
+Planned and approved; no question is open. Next step: `/codeo:implement`, once the plan file is committed.
 
 ## Questions
 
@@ -112,6 +111,29 @@ Calls made without asking; say so in an answer if any is wrong.
 - Not looked at: gatekeepers whose UID is not 1000, and repositories that use SHA-256 objects
   beyond passing the gatekeeper's object format to `git init`.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-27-gate-container-checkout-704.md`, approved by the engineer on 2026-12-27.
+Shape: a scoped implementation plan of five tasks; no reference document.
+
+**Decided**
+
+- A local container suite gets a repository of its own (`git init` plus a fetch from the gatekeeper's
+  git directory), shaped as `scripts/gate-linux.sh` builds one, with full history.
+- `.git/logs` and `FETCH_HEAD` are removed: they would name the gatekeeper's path.
+- One removal helper uses `rm -rf` for checkouts and still removes legacy linked worktrees; the gate
+  never runs `git` inside a suite's checkout once a container has had it.
+- The real-Docker criterion is proved by `tests/gate-container-real.sh`, run once on a gatekeeper (Q1).
+  An unrelated container-only suite failure is filed as its own issue.
+- Accepted limit: a repository that uses Git LFS stops with exit 4; `docs/gate.md` says LFS content is
+  not available.
+
+**Rejected:** a bundle or `git clone --local`; a shallow copy; running the Docker check by hand or
+deferring it to #701; a per-repository `build` step that makes a repository inside the container.
+
+**Documentation:** `docs/gate.md` ("What runs from where" and the exit-4 row); `changelog.d/704.md`.
+
+
 ### Footprint
 
 ```
@@ -121,12 +143,9 @@ exclusive:  none
 sequenced:  beside #701 — docs/gate.md (Q2); beside #701 — changelog.d/** matches changelog.d/701.md by pattern only (Q3); beside #701 — docs/gate.md, #704 lands first (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-27 — Q1-Q2 raised · cost: codeo 1.13.1 · 2m · fable-5-2 100k in + 705k cached / 13k out · time: model 2m09s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m17s · on linux-aarch64
 - 2026-12-27 — Q1-Q2 answered; draft presented for approval · cost: codeo 1.13.1 · 10m · fable-5-2 104k in + 824k cached / 13k out · sonnet-5-6 133k in + 407k cached / 25k out · time: model 4m56s · tools 1m09s · network 0m02s · engineer 3m45s · idle 0m00s · wall 9m52s · on linux-aarch64
 - 2026-12-27 — plan approved and saved; Q3-Q4 raised · cost: codeo 1.13.1 · 61m · fable-5-2 104k in + 824k cached / 13k out · sonnet-5-6 154k in + 1.4M cached / 31k out · time: model 5m23s · tools 1m11s · network 0m09s · engineer 54m32s · idle 0m00s · wall 61m15s · on linux-aarch64
+- 2026-12-27 — planned: docs/plans/2026-12-27-gate-container-checkout-704.md · cost: codeo 1.13.1 · 67m · fable-5-2 104k in + 824k cached / 13k out · sonnet-5-6 157k in + 1.8M cached / 33k out · time: model 5m40s · tools 1m11s · network 0m17s · engineer 60m02s · idle 0m00s · wall 67m10s · on linux-aarch64
