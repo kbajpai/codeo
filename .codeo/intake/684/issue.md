@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #684 — issue
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 
 ## Where this stands
 
-Q1-Q2 answered. Draft presented for approval; not filed.
+Q1-Q2 answered. Filed as #684, approved by the engineer.
 
 ## Questions
 
