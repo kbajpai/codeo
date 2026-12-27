@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #704 — issue
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 
 ## Where this stands
 
-Draft ready at the review gate; waiting for the engineer's approval. No question is open.
+Filed as https://github.com/kbajpai/codeo/issues/704. No question is open.
 
 ## Questions
 
@@ -117,8 +117,9 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+Filed #704 (https://github.com/kbajpai/codeo/issues/704) with `bug` and `priority: blocker`, approved by the engineer.
 
 ## Log
 
 - 2026-12-27 — draft prepared for the review gate · cost: codeo 1.13.1 · 2m · opus-5-6 156k in + 479k cached / 6k out
+- 2026-12-27 — filed #704 · cost: codeo 1.13.1 · 8m · opus-5-6 160k in + 655k cached / 9k out · sonnet-5-6 54k in + 128k cached / 1k out
