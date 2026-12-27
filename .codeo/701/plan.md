@@ -9,7 +9,7 @@
 ## Where this stands
 
 Planned and approved: `docs/plans/701-gate-run-linux-suites-in-container.md`. Implementation is
-blocked at Task 1 until the `gate.sh` fix in `## Notes` is filed, released and pinned.
+blocked at Task 1 until #704 (the `gate.sh` fix) is released and pinned.
 
 ## Questions
 
@@ -116,8 +116,8 @@ On spark.lan, the user is kbajpai, id -u prints 1000 (id -g is 1000), and docker
   is left as it is: the issue scopes the sync to this repository's own file.
 - No other workflow is in flight (`inflight.sh --except 701`), so no overlap question is raised.
 
-- Follow-up to file (not yet an issue; the role check refused `/codeo:issue` in this container, so
-  file it from `codeo-home`): **fix(gate): give local container suites a self-contained git
+- Follow-up filed as #704 (from `codeo-home`, confirmed 2026-12-27; the role check had refused
+  `/codeo:issue` in this container): **fix(gate): give local container suites a self-contained git
   checkout.** `gate_run_container_suite` (`scripts/gate.sh`) mounts a linked worktree whose `.git`
   names an unmounted gatekeeper path, so `git` fails inside the container. Build the checkout as
   `scripts/gate-linux.sh` does (`git init`, fetch base and trial, set `origin/<base>`), with tests
