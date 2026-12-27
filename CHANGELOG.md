@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.13.1 — 2026-12-27
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- Fail over across all remaining healthy Linux pool workers on infrastructure errors (`exit 3`, `124`, `137`, or `255`) when `gate.linuxHost` is `"pool"` (`codeo-pool.sh pick --linux-worker --format target --all`, `scripts/gate.sh`, `docs/gate.md`): keeps parallel `gate.macHost` suites running across Linux retries, never retries genuine PR suite failures, and surfaces the skipped worker's sanitized error reason and `linux.log` tail during both pool failover and `gate.linuxMode: "optional"` fallback (#699).
+
 ## v1.13.0 — 2026-12-27
 
 Config schema: 1 (unchanged)
