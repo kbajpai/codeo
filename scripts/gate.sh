@@ -1944,6 +1944,8 @@ gate_run_host_suite() {
 # gate_suite_checkout <dir>: a complete repository of its own at <dir>, shaped as gate-linux.sh shapes one:
 # TRIAL_SHA detached, origin/<base> at BASE_SHA, origin/HEAD on it. Fetched, never linked or cloned --local,
 # so <dir>/.git names nothing outside <dir>; FETCH_HEAD and the reflogs would name the source, so they go.
+# upload-pack refuses lazy fetches by default, which fails on a partial-clone gatekeeper; the source is the
+# gatekeeper's own repository, so letting it fetch its missing objects is safe.
 gate_suite_checkout() {
     local dir=$1 fmt
     # git init would adopt a leftover, and its config, which a container could have written
@@ -1956,7 +1958,8 @@ gate_suite_checkout() {
         git update-ref refs/codeo-gate/trial "$TRIAL_SHA" &&
         git init -q --template= --object-format="$fmt" "$dir" 9>&- &&
         mkdir -p "$dir/.git/info" &&
-        git -C "$dir" fetch -q --no-tags --update-shallow "${gate_state%/codeo/gate}" \
+        git -C "$dir" fetch -q --no-tags --update-shallow \
+            --upload-pack='GIT_NO_LAZY_FETCH=0 git-upload-pack' "${gate_state%/codeo/gate}" \
             "+refs/codeo-gate/base:refs/remotes/origin/$PR_BASE_REF" refs/codeo-gate/trial 9>&- &&
         git -C "$dir" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$PR_BASE_REF" &&
         git -C "$dir" -c core.hooksPath=/dev/null checkout -q --detach "$TRIAL_SHA" 9>&- &&

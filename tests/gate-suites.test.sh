@@ -667,6 +667,29 @@ PROBE
     done
 }
 
+# A --filter=blob:none gatekeeper lacks the blobs of history it never checked out, which the suite checkout needs
+t_container_checkout_from_a_partial_clone_gatekeeper() {
+    container_setup main
+    echo old-content >"$work/history"
+    git -C "$work" add history
+    git -C "$work" commit -q -m "old history"
+    echo new-content >"$work/history"
+    git -C "$work" commit -q -am "new history"
+    git -C "$work" push -q origin HEAD:main 2>/dev/null
+    local old
+    old=$(git -C "$work" rev-parse HEAD~1:history)
+    git -C "$scratch/origin.git" config uploadpack.allowFilter true
+    rm -rf "$work"
+    git clone -q --filter=blob:none "file://$scratch/origin.git" "$work"
+    gate_pr 7 "api/main.py=ok"
+    assert_contains "gatekeeper lacks the old blob" "?$old" \
+        "$(git -C "$work" rev-list --objects --all --missing=print)"
+    echo 'git log -p --format= -- history >"$PROBE_OUT"' >"$scratch/probe.sh"
+    CONTAINER_PROBE=$scratch/probe.sh PROBE_OUT=$scratch/probe.out gate_run run 7 --dry-run
+    assert_eq "rc ($err)" 0 "$rc"
+    assert_contains "suite reads full history" "+old-content" "$(cat "$scratch/probe.out" 2>/dev/null)"
+}
+
 t_container_checkout_failure_is_infrastructure() {
     container_setup main
     gate_pr 7 "api/main.py=ok"
@@ -726,6 +749,7 @@ t_container_checkouts_are_removed() {
         [[ -e $scratch/running ]] && break
         read -r -t 0.05 _ <> <(:) || true
     done
+    assert_eq "container started" yes "$([[ -e $scratch/running ]] && echo yes || echo no)"
     kill -TERM "$gpid"
     wait "$gpid" || wrc=$?
     assert_eq "interrupted rc" 143 "$wrc"
@@ -785,6 +809,7 @@ cases=(
     t_path_scoping_skips_unmatched_suites_and_skips_macos_ssh
     t_container_runner_builds_runs_compose_and_cleans_up
     t_container_suite_has_a_self_contained_checkout
+    t_container_checkout_from_a_partial_clone_gatekeeper
     t_container_checkout_failure_is_infrastructure
     t_container_checkouts_are_removed
     t_container_checkout_that_cannot_be_removed_is_refused
