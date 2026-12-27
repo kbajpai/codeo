@@ -283,6 +283,143 @@ t_env_override_sets_linux_host_and_sources() {
     assert_contains "derived optional" "linuxMode=optional (default)" "$out"
 }
 
+t_remote_linux_gives_suites_default_sigint_and_sigquit() {
+    case_desc="remote Linux worker gives suites default SIGINT and SIGQUIT even when started with both ignored"
+    gate_setup '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"required"}'
+    install_host_ssh_stub
+    local int_rc_file="$scratch/int.rc" quit_out_file="$scratch/quit.out"
+    rm -f "$int_rc_file" "$quit_out_file"
+    local suites
+    suites=$(jq -cn --arg ir "$int_rc_file" --arg qo "$quit_out_file" '[{
+        "name":"sigtest",
+        "paths":["**"],
+        "build":"true",
+        "test":("bash -c '\''trap \"exit 130\" INT; kill -INT $$; sleep 1; exit 0'\''; echo $? > " + $ir + "; bash -c '\''trap \"echo QUIT_OK\" QUIT; kill -QUIT $$; exit 0'\'' > " + $qo),
+        "runner":"host",
+        "parallel":false
+    }]')
+    gate_config '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"required"}' "$suites"
+    git -C "$work" commit -qam "sigtest suite"
+    git -C "$work" push -q origin main
+    gate_pr 7
+
+    gate_run run 7 --dry-run
+    assert_eq "dry-run rc" 0 "$rc"
+    assert_eq "suite saw trapped SIGINT (130)" 130 "$(cat "$int_rc_file" 2>/dev/null || echo missing)"
+    assert_contains "suite saw trapped SIGQUIT" "QUIT_OK" "$(cat "$quit_out_file" 2>/dev/null || true)"
+
+    # Also invoke gate-linux.sh directly with INT and QUIT ignored on entry, running untrapped kill -INT $$.
+    local bdir="$scratch/direct-sig" sha drc=0
+    rm -rf "$bdir"
+    mkdir -p "$bdir"
+    sha=$(git -C "$work" rev-parse HEAD)
+    git -C "$work" update-ref refs/codeo-gate/base "$sha"
+    git -C "$work" update-ref refs/codeo-gate/trial "$sha"
+    git -C "$work" bundle create -q "$bdir/repo.bundle" refs/codeo-gate/base refs/codeo-gate/trial
+    cp "$work/.codeo/config.json" "$bdir/trusted-config.json"
+    printf 'sigdie\x1fhost\x1f\x1ftrue\x1fkill -INT $$\x1f\n' >"$bdir/suites.tsv"
+    (
+        trap '' INT QUIT
+        HOME="$scratch/direct-home" sh "$plugin_root/scripts/gate-linux.sh" "$bdir" "$sha" "$sha" "o-r" 0 main
+    ) >"$bdir/out.log" 2>&1 || drc=$?
+    assert_eq "direct gate-linux under SIG_IGN exits 130 on untrapped kill -INT" 130 "$drc"
+}
+
+t_remote_linux_sets_origin_base_for_overlay() {
+    case_desc="remote Linux worker populates origin/<base> so overlay.sh reads base-branch overlays"
+    gate_setup '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"required"}'
+    install_host_ssh_stub
+    mkdir -p "$work/.codeo/overlays"
+    printf '# init\n\n## host-workflow\nBase workflow text\n' >"$work/.codeo/overlays/init.md"
+    local ov_out="$scratch/overlay-main.out"
+    rm -f "$ov_out"
+    local suites
+    suites=$(jq -cn --arg pr "$plugin_root" --arg ov "$ov_out" '[{
+        "name":"ovcheck",
+        "paths":["**"],
+        "build":"true",
+        "test":("bash " + $pr + "/scripts/overlay.sh init host-workflow > " + $ov),
+        "runner":"host",
+        "parallel":false
+    }]')
+    gate_config '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"required"}' "$suites"
+    git -C "$work" add .codeo/overlays/init.md .codeo/config.json
+    git -C "$work" commit -qam "add base overlay"
+    git -C "$work" push -q origin main
+    gate_pr 7 ".codeo/overlays/init.md=# init
+## host-workflow
+PR unmerged workflow text"
+
+    gate_run run 7 --dry-run
+    assert_eq "main overlay rc" 0 "$rc"
+    assert_eq "overlay.sh read committed origin/main copy" "Base workflow text" "$(cat "$ov_out" 2>/dev/null || echo missing)"
+
+    # Also verify a non-main baseBranch (develop).
+    local dev_out="$scratch/overlay-dev.out"
+    rm -f "$dev_out"
+    git -C "$work" checkout -qb develop
+    printf '# init\n\n## host-workflow\nDevelop workflow text\n' >"$work/.codeo/overlays/init.md"
+    suites=$(jq -cn --arg pr "$plugin_root" --arg ov "$dev_out" '[{
+        "name":"ovcheck",
+        "paths":["**"],
+        "build":"true",
+        "test":("bash " + $pr + "/scripts/overlay.sh init host-workflow > " + $ov),
+        "runner":"host",
+        "parallel":false
+    }]')
+    jq -n --argjson s "$suites" \
+        '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"develop","suites":$s,"gate":{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"required"}}' \
+        >"$work/.codeo/config.json"
+    git -C "$work" add .codeo/overlays/init.md .codeo/config.json
+    git -C "$work" commit -qam "develop base overlay"
+    git -C "$work" push -q origin develop
+    git -C "$work" checkout -qb pr-8
+    printf '# init\n\n## host-workflow\nPR develop unmerged\n' >"$work/.codeo/overlays/init.md"
+    git -C "$work" commit -qam "pr 8"
+    local sha8
+    sha8=$(git -C "$work" rev-parse HEAD)
+    git -C "$work" push -q origin "HEAD:refs/pull/8/head"
+    git -C "$work" checkout -q develop
+    jq -n --arg sha "$sha8" '{
+        number:8, state:"OPEN", isDraft:false, baseRefName:"develop",
+        headRefOid:$sha, isCrossRepository:false, author:{login:"dev"},
+        labels:[{name:"ready-to-merge"}]
+    }' >"$GH_STATE/pr-8.json"
+
+    gate_run run 8 --dry-run
+    assert_eq "develop overlay rc" 0 "$rc"
+    assert_eq "overlay.sh read committed origin/develop copy" "Develop workflow text" "$(cat "$dev_out" 2>/dev/null || echo missing)"
+}
+
+t_remote_linux_failure_table_names_failing_suite() {
+    case_desc="remote Linux failure keeps stderr after suite 1 and names the failing suite in the gate table"
+    gate_setup '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"required"}'
+    install_host_ssh_stub
+    local suites='[
+        {"name":"containers","paths":["**"],"build":"true","test":"echo containers-ok","runner":"host","parallel":false},
+        {"name":"shellcheck","paths":["**"],"build":"true","test":"echo shellcheck-ok","runner":"host","parallel":false},
+        {"name":"tests","paths":["**"],"build":"true","test":"echo stderr-marker-from-tests >&2; echo stdout-marker-from-tests; exit 1","runner":"host","parallel":false}
+    ]'
+    gate_config '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"required"}' "$suites"
+    git -C "$work" commit -qam "three suites"
+    git -C "$work" push -q origin main
+    gate_pr 7
+
+    gate_run run 7
+    assert_eq "rc" 1 "$rc"
+    local body
+    body=$(gh_comments 7)
+    assert_contains "headline names tests" '**codeo gate: `tests` failed**' "$body"
+    assert_contains "fail line names tests" "gate tests failed on eng@i9.lan (exit 1)" "$body"
+    assert_contains "table marks containers pass" "| containers | pass |" "$body"
+    assert_contains "table marks shellcheck pass" "| shellcheck | pass |" "$body"
+    assert_contains "table marks tests fail" "| tests | fail |" "$body"
+    assert_lacks "containers not marked fail" "| containers | fail |" "$body"
+    assert_lacks "tests not marked skip" "| tests | skip |" "$body"
+    assert_contains "log heading names tests" 'Last lines of the `tests` log:' "$body"
+    assert_contains "stderr preserved after suite 1" "stderr-marker-from-tests" "$body"
+}
+
 for fn in \
     t_remote_linux_runs_in_parallel_with_mac_and_sanitizes_env \
     t_optional_mode_falls_back_locally_when_worker_is_offline \
@@ -291,7 +428,10 @@ for fn in \
     t_pool_mode_auto_selects_linux_worker_and_falls_back_when_pool_empty \
     t_container_runner_offloads_with_hardening_and_base_dockerfile \
     t_doctor_gate_row_probes_linux_host \
-    t_env_override_sets_linux_host_and_sources; do
+    t_env_override_sets_linux_host_and_sources \
+    t_remote_linux_gives_suites_default_sigint_and_sigquit \
+    t_remote_linux_sets_origin_base_for_overlay \
+    t_remote_linux_failure_table_names_failing_suite; do
     "$fn"
 done
 

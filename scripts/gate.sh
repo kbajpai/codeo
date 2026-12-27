@@ -1466,12 +1466,15 @@ gate_resolve_linux_host() {
     return 0
 }
 
-# linux_remote_cmd <trial-sha> <base-sha> <repo-slug> <allow-pr-dockerfile>: one line of POSIX sh with the
-# exact same byte-count tar framing and stdin-EOF cancel watchdog as mac_remote_cmd.
+# linux_remote_cmd <trial-sha> <base-sha> <repo-slug> <allow-pr-dockerfile> [<base-branch>]: one line of
+# POSIX sh with the exact same byte-count tar framing and stdin-EOF cancel watchdog as mac_remote_cmd.
 linux_remote_cmd() {
-    local tsha=$1 bsha=$2 slug=${3:-default} apdf=${4:-0} jobs_prefix=""
+    local tsha=$1 bsha=$2 slug=${3:-default} apdf=${4:-0} base=${5:-main} jobs_prefix="" base_arg=""
     if [[ -n ${CODEO_TEST_JOBS:-} && ${CODEO_TEST_JOBS} =~ ^[1-9][0-9]*$ ]]; then
         jobs_prefix="CODEO_TEST_JOBS=$CODEO_TEST_JOBS "
+    fi
+    if [[ $base =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && $base != *..* && $base != *//* && $base != */ && $base != *.lock ]]; then
+        base_arg=" $base"
     fi
     printf '%s' 'd=$(mktemp -d "${TMPDIR:-/tmp}/codeo-gate-linux.XXXXXX") || exit 3; p=; w=; '
     printf '%s' 'trap '"'"'[ -z "$w" ] || kill "$w" 2>/dev/null; rm -rf "$d"'"'"' EXIT; '
@@ -1479,7 +1482,7 @@ linux_remote_cmd() {
     printf '%s' 'read -r n || exit 3; case $n in ""|*[!0-9]*) exit 3;; esac; '
     printf '%s' 'head -c "$n" | tar -x -f - -C "$d" || exit 3; '
     printf '%s' 'exec 3<&0; m=$$; '
-    printf '%s' "${jobs_prefix}"'sh "$d/gate-linux.sh" "$d" '"$tsha"' '"$bsha"' '"$slug"' '"$apdf"' </dev/null 3<&- & p=$!; '
+    printf '%s' "${jobs_prefix}"'sh "$d/gate-linux.sh" "$d" '"$tsha"' '"$bsha"' '"$slug"' '"$apdf""$base_arg"' </dev/null 3<&- & p=$!; '
     printf '%s' '( cat <&3 >/dev/null 2>&1; kill -TERM "$m" 2>/dev/null ) </dev/null & w=$!; '
     printf '%s' 'wait "$p"'
 }
@@ -1583,27 +1586,38 @@ gate_run_linux_remote() {
     start_ts=$(date +%s)
     (cd "$dir" && trap - INT QUIT && exec setsid --wait bash -c "$GATE_LINUX_PIPELINE" _ "$dir" \
         "$LINUX_RESOLVED_HOST" "$LINUX_RESOLVED_PORT" \
-        "$(linux_remote_cmd "$TRIAL_SHA" "$BASE_SHA" "$slug" "$gate_allow_pr_dockerfile")" "$tmo") \
+        "$(linux_remote_cmd "$TRIAL_SHA" "$BASE_SHA" "$slug" "$gate_allow_pr_dockerfile" "$gate_base_branch")" "$tmo") \
         > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
     gate_child=
     secs=$(($(date +%s) - start_ts))
 
-    # Populate per-suite results from gate-linux markers in $log.
+    # Populate per-suite results from gate-linux markers in $log (only for known suites in lnames).
+    local -A l_known=()
+    for sname in "${lnames[@]}"; do
+        l_known[$sname]=1
+    done
     local mline mname msecs
     while IFS= read -r mline; do
         if [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ ok\ \(([0-9]+)s\)$ ]]; then
             mname=${BASH_REMATCH[1]}
+            [[ -n ${l_known[$mname]:-} ]] || continue
             msecs=${BASH_REMATCH[2]}
             k=$(gate_key "$mname")
             printf -v "RES_$k" pass
             printf -v "SECS_$k" '%s' "$msecs"
         elif [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ FAIL ]]; then
-            failed_suite=${BASH_REMATCH[1]}
+            mname=${BASH_REMATCH[1]}
+            [[ -n ${l_known[$mname]:-} ]] || continue
+            failed_suite=$mname
             k=$(gate_key "$failed_suite")
             printf -v "RES_$k" fail
-            printf -v "SECS_$k" '%s' "$secs"
+            if [[ $mline =~ \(([0-9]+)s\)$ ]]; then
+                printf -v "SECS_$k" '%s' "${BASH_REMATCH[1]}"
+            else
+                printf -v "SECS_$k" '%s' "$secs"
+            fi
         fi
     done < "$log"
 
@@ -1640,14 +1654,28 @@ gate_run_linux_remote() {
 
     gate_prog_settle fail linux "fail on $LINUX_RESOLVED_LABEL (exit $rc)" "$secs"
     mac_cancel
+    if [[ -z $failed_suite ]]; then
+        for sname in "${lnames[@]}"; do
+            k=$(gate_key "$sname")
+            local rv="RES_$k"
+            if [[ -z ${!rv:-} ]]; then
+                failed_suite=$sname
+                break
+            fi
+        done
+    fi
     [[ -n $failed_suite ]] || failed_suite=${lnames[0]:-linux}
     k=$(gate_key "$failed_suite")
     printf -v "RES_$k" fail
-    printf -v "SECS_$k" '%s' "$secs"
+    local sv="SECS_$k"
+    [[ -n ${!sv:-} ]] || printf -v "SECS_$k" '%s' "$secs"
     for sname in "${lnames[@]}"; do
         k=$(gate_key "$sname")
         local rv="RES_$k"
-        [[ -n ${!rv:-} ]] || printf -v "RES_$k" skip
+        if [[ -z ${!rv:-} ]]; then
+            printf -v "RES_$k" skip
+            printf -v "SECS_$k" 0
+        fi
     done
     FAIL_TEXT="gate $failed_suite failed on $LINUX_RESOLVED_LABEL (exit $rc)"
     gate_fail "$failed_suite" "$log"

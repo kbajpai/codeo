@@ -232,7 +232,7 @@ case "$1" in
     image) exit 0 ;;
     ps) exit 0 ;;
     run)
-        if [[ "$*" == *":/d:ro"* ]]; then echo "ssh-ed25519 AAAAPUBKEY"; fi
+        if [[ "$*" == *":/d:ro"* ]]; then echo "ssh-ed25519 AAAAPUBKEY"; else cat >/dev/null; fi
         exit 0
         ;;
 esac

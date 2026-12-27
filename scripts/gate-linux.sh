@@ -13,7 +13,7 @@
 # checkout by default (unless allow_pr_dockerfile=1), apply --cap-drop=ALL --security-opt=no-new-privileges
 # --pids-limit=512, resource limits, and --network=none (or base-branch Compose sidecars), and tear down cleanly.
 #
-#   gate-linux.sh <dir> <trial-sha> <base-sha> <repo-slug> [<allow-pr-dockerfile:0|1>]
+#   gate-linux.sh <dir> <trial-sha> <base-sha> <repo-slug> [<allow-pr-dockerfile:0|1>] [<base-branch>]
 #
 # Exit codes:
 #   0   all suites passed
@@ -24,8 +24,8 @@
 PATH=${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin
 export PATH
 
-if [ $# -lt 4 ] || [ $# -gt 5 ]; then
-    echo "gate-linux: usage: gate-linux.sh <dir> <trial-sha> <base-sha> <repo-slug> [<allow-pr-dockerfile>]" >&2
+if [ $# -lt 4 ] || [ $# -gt 6 ]; then
+    echo "gate-linux: usage: gate-linux.sh <dir> <trial-sha> <base-sha> <repo-slug> [<allow-pr-dockerfile>] [<base-branch>]" >&2
     exit 3
 fi
 dir=$1
@@ -33,6 +33,13 @@ trial_sha=$2
 base_sha=$3
 repo_slug=$4
 allow_pr_df=${5:-0}
+base_branch=${6:-}
+if [ -z "$base_branch" ] && [ -f "$dir/trusted-config.json" ] && command -v jq >/dev/null 2>&1; then
+    base_branch=$(jq -r '.baseBranch // empty' "$dir/trusted-config.json" 2>/dev/null || true)
+fi
+if [ -z "$base_branch" ]; then
+    base_branch=main
+fi
 
 case $trial_sha in
     '' | *[!0-9a-f]*)
@@ -56,6 +63,17 @@ case $allow_pr_df in
     0 | 1) ;;
     *)
         echo "gate-linux: invalid allow-pr-dockerfile flag: $allow_pr_df" >&2
+        exit 3
+        ;;
+esac
+case $base_branch in
+    '' | -* | */ | *//* | *..* | *.lock | *[!A-Za-z0-9._/-]*)
+        echo "gate-linux: invalid base branch: $base_branch" >&2
+        exit 3
+        ;;
+    [A-Za-z0-9]*) ;;
+    *)
+        echo "gate-linux: invalid base branch: $base_branch" >&2
         exit 3
         ;;
 esac
@@ -92,17 +110,37 @@ unpack_ref() {
     gpid=$!
     wait "$gpid" || exit 3
     gpid=
-    git -C "$target" fetch -q "$dir/repo.bundle" "$ref" &
+    git -C "$target" fetch -q "$dir/repo.bundle" "+refs/codeo-gate/base:refs/remotes/origin/$base_branch" &
     gpid=$!
     wait "$gpid" || {
-        echo "gate-linux: cannot read $ref from bundle" >&2
+        echo "gate-linux: cannot read refs/codeo-gate/base from bundle" >&2
         exit 3
     }
     gpid=
-    git -C "$target" checkout -q --detach FETCH_HEAD &
-    gpid=$!
-    wait "$gpid" || exit 3
-    gpid=
+    got_base=$(git -C "$target" rev-parse "refs/remotes/origin/$base_branch^{commit}") || exit 3
+    if [ "$got_base" != "$base_sha" ]; then
+        echo "gate-linux: refs/codeo-gate/base holds $got_base, not $base_sha" >&2
+        exit 3
+    fi
+    git -C "$target" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$base_branch" || exit 3
+    if [ "$ref" = "refs/codeo-gate/base" ]; then
+        git -C "$target" checkout -q --detach "refs/remotes/origin/$base_branch" &
+        gpid=$!
+        wait "$gpid" || exit 3
+        gpid=
+    else
+        git -C "$target" fetch -q "$dir/repo.bundle" "$ref" &
+        gpid=$!
+        wait "$gpid" || {
+            echo "gate-linux: cannot read $ref from bundle" >&2
+            exit 3
+        }
+        gpid=
+        git -C "$target" checkout -q --detach FETCH_HEAD &
+        gpid=$!
+        wait "$gpid" || exit 3
+        gpid=
+    fi
     got=$(git -C "$target" rev-parse HEAD) || exit 3
     if [ "$got" != "$want" ]; then
         echo "gate-linux: $ref holds $got, not $want" >&2
@@ -117,12 +155,15 @@ cd "$dir/repo" || exit 3
 
 # Execute matched Linux suites inside bash 4.3+ with job control (set -m) so TERM/HUP/INT terminates the active
 # child's whole process group, tears down any Docker container/Compose stack, and escalates to KILL after grace.
-exec bash -c '
+# Restore default INT and QUIT before entering bash: a background job of a non-interactive shell (such as ssh's
+# remote command) starts with both ignored, and POSIX forbids a non-interactive shell from resetting SIG_IGN.
+set -- bash -c '
 set -m
 dir=$1
 trial_sha=$2
 repo_slug=$3
 allow_pr_df=$4
+base_branch=$5
 tcfg="$dir/trusted-config.json"
 grace=${CODEO_LINUX_KILL_GRACE:-30}
 case $grace in "" | *[!0-9]*) grace=30 ;; esac
@@ -176,7 +217,7 @@ cleanup_sig() {
         pid=""
     fi
     teardown_container
-    exec 8>&- 2>/dev/null || true
+    exec 8>&- || true
     exit 143
 }
 trap cleanup_sig HUP INT TERM
@@ -264,7 +305,7 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
     wait "$pid" || {
         echo "gate-linux: cannot lock $repo_slug/$sname" >&2
         pid=""
-        exec 8>&- 2>/dev/null || true
+        exec 8>&- || true
         exit 3
     }
     pid=""
@@ -277,6 +318,7 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
             if command -v timeout >/dev/null 2>&1; then tbin=timeout; elif command -v gtimeout >/dev/null 2>&1; then tbin=gtimeout; fi
             (
                 cd "$dir/main" || exit 3
+                trap - INT QUIT
                 if [[ -n $tbin ]]; then
                     "$tbin" 15 bash -c "$spreflight" </dev/null 3<&- 8>&-
                 else
@@ -288,7 +330,7 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
             wait "$pid" || prc=$?
             pid=""
             if [[ $prc -ne 0 ]]; then
-                exec 8>&- 2>/dev/null || true
+                exec 8>&- || true
                 echo "gate-linux: preflight for suite $sname failed (exit $prc)" >&2
                 exit 3
             fi
@@ -298,14 +340,14 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
             git -C "$dir/repo" clean -q -fdx >/dev/null 2>&1 || true
         fi
         if [[ -n $scaches ]]; then
-            mkdir -p "$suite_cache" 2>/dev/null || { echo "gate-linux: cannot create cache dir $suite_cache" >&2; exec 8>&- 2>/dev/null || true; exit 3; }
+            mkdir -p "$suite_cache" 2>/dev/null || { echo "gate-linux: cannot create cache dir $suite_cache" >&2; exec 8>&- || true; exit 3; }
             old_ifs=$IFS
             IFS=,
             for cdir in $scaches; do
                 IFS=$old_ifs
                 [[ -n $cdir ]] || continue
-                valid_rel_path "$cdir" || { echo "gate-linux: invalid cacheDir: $cdir" >&2; exec 8>&- 2>/dev/null || true; exit 3; }
-                mkdir -p "$suite_cache/$cdir" 2>/dev/null || { echo "gate-linux: cannot create cache dir $suite_cache/$cdir" >&2; exec 8>&- 2>/dev/null || true; exit 3; }
+                valid_rel_path "$cdir" || { echo "gate-linux: invalid cacheDir: $cdir" >&2; exec 8>&- || true; exit 3; }
+                mkdir -p "$suite_cache/$cdir" 2>/dev/null || { echo "gate-linux: cannot create cache dir $suite_cache/$cdir" >&2; exec 8>&- || true; exit 3; }
                 if ancestors_safe "$dir/repo" "$cdir" \
                     && [[ ! -e "$dir/repo/$cdir" && ! -L "$dir/repo/$cdir" ]] \
                     && ! git -C "$dir/repo" ls-files --error-unmatch -- "$cdir" >/dev/null 2>&1; then
@@ -326,14 +368,15 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
         linux_env+=("CODEO_GATE_CACHE_DIR=$suite_cache" "CODEO_TEST_PROGRESS=1")
         for cmd in "$sbuild" "$stest"; do
             [[ -n $cmd && $cmd != true ]] || continue
-            (cd "$dir/repo" && exec env "${linux_env[@]}" bash -c "$cmd") </dev/null 3<&- 8>&- &
+            (cd "$dir/repo" && trap - INT QUIT && exec env "${linux_env[@]}" bash -c "$cmd") </dev/null 3<&- 8>&- &
             pid=$!
             rc=0
             wait "$pid" || rc=$?
             pid=""
             if [[ $rc -ne 0 ]]; then
-                exec 8>&- 2>/dev/null || true
-                echo "gate-linux: suite $sname FAIL (exit $rc)" >&2
+                s_secs=$(($(date +%s) - s_t0))
+                exec 8>&- || true
+                printf "\ngate-linux: suite %s FAIL (exit %s) (%ss)\n" "$sname" "$rc" "$s_secs" >&2
                 case $rc in 3 | 124 | 137 | 255) exit 1 ;; esac
                 exit "$rc"
             fi
@@ -342,12 +385,12 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
     else
         # Container runner on remote Linux worker.
         if ! command -v docker >/dev/null 2>&1; then
-            exec 8>&- 2>/dev/null || true
+            exec 8>&- || true
             echo "gate-linux: docker is required for container suite $sname but not on PATH" >&2
             exit 3
         fi
         if ! docker info >/dev/null 2>&1 </dev/null; then
-            exec 8>&- 2>/dev/null || true
+            exec 8>&- || true
             echo "gate-linux: docker daemon is not reachable for container suite $sname" >&2
             exit 3
         fi
@@ -358,8 +401,9 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
             df_wt="$dir/repo"
             df="$dir/repo/.devcontainer/Dockerfile"
             if [[ -L $df ]]; then
-                exec 8>&- 2>/dev/null || true
-                echo "gate-linux: suite $sname FAIL (.devcontainer/Dockerfile must not be a symlink)" >&2
+                s_secs=$(($(date +%s) - s_t0))
+                exec 8>&- || true
+                printf "\ngate-linux: suite %s FAIL (.devcontainer/Dockerfile must not be a symlink) (%ss)\n" "$sname" "$s_secs" >&2
                 exit 1
             fi
             if [[ ! -f $df ]]; then
@@ -371,8 +415,9 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
             df="$dir/main/.devcontainer/Dockerfile"
         fi
         if [[ -L $df || ! -f $df ]]; then
-            exec 8>&- 2>/dev/null || true
-            echo "gate-linux: suite $sname FAIL (missing regular .devcontainer/Dockerfile)" >&2
+            s_secs=$(($(date +%s) - s_t0))
+            exec 8>&- || true
+            printf "\ngate-linux: suite %s FAIL (missing regular .devcontainer/Dockerfile) (%ss)\n" "$sname" "$s_secs" >&2
             exit 1
         fi
         hsha=$(hash_context "$df_wt" "$df")
@@ -384,8 +429,9 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
             wait "$pid" || brc=$?
             pid=""
             if [[ $brc -ne 0 ]]; then
-                exec 8>&- 2>/dev/null || true
-                echo "gate-linux: suite $sname FAIL (docker build exit $brc)" >&2
+                s_secs=$(($(date +%s) - s_t0))
+                exec 8>&- || true
+                printf "\ngate-linux: suite %s FAIL (docker build exit %s) (%ss)\n" "$sname" "$brc" "$s_secs" >&2
                 case $brc in 3 | 124 | 137 | 255) exit 1 ;; esac
                 exit "$brc"
             fi
@@ -408,8 +454,9 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
         [[ -n $cshm && $cshm =~ ^[1-9][0-9]*([kmgKMG])?$ ]] && drun_args+=(--shm-size="$cshm")
         if [[ -n $comp_rel ]]; then
             if ! valid_rel_path "$comp_rel" || [[ -L "$dir/main/$comp_rel" || ! -f "$dir/main/$comp_rel" ]]; then
-                exec 8>&- 2>/dev/null || true
-                echo "gate-linux: suite $sname FAIL (invalid base-branch container.composeFile)" >&2
+                s_secs=$(($(date +%s) - s_t0))
+                exec 8>&- || true
+                printf "\ngate-linux: suite %s FAIL (invalid base-branch container.composeFile) (%ss)\n" "$sname" "$s_secs" >&2
                 exit 1
             fi
             cproj="codeo-gate-remote-${skey_low}-$$"
@@ -422,9 +469,10 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
             wait "$pid" || crc=$?
             pid=""
             if [[ $crc -ne 0 ]]; then
+                s_secs=$(($(date +%s) - s_t0))
                 teardown_container
-                exec 8>&- 2>/dev/null || true
-                echo "gate-linux: suite $sname FAIL (compose up exit $crc)" >&2
+                exec 8>&- || true
+                printf "\ngate-linux: suite %s FAIL (compose up exit %s) (%ss)\n" "$sname" "$crc" "$s_secs" >&2
                 exit 1
             fi
             drun_args+=(--network "${cproj}_default")
@@ -434,10 +482,12 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
         suite_wt="$dir/suite-${skey_low}"
         rm -rf "$suite_wt"
         git init -q "$suite_wt" >/dev/null 2>&1 &&
+            git -C "$suite_wt" fetch -q "$dir/repo.bundle" "+refs/codeo-gate/base:refs/remotes/origin/$base_branch" >/dev/null 2>&1 &&
+            git -C "$suite_wt" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$base_branch" >/dev/null 2>&1 &&
             git -C "$suite_wt" fetch -q "$dir/repo.bundle" refs/codeo-gate/trial >/dev/null 2>&1 &&
             git -C "$suite_wt" checkout -q --detach FETCH_HEAD >/dev/null 2>&1 || {
             teardown_container
-            exec 8>&- 2>/dev/null || true
+            exec 8>&- || true
             echo "gate-linux: cannot prepare isolated checkout for suite $sname" >&2
             exit 3
         }
@@ -458,16 +508,17 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname srunner spreflight sbuild stest scach
         teardown_container
         rm -rf "$suite_wt"
         if [[ $rc -ne 0 ]]; then
-            exec 8>&- 2>/dev/null || true
-            echo "gate-linux: suite $sname FAIL (exit $rc)" >&2
+            s_secs=$(($(date +%s) - s_t0))
+            exec 8>&- || true
+            printf "\ngate-linux: suite %s FAIL (exit %s) (%ss)\n" "$sname" "$rc" "$s_secs" >&2
             case $rc in 3 | 124 | 137 | 255) exit 1 ;; esac
             exit "$rc"
         fi
     fi
 
     s_secs=$(($(date +%s) - s_t0))
-    echo "gate-linux: suite $sname ok (${s_secs}s)"
-    exec 8>&- 2>/dev/null || true
+    printf "\ngate-linux: suite %s ok (%ss)\n" "$sname" "$s_secs"
+    exec 8>&- || true
     ran=$((ran + 1))
 done 3<"$dir/suites.tsv"
 
@@ -477,4 +528,12 @@ if [[ $ran -eq 0 ]]; then
 fi
 echo "gate-linux: suites ok"
 exit 0
-' _ "$dir" "$trial_sha" "$repo_slug" "$allow_pr_df"
+' _ "$dir" "$trial_sha" "$repo_slug" "$allow_pr_df" "$base_branch"
+
+if command -v perl >/dev/null 2>&1; then
+    exec perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV or die "gate-linux: exec: $!\n"' -- "$@"
+elif command -v python3 >/dev/null 2>&1; then
+    exec python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); signal.signal(signal.SIGQUIT, signal.SIG_DFL); os.execvp(sys.argv[1], sys.argv[1:])' "$@"
+else
+    exec "$@"
+fi
