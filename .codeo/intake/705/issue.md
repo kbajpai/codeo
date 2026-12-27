@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #705 — issue
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 
 ## Where this stands
 
-Draft ready at the review gate; waiting for the engineer's approval. No question is open.
+Filed as #705. No question is open.
 
 ## Questions
 
@@ -77,8 +77,9 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at filing._
+Filed #705 with `bug` and `priority: medium`, approved by the engineer.
 
 ## Log
 
 - 2026-12-27 — draft prepared for the review gate
+- 2026-12-27 — filed #705
