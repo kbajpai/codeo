@@ -21,6 +21,11 @@
 #                              that program's output (standing for the agy it would start) instead of the given
 #                              document. No test ever starts a real agy.
 #   gh_calls                   prints the gh stub's log (one call per line)
+#   gh_solo <n>                sets PR <n> to reviewDecision REVIEW_REQUIRED and writes $GH_STATE/bypass-* files
+#                              under which the solo admin bypass holds (collaborators, rules, rulesets, branch,
+#                              check-runs, status, threads, rollup); the gh stub answers those reads with them, and
+#                              with HTTP 403 when a file is absent
+#   gh_solo_threads <bool>     rewrites $GH_STATE/bypass-threads with one review thread, resolved as given
 #   gate_pr <n> [file=content|-file|link->target...]  commits a PR branch on origin/main with those files (-file
 #                              removes one, link->target makes a symbolic link), pushes it to
 #                              refs/pull/<n>/head of the scratch origin and gives the gh stub an OPEN,
@@ -161,6 +166,33 @@ SSHSTUB
     cat >"$stubs/gh" <<'GHSTUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$(dirname "$0")/gh.log"
+gh_bypass() {
+    [[ -f $GH_STATE/bypass-$1 ]] || { echo "gh: forbidden (HTTP 403)" >&2; exit 1; }
+    cat "$GH_STATE/bypass-$1"
+    exit 0
+}
+case "$1 $2" in
+    "api graphql")
+        case "$*" in
+            *reviewThreads*) gh_bypass threads ;;
+            *statusCheckRollup*) gh_bypass rollup ;;
+        esac
+        ;;
+    "api --paginate")
+        case ${3%%\?*} in
+            repos/*/collaborators) gh_bypass collaborators ;;
+            repos/*/rules/branches/*) gh_bypass rules ;;
+            repos/*/check-runs) gh_bypass check-runs ;;
+            repos/*/commits/*/status) gh_bypass status ;;
+        esac
+        ;;
+    "api repos"*)
+        case $2 in
+            repos/*/rulesets/*) gh_bypass "ruleset-${2##*/}" ;;
+            repos/*/branches/*) gh_bypass branch ;;
+        esac
+        ;;
+esac
 gh_unqueue() {
     [[ -f $GH_STATE/list.json ]] || return 0
     jq -c --argjson n "$1" 'map(select(.number != $n))' "$GH_STATE/list.json" >"$GH_STATE/list.tmp" &&
@@ -499,6 +531,25 @@ gh_labeler() {
 
 gh_events() {
     printf '%s\n' "$2" >"$GH_STATE/events-$1.json"
+}
+
+gh_solo_threads() {
+    printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":"c"},"nodes":[{"isResolved":%s}]}}}}}\n' "$1" >"$GH_STATE/bypass-threads"
+}
+
+gh_solo() {
+    local n=$1 sha
+    gh_pr_edit "$n" '.reviewDecision="REVIEW_REQUIRED"'
+    sha=$(jq -r .headRefOid "$GH_STATE/pr-$n.json")
+    echo '[{"login":"dev","type":"User","permissions":{"push":true}}]' >"$GH_STATE/bypass-collaborators"
+    echo '[{"type":"pull_request","ruleset_id":1,"parameters":{"required_approving_review_count":1}},{"type":"required_status_checks","ruleset_id":2,"parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}]' >"$GH_STATE/bypass-rules"
+    echo '{"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}' >"$GH_STATE/bypass-ruleset-1"
+    echo '{"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}' >"$GH_STATE/bypass-ruleset-2"
+    echo '{"protection":{"required_status_checks":{"contexts":[],"checks":[]}}}' >"$GH_STATE/bypass-branch"
+    echo '{"check_runs":[]}' >"$GH_STATE/bypass-check-runs"
+    echo '{"statuses":[]}' >"$GH_STATE/bypass-status"
+    printf '{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":null}}]}}}}}\n' "$sha" >"$GH_STATE/bypass-rollup"
+    gh_solo_threads true
 }
 
 gh_comments() {

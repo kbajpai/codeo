@@ -94,7 +94,9 @@ EOF
 
     # Stub gh binary supporting auth status, open PR list, PR create (capturing body), commit status,
     # PR get, and squash merge (returning real .sha, optional lag retry, optional post-merge main move,
-    # optional head-modified 409, optional drifted tree sabotage).
+    # optional head-modified 409, optional drifted tree sabotage), plus the reads of lib/gate-bypass.sh:
+    # `pr view` (reviewDecision is STUB_REVIEW_DECISION, empty by default) and a solo repository whose
+    # bypass holds, unless STUB_SECOND_PUSHER is set or $logdir/open-thread exists.
     cat >"$stubbin/gh" <<'GHEOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -105,12 +107,24 @@ if [[ "${1:-}" == "auth" && "${2:-}" == "status" ]]; then
     echo "Logged in to github.com as testuser"
     exit 0
 fi
+release_head() {
+    local ref
+    ref=$(git -C "$origin" for-each-ref --format='%(refname:short)' 'refs/heads/release/*' | head -n 1 || true)
+    [[ -z $ref ]] || git -C "$origin" rev-parse "refs/heads/$ref"
+}
+if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
+    decision=${STUB_REVIEW_DECISION:-}
+    [[ ! -f "$logdir/require-review" ]] || decision=REVIEW_REQUIRED
+    echo "{\"reviewDecision\":\"$decision\",\"headRefOid\":\"$(release_head)\",\"baseRefName\":\"main\"}"
+    exit 0
+fi
 if [[ "${1:-}" == "api" ]]; then
     shift
     method="GET"
     endpoint=""
     head_arg=""
     body_file=""
+    query=""
     while (($# > 0)); do
         case $1 in
             -X) method=$2; shift 2 ;;
@@ -118,6 +132,7 @@ if [[ "${1:-}" == "api" ]]; then
                 case $2 in
                     head=*) head_arg=${2#head=} ;;
                     body=@*) body_file=${2#body=@} ;;
+                    query=*) query=$2 ;;
                 esac
                 shift 2
                 ;;
@@ -126,7 +141,50 @@ if [[ "${1:-}" == "api" ]]; then
             *) [[ -z $endpoint ]] && endpoint=$1; shift ;;
         esac
     done
+    gate_rule='{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"codeo/gate"}]}}'
     case "$method $endpoint" in
+        "GET repos/"*"/collaborators"*)
+            second=""
+            [[ -z ${STUB_SECOND_PUSHER:-} ]] || second=',{"login":"bob","type":"User","permissions":{"push":true}}'
+            echo "[{\"login\":\"alice\",\"type\":\"User\",\"permissions\":{\"push\":true}}$second]"
+            exit 0
+            ;;
+        "GET repos/"*"/rules/branches/"*)
+            checks_rule=",{\"ruleset_id\":2,${gate_rule#\{}"
+            [[ -z ${STUB_NO_GATE_RULE:-} ]] || checks_rule=""
+            echo "[{\"type\":\"pull_request\",\"ruleset_id\":1,\"parameters\":{\"required_approving_review_count\":1}}$checks_rule]"
+            exit 0
+            ;;
+        "GET repos/"*"/rulesets/1")
+            echo '{"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}],"bypass_actors":[{"actor_id":5}],"current_user_can_bypass":"pull_requests_only"}'
+            exit 0
+            ;;
+        "GET repos/"*"/rulesets/2")
+            echo "{\"rules\":[$gate_rule],\"bypass_actors\":[],\"current_user_can_bypass\":\"never\"}"
+            exit 0
+            ;;
+        "GET repos/"*"/branches/"*)
+            echo '{"protection":{"required_status_checks":{"contexts":[],"checks":[]}}}'
+            exit 0
+            ;;
+        "GET repos/"*"/check-runs"*)
+            echo '{"check_runs":[]}'
+            exit 0
+            ;;
+        "GET repos/"*"/commits/"*"/status"*)
+            echo '{"statuses":[]}'
+            exit 0
+            ;;
+        "GET graphql")
+            if [[ $query == *reviewThreads* ]]; then
+                nodes='[]'
+                [[ ! -f "$logdir/open-thread" ]] || nodes='[{"isResolved":false}]'
+                echo "{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"pageInfo\":{\"hasNextPage\":false},\"nodes\":$nodes}}}}}"
+            else
+                echo "{\"data\":{\"repository\":{\"pullRequest\":{\"commits\":{\"nodes\":[{\"commit\":{\"oid\":\"$(release_head)\",\"statusCheckRollup\":null}}]}}}}}"
+            fi
+            exit 0
+            ;;
         "GET repos/"*"/pulls")
             if [[ -n ${STUB_GH_PULLS_FAIL:-} ]]; then
                 echo "API rate limit exceeded" >&2
@@ -167,6 +225,8 @@ if [[ "${1:-}" == "api" ]]; then
             fi
             if [[ -n ${STUB_MERGE_LAG_ONCE:-} && ! -f "$logdir/merge-lagged" ]]; then
                 : >"$logdir/merge-lagged"
+                [[ -z ${STUB_LAG_OPEN_THREAD:-} ]] || : >"$logdir/open-thread"
+                [[ -z ${STUB_LAG_REQUIRE_REVIEW:-} ]] || : >"$logdir/require-review"
                 echo "gh: Required status check \"codeo/gate\" is expected. (HTTP 405)" >&2
                 exit 1
             fi
@@ -265,10 +325,18 @@ EOF
 set -euo pipefail
 echo "gate $*" >>"${STUB_LOGDIR:?}/gate.log"
 if [[ "${1:-}" == "settings" ]]; then
-    echo "mode=local"
-    exit 0
+    mode=${STUB_GATE_MODE:-local}
+    settings_rc=0
+    if (($(grep -c '^gate settings' "$STUB_LOGDIR/gate.log") > 1)); then
+        mode=${STUB_GATE_MODE_LATER:-$mode}
+        settings_rc=${STUB_GATE_SETTINGS_LATER_RC:-0}
+    fi
+    echo "mode=$mode"
+    exit "$settings_rc"
 fi
 echo "codeo gate: all 167 linux tests and 29 macOS tests passed"
+[[ -z ${STUB_GATE_OPEN_THREAD:-} ]] || : >"${STUB_LOGDIR:?}/open-thread"
+[[ -z ${STUB_GATE_REQUIRE_REVIEW:-} ]] || : >"${STUB_LOGDIR:?}/require-review"
 if [[ -n ${STUB_GATE_MOVE_MAIN:-} ]]; then
     tmp=$(mktemp -d)
     git clone -q "${STUB_ORIGIN:?}" "$tmp/c"
@@ -670,6 +738,128 @@ out=$(
 err=$(cat "$fx/err")
 assert_eq "missing plugin rc" 4 "$rc"
 assert_contains "missing plugin msg" "cannot find the codeo plugin" "$err"
+
+# --- Case 18: solo admin bypass of a required review (#677) ---
+case_name="solo_bypass_merges_and_summary_records_it"
+make_fixture c18 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 0 "$rc"
+assert_contains "summary records bypass" "Review:   required; will be bypassed (solo repository: alice)" "$out"
+assert_contains "merged" "PUT repos/kbajpai/codeo/pulls/777/merge" "$(cat "$logdir/gh.log")"
+
+case_name="blocked_refused_before_gate"
+make_fixture c19 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_SECOND_PUSHER=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "PR #777 needs a review the release cannot bypass: " "$err"
+assert_not_contains "gate not run" "run 777" "$(cat "$logdir/gate.log" 2>/dev/null || true)"
+assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+case_name="blocked_after_approval"
+make_fixture c20 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_GATE_OPEN_THREAD=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "first check passed" "will be bypassed" "$out"
+assert_contains "msg" "PR #777 needs a review the release cannot bypass: PR #777 has an unresolved review thread" "$err"
+assert_contains "last status" "state=error" "$(grep '/statuses/' "$logdir/gh.log" | tail -n 1 || true)"
+assert_contains "status reason" "description=not merged: PR #777 has an unresolved review thread" "$(cat "$logdir/gh.log")"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+case_name="blocked_after_approval_github_mode"
+make_fixture c27 1.9.0 "- Fixed bug (#608)." false
+STUB_GATE_MODE=github STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_GATE_OPEN_THREAD=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "unresolved review thread" "$err"
+assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+case_name="mode_read_again_after_approval"
+make_fixture c28 1.9.0 "- Fixed bug (#608)." false
+STUB_GATE_MODE_LATER=github STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 0 "$rc"
+assert_contains "merged" "PUT repos/kbajpai/codeo/pulls/777/merge" "$(cat "$logdir/gh.log")"
+assert_not_contains "no status written" "statuses/" "$(cat "$logdir/gh.log")"
+
+case_name="github_mode_does_not_ask_for_the_gate_ruleset"
+make_fixture c29 1.9.0 "- Fixed bug (#608)." false
+STUB_NO_GATE_RULE=1 STUB_GATE_MODE=github STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "github rc" 0 "$rc"
+assert_contains "merged" "PUT repos/kbajpai/codeo/pulls/777/merge" "$(cat "$logdir/gh.log")"
+make_fixture c30 1.9.0 "- Fixed bug (#608)." false
+STUB_NO_GATE_RULE=1 STUB_GATE_MODE=local STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "local rc" 1 "$rc"
+assert_contains "local msg" "codeo/gate" "$err"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+# a mode= line from a failed settings call is not used: the mode is unreadable, so codeo/gate stays required
+case_name="failed_second_mode_read_keeps_the_gate_requirement"
+make_fixture c31 1.9.0 "- Fixed bug (#608)." false
+STUB_NO_GATE_RULE=1 STUB_GATE_MODE=github STUB_GATE_SETTINGS_LATER_RC=1 STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "refused after approval" "will be bypassed" "$out"
+assert_contains "msg" "codeo/gate" "$err"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+case_name="prepare_only_skips_guard"
+make_fixture c21 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_SECOND_PUSHER=1 CODEO_RELEASE_CONFIRM=1 run_runner "" v1.9.1 --prepare-only
+assert_eq "rc" 0 "$rc"
+assert_not_contains "no review read" "pr view" "$(cat "$logdir/gh.log")"
+
+# requireApproval follows the base branch: gate.requireApproval if set, else the committed ruleset file
+case_name="require_approval_from_base_ruleset_refused"
+make_fixture c22 1.9.0 "- Fixed bug (#608)." false
+mkdir -p "$work/.github/rulesets"
+echo '{"rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}]}' >"$work/.github/rulesets/default-branch.json"
+git -C "$work" add -A && git -C "$work" commit -qm "require approval" && git -C "$work" push -q origin main
+STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "requireApproval" "$err"
+assert_not_contains "nothing merged" "/merge" "$(cat "$logdir/gh.log")"
+
+# the guard runs again before a retried merge; codeo/gate is already success, so a refusal turns it to error
+puts() { grep -c '^gh api -X PUT .*/merge ' "$logdir/gh.log" || true; }
+last_status() { grep '/statuses/' "$logdir/gh.log" | tail -n 1 || true; }
+
+case_name="blocked_before_retried_merge"
+make_fixture c23 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_MERGE_LAG_ONCE=1 STUB_LAG_OPEN_THREAD=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "cannot bypass: PR #777 has an unresolved review thread" "$err"
+assert_eq "one merge attempt" 1 "$(puts)"
+assert_contains "last status" "state=error" "$(last_status)"
+assert_contains "status reason" "description=not merged: PR #777 has an unresolved review thread" "$(last_status)"
+
+# a bypass the summary never showed is not used
+case_name="review_required_after_first_check_refused"
+make_fixture c24 1.9.0 "- Fixed bug (#608)." false
+STUB_GATE_REQUIRE_REVIEW=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "re-run 'codeo release v1.9.1'" "$err"
+assert_not_contains "not a bypass failure" "cannot bypass" "$err"
+assert_contains "last status" "state=error" "$(last_status)"
+assert_contains "status reason" "description=not merged: the release summary did not show the bypass" "$(last_status)"
+assert_eq "no merge attempt" 0 "$(puts)"
+
+case_name="review_required_before_retried_merge_refused"
+make_fixture c25 1.9.0 "- Fixed bug (#608)." false
+STUB_MERGE_LAG_ONCE=1 STUB_LAG_REQUIRE_REVIEW=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "re-run 'codeo release v1.9.1'" "$err"
+assert_not_contains "not a bypass failure" "cannot bypass" "$err"
+assert_eq "one merge attempt" 1 "$(puts)"
+assert_contains "last status" "state=error" "$(last_status)"
+
+case_name="unparseable_base_ruleset_refused"
+make_fixture c26 1.9.0 "- Fixed bug (#608)." false
+mkdir -p "$work/.github/rulesets"
+echo 'not json' >"$work/.github/rulesets/default-branch.json"
+git -C "$work" add -A && git -C "$work" commit -qm "broken ruleset" && git -C "$work" push -q origin main
+STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "requireApproval" "$err"
+assert_eq "no merge attempt" 0 "$(puts)"
 
 if ((failures > 0)); then
     exit 1
