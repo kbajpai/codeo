@@ -50,6 +50,7 @@ else
         */rulesets/*) f=ruleset-${endpoint##*/} ;;
         */check-runs) f=check-runs ;;
         */commits/*/status) f=status ;;
+        */branches/*/protection) f=protection ;;
         */branches/*) f=branch ;;
         *) exit 1 ;;
     esac
@@ -81,7 +82,7 @@ threads_page() { # <hasNextPage> <nodes-json>
 rollup_page() { # <hasNextPage> <nodes-json>
     printf '{"data":{"repository":{"pullRequest":{"commits":{"nodes":[{"commit":{"oid":"%s","statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":%s,"endCursor":"c"},"nodes":%s}}}}]}}}}}' "$sha" "$1" "$2"
 }
-run_entry() { printf '{"__typename":"CheckRun","name":"%s","conclusion":%s,"isRequired":%s}' "$1" "$2" "$3"; }
+run_entry() { printf '{"__typename":"CheckRun","name":"%s","conclusion":%s,"databaseId":%s,"checkSuite":{"app":{"databaseId":%s}},"isRequired":%s}' "$1" "$2" "${4:-100}" "${5:-15368}" "$3"; }
 ctx_entry() { printf '{"__typename":"StatusContext","context":"%s","state":"%s","isRequired":%s}' "$1" "$2" "$3"; }
 
 # setup: the default fixtures describe a solo repository where the bypass holds
@@ -103,7 +104,7 @@ setup() {
     fix ruleset-2 '{"id":2,"rules":[{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,"required_status_checks":[{"context":"codeo/gate"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}'
     fix ruleset-3 '{"id":3,"rules":[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"tests","integration_id":15368},{"context":"lint"}]}}],"bypass_actors":[],"current_user_can_bypass":"never"}'
     fix branch '{"name":"main","protection":{"enabled":false,"required_status_checks":{"contexts":[],"checks":[]}}}'
-    fix check-runs '{"total_count":1,"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}}]}'
+    fix check-runs '{"total_count":1,"check_runs":[{"id":100,"name":"tests","conclusion":"success","app":{"id":15368}}]}'
     fix status '{"statuses":[{"context":"lint","state":"success"}]}'
     fix threads "$(threads_page false '[{"isResolved":true}]')"
     fix rollup "$(rollup_page false "[$(run_entry tests '"SUCCESS"' true),$(ctx_entry lint SUCCESS true)]")"
@@ -131,6 +132,22 @@ passes() {
 refuses() {
     evaluate
     assert_eq rc 1 "$rc"
+    assert_eq GATE_BYPASS 0 "$GATE_BYPASS"
+    [[ $GATE_BYPASS_REASON == *"$1"* ]] || fail "reason lacks '$1': $GATE_BYPASS_REASON"
+    [[ $GATE_BYPASS_REASON != *$'\n'* ]] || fail "reason is not one line"
+}
+# moved <text>: rc 3, no bypass, a one-line reason containing <text>
+moved() {
+    evaluate
+    assert_eq rc 3 "$rc"
+    assert_eq GATE_BYPASS 0 "$GATE_BYPASS"
+    [[ $GATE_BYPASS_REASON == *"$1"* ]] || fail "reason lacks '$1': $GATE_BYPASS_REASON"
+    [[ $GATE_BYPASS_REASON != *$'\n'* ]] || fail "reason is not one line"
+}
+# infra <text>: rc 4, no bypass, a one-line reason containing <text>
+infra() {
+    evaluate
+    assert_eq rc 4 "$rc"
     assert_eq GATE_BYPASS 0 "$GATE_BYPASS"
     [[ $GATE_BYPASS_REASON == *"$1"* ]] || fail "reason lacks '$1': $GATE_BYPASS_REASON"
     [[ $GATE_BYPASS_REASON != *$'\n'* ]] || fail "reason is not one line"
@@ -170,17 +187,19 @@ t_changes_requested() {
 t_review_decision_unreadable() {
     setup "review decision unreadable"
     rm "$GH_FIX/pr"
-    refuses "could not read"
+    infra "could not read"
     fix pr "{\"headRefOid\":\"$sha\"}"
-    refuses "could not read"
+    infra "could not read"
     echo 'not json' >"$GH_FIX/pr"
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_head_moved() {
     setup "head moved"
     fix pr '{"reviewDecision":"REVIEW_REQUIRED","headRefOid":"2222222222222222222222222222222222222222","baseRefName":"main"}'
-    refuses "head moved"
+    moved "head moved"
+    fix pr '{"reviewDecision":"APPROVED","headRefOid":"2222222222222222222222222222222222222222","baseRefName":"main"}'
+    moved "head moved"
 }
 
 t_team_configured() {
@@ -210,11 +229,11 @@ t_second_pusher_on_page_two() {
 t_collaborators_403() {
     setup "collaborators 403"
     rm "$GH_FIX/collaborators"
-    refuses "could not read"
+    infra "could not read"
     fix collaborators '[{"login":"alice","type":"User"}]'
-    refuses "could not read"
+    infra "could not read"
     fix collaborators '{"message":"Forbidden"}'
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_bot_pusher_is_not_counted() {
@@ -241,19 +260,19 @@ t_cannot_bypass_review_ruleset() {
 t_ruleset_without_bypass_actors() {
     setup "no bypass_actors"
     edit ruleset-2 'del(.bypass_actors)'
-    refuses "could not read"
+    infra "could not read"
     setup "null current_user_can_bypass"
     edit ruleset-1 '.current_user_can_bypass=null'
-    refuses "could not read"
+    infra "could not read"
     setup "no rules"
     edit ruleset-3 'del(.rules)'
-    refuses "could not read"
+    infra "could not read"
     setup "ruleset unreadable"
     rm "$GH_FIX/ruleset-3"
-    refuses "could not read"
+    infra "could not read"
     setup "second page of rules unreadable"
     fix rules "$(head -n 1 "$GH_FIX/rules")" '[{"type":"deletion","ruleset_id":9}]'
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_unknown_rule_type_in_bypassed_ruleset() {
@@ -287,11 +306,11 @@ t_unresolved_thread_on_page_two() {
     fix threads "$(threads_page true '[{"isResolved":true}]')" "$(threads_page false '[{"isResolved":false}]')"
     refuses "unresolved review thread"
     fix threads "$(threads_page true '[{"isResolved":true}]')"
-    refuses "could not read"
+    infra "could not read"
     fix threads '{"data":{"repository":{"pullRequest":null}}}'
-    refuses "could not read"
+    infra "could not read"
     rm "$GH_FIX/threads"
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_required_check_never_reported() {
@@ -303,7 +322,7 @@ t_required_check_never_reported() {
 
 t_required_check_pending() {
     setup "pending"
-    fix check-runs '{"check_runs":[{"name":"tests","conclusion":null,"app":{"id":15368}}]}'
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":null,"app":{"id":15368}}]}'
     refuses tests
     setup "pending status"
     fix status '{"statuses":[{"context":"lint","state":"pending"}]}'
@@ -312,18 +331,18 @@ t_required_check_pending() {
 
 t_required_check_failing() {
     setup "failing on page two"
-    fix check-runs '{"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}}]}' \
-        '{"check_runs":[{"name":"tests","conclusion":"failure","app":{"id":15368}}]}'
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"success","app":{"id":15368}}]}' \
+        '{"check_runs":[{"id":200,"name":"tests","conclusion":"failure","app":{"id":15368}}]}'
     refuses tests
     setup "status failing on page two"
     fix status '{"statuses":[]}' '{"statuses":[{"context":"lint","state":"failure"}]}'
     refuses lint
     setup "check runs unreadable"
     rm "$GH_FIX/check-runs"
-    refuses "could not read"
+    infra "could not read"
     setup "statuses unreadable"
     rm "$GH_FIX/status"
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_required_check_from_wrong_app() {
@@ -339,23 +358,23 @@ t_classic_protection_check_missing() {
     edit branch '.protection.required_status_checks.contexts=["legacy/ci"]'
     refuses legacy/ci
     edit branch 'del(.protection)'
-    refuses "could not read"
+    infra "could not read"
     rm "$GH_FIX/branch"
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_is_required_entry_not_success() {
     setup "isRequired check run"
-    fix rollup "$(rollup_page true "[]")" "$(rollup_page false "[$(run_entry extra null true)]")"
+    fix rollup "$(rollup_page true "[]")" "$(rollup_page false "[$(run_entry extra null true 101)]")"
     refuses extra
     fix rollup "$(rollup_page false "[$(ctx_entry other ERROR true)]")"
     refuses other
-    fix rollup "$(rollup_page false "[$(run_entry optional '"FAILURE"' false)]")"
+    fix rollup "$(rollup_page false "[$(run_entry optional '"FAILURE"' false 102)]")"
     passes 1
-    fix rollup "$(rollup_page false '[{"__typename":"CheckRun","name":"x","conclusion":"SUCCESS"}]')"
-    refuses "could not read"
+    fix rollup "$(rollup_page false '[{"__typename":"CheckRun","name":"x","conclusion":"SUCCESS","databaseId":100,"checkSuite":{"app":{"databaseId":15368}}}]')"
+    infra "could not read"
     rm "$GH_FIX/rollup"
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_codeo_gate_itself_ignored() {
@@ -371,7 +390,7 @@ t_no_checks_on_the_head() {
     edit rollup '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup=null'
     passes 1
     edit rollup 'del(.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup)'
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_base_branch_is_url_encoded() {
@@ -389,7 +408,7 @@ t_base_differs() {
     edit pr '.baseRefName="develop"'
     refuses base
     edit pr 'del(.baseRefName)'
-    refuses "could not read"
+    infra "could not read"
 }
 
 # jq 1.6 exits 0 from -e when there is no input at all, where later releases exit 4. This shim behaves so, to
@@ -415,8 +434,8 @@ SHIM
     chmod +x "$scratch/oldjq/jq"
 }
 
-# refuses_empty <fixture>: a successful but empty response refuses, with this jq and with jq 1.6's
-refuses_empty() {
+# infra_empty <fixture>: a successful but empty response fails as infra, with this jq and with jq 1.6's
+infra_empty() {
     setup "empty $1"
     # no required check but codeo/gate and nothing reported, so no later step can refuse in its place
     edit rules '[.[] | select(.ruleset_id != 3)]'
@@ -424,22 +443,22 @@ refuses_empty() {
     fix status '{"statuses":[]}'
     edit rollup '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup=null'
     : >"$GH_FIX/$1"
-    refuses "could not read"
+    infra "could not read"
     old_jq
     case_desc="empty $1, jq 1.6"
-    PATH="$scratch/oldjq:$PATH" refuses "could not read"
+    PATH="$scratch/oldjq:$PATH" infra "could not read"
 }
 
-t_empty_pr_response() { refuses_empty pr; }
-t_empty_ruleset_response() { refuses_empty ruleset-2; }
-t_empty_branch_response() { refuses_empty branch; }
+t_empty_pr_response() { infra_empty pr; }
+t_empty_ruleset_response() { infra_empty ruleset-2; }
+t_empty_branch_response() { infra_empty branch; }
 
 t_classic_check_pinned_to_app() {
     setup "classic check pinned to an app"
     edit branch '.protection.required_status_checks.checks=[{"context":"sec","app_id":15368}]'
     fix status '{"statuses":[{"context":"lint","state":"success"},{"context":"sec","state":"success"}]}'
     refuses sec
-    fix check-runs '{"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}},{"name":"sec","conclusion":"success","app":{"id":15368}}]}'
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"success","app":{"id":15368}},{"id":101,"name":"sec","conclusion":"success","app":{"id":15368}}]}'
     passes 1
     setup "classic check of any app"
     edit branch '.protection.required_status_checks.checks=[{"context":"sec","app_id":-1}]'
@@ -458,10 +477,10 @@ t_classic_context_outside_checks() {
 t_classic_protection_without_checks() {
     setup "classic protection without checks"
     edit branch 'del(.protection.required_status_checks.checks)'
-    refuses "could not read"
+    infra "could not read"
     setup "classic check without app_id"
     edit branch '.protection.required_status_checks.checks=[{"context":"lint"}]'
-    refuses "could not read"
+    infra "could not read"
 }
 
 # add_pull_request_rule <ruleset> <parameters-json>
@@ -483,10 +502,10 @@ t_only_reviewless_pull_request_rule() {
 t_pull_request_rule_without_parameters() {
     setup "pull request rule without parameters"
     edit ruleset-1 '.rules[0].parameters=null'
-    refuses "could not read"
+    infra "could not read"
     setup "pull request rule without a review count"
     edit ruleset-1 '.rules[0].parameters={}'
-    refuses "could not read"
+    infra "could not read"
 }
 
 t_code_owner_review_alone_is_a_review_rule() {
@@ -538,13 +557,113 @@ t_review_ruleset_exempt() {
 t_head_moved_while_checks_were_read() {
     setup "head moved while checks were read"
     edit rollup '.data.repository.pullRequest.commits.nodes[0].commit.oid="2222222222222222222222222222222222222222"'
-    refuses "head moved"
+    moved "head moved"
 }
 
 t_thread_query_errors() {
     setup "thread query errors"
     edit threads '.errors=[{"message":"boom"}]'
-    refuses "could not read"
+    infra "could not read"
+}
+
+t_superseded_failed_run_beside_newer_success() {
+    setup "superseded failure beside newer success"
+    fix check-runs '{"check_runs":[{"id":10,"name":"tests","conclusion":"cancelled","app":{"id":15368}}]}' \
+        '{"check_runs":[{"id":20,"name":"tests","conclusion":"success","app":{"id":15368}}]}'
+    fix rollup "$(rollup_page true "[$(run_entry tests '"CANCELLED"' true 10 15368)]")" \
+        "$(rollup_page false "[$(run_entry tests '"SUCCESS"' true 20 15368),$(ctx_entry lint SUCCESS true)]")"
+    passes 1
+
+    # Order across pages does not matter (newest on page 1, superseded failure on page 2)
+    fix check-runs '{"check_runs":[{"id":20,"name":"tests","conclusion":"success","app":{"id":15368}}]}' \
+        '{"check_runs":[{"id":10,"name":"tests","conclusion":"failure","app":{"id":15368}}]}'
+    fix rollup "$(rollup_page true "[$(run_entry tests '"SUCCESS"' true 20 15368)]")" \
+        "$(rollup_page false "[$(run_entry tests '"FAILURE"' true 10 15368),$(ctx_entry lint SUCCESS true)]")"
+    passes 1
+
+    # Newer failure or pending run superseding older success refuses
+    fix check-runs '{"check_runs":[{"id":10,"name":"tests","conclusion":"success","app":{"id":15368}},{"id":30,"name":"tests","conclusion":"failure","app":{"id":15368}}]}'
+    refuses tests
+    fix check-runs '{"check_runs":[{"id":10,"name":"tests","conclusion":"success","app":{"id":15368}},{"id":30,"name":"tests","conclusion":null,"app":{"id":15368}}]}'
+    refuses tests
+
+    # Unpinned check: a second app whose newest run failed still refuses
+    setup "two apps disagreeing on unpinned check"
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"success","app":{"id":15368}},{"id":200,"name":"lint","conclusion":"success","app":{"id":15368}},{"id":150,"name":"lint","conclusion":"failure","app":{"id":99999}}]}'
+    fix status '{"statuses":[]}'
+    fix rollup "$(rollup_page false "[$(run_entry tests '"SUCCESS"' true 100 15368),$(run_entry lint '"SUCCESS"' true 200 15368),$(run_entry lint '"FAILURE"' true 150 99999)]")"
+    refuses lint
+
+    # Pinned check ignores an unrelated app's failing run and an unrelated failing commit status
+    setup "pinned check ignores unrelated app and status"
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"success","app":{"id":15368}},{"id":300,"name":"tests","conclusion":"failure","app":{"id":99999}}]}'
+    fix status '{"statuses":[{"context":"lint","state":"success"},{"context":"tests","state":"failure"}]}'
+    fix rollup "$(rollup_page false "[$(run_entry tests '"SUCCESS"' true 100 15368),$(run_entry tests '"FAILURE"' false 300 99999),$(ctx_entry lint SUCCESS true)]")"
+    passes 1
+}
+
+t_skipped_and_neutral_check_runs_pass() {
+    setup "skipped check run"
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"skipped","app":{"id":15368}}]}'
+    fix rollup "$(rollup_page false "[$(run_entry tests '"SKIPPED"' true 100 15368),$(ctx_entry lint SUCCESS true)]")"
+    passes 1
+
+    setup "neutral check run"
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"neutral","app":{"id":15368}}]}'
+    fix rollup "$(rollup_page false "[$(run_entry tests '"NEUTRAL"' true 100 15368),$(ctx_entry lint SUCCESS true)]")"
+    passes 1
+
+    setup "timed_out and action_required refuse"
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"timed_out","app":{"id":15368}}]}'
+    fix rollup "$(rollup_page false "[$(run_entry tests '"TIMED_OUT"' true 100 15368),$(ctx_entry lint SUCCESS true)]")"
+    refuses tests
+    fix check-runs '{"check_runs":[{"id":100,"name":"tests","conclusion":"action_required","app":{"id":15368}}]}'
+    fix rollup "$(rollup_page false "[$(run_entry tests '"ACTION_REQUIRED"' true 100 15368),$(ctx_entry lint SUCCESS true)]")"
+    refuses tests
+}
+
+t_classic_protection_enforce_admins_with_review() {
+    setup "classic protection enforce_admins + required review"
+    edit branch '.protection.enabled=true'
+    fix protection '{"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":1,"require_code_owner_reviews":false,"require_last_push_approval":false}}'
+    refuses "classic branch protection"
+
+    # Code-owner review alone with enforce_admins refuses
+    fix protection '{"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"require_code_owner_reviews":true,"require_last_push_approval":false}}'
+    refuses "classic branch protection"
+
+    # Last-push approval alone with enforce_admins refuses
+    fix protection '{"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"require_code_owner_reviews":false,"require_last_push_approval":true}}'
+    refuses "classic branch protection"
+
+    # enforce_admins=false with classic review passes (admin skips classic protection)
+    fix protection '{"enforce_admins":{"enabled":false},"required_pull_request_reviews":{"required_approving_review_count":1,"require_code_owner_reviews":false,"require_last_push_approval":false}}'
+    passes 1
+
+    # enforce_admins=true with no required review passes
+    fix protection '{"enforce_admins":{"enabled":true},"required_pull_request_reviews":null}'
+    passes 1
+    fix protection '{"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":0,"require_code_owner_reviews":false,"require_last_push_approval":false}}'
+    passes 1
+
+    # Unreadable /protection when protection.enabled=true is infra (4)
+    rm "$GH_FIX/protection"
+    infra "could not read"
+    fix protection '{"enforce_admins":{}}'
+    infra "could not read"
+
+    # Missing protection.enabled on branch is infra (4)
+    edit branch 'del(.protection.enabled)'
+    infra "could not read"
+}
+
+t_check_run_missing_id_is_infra() {
+    setup "check run missing id"
+    fix check-runs '{"check_runs":[{"name":"tests","conclusion":"success","app":{"id":15368}}]}'
+    infra "could not read"
+    setup "rollup check run missing databaseId"
+    fix rollup "$(rollup_page false '[{"__typename":"CheckRun","name":"tests","conclusion":"SUCCESS","checkSuite":{"app":{"databaseId":15368}},"isRequired":true}]')"
+    infra "could not read"
 }
 
 cases=(
@@ -562,7 +681,8 @@ cases=(
     t_pull_request_rule_without_parameters t_code_owner_review_alone_is_a_review_rule
     t_strict_policy_in_bypassable_ruleset t_merge_methods_without_squash t_second_review_ruleset_cannot_be_bypassed
     t_second_gate_ruleset_has_bypass_actor t_review_ruleset_exempt t_head_moved_while_checks_were_read
-    t_thread_query_errors
+    t_thread_query_errors t_superseded_failed_run_beside_newer_success t_skipped_and_neutral_check_runs_pass
+    t_classic_protection_enforce_admins_with_review t_check_run_missing_id_is_infra
 )
 for c in "${cases[@]}"; do "$c"; done
 

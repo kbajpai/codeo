@@ -113,9 +113,22 @@ release_head() {
     [[ -z $ref ]] || git -C "$origin" rev-parse "refs/heads/$ref"
 }
 if [[ "${1:-}" == "pr" && "${2:-}" == "view" ]]; then
+    if [[ -n ${STUB_BYPASS_PR_FAIL:-} ]]; then
+        echo "gh: Internal Server Error (HTTP 500)" >&2
+        exit 1
+    fi
+    if [[ -n ${STUB_BYPASS_PR_FAIL_LATER:-} && -f "$logdir/pr-view-seen" ]]; then
+        echo "gh: Internal Server Error (HTTP 500)" >&2
+        exit 1
+    fi
     decision=${STUB_REVIEW_DECISION:-}
     [[ ! -f "$logdir/require-review" ]] || decision=REVIEW_REQUIRED
-    echo "{\"reviewDecision\":\"$decision\",\"headRefOid\":\"$(release_head)\",\"baseRefName\":\"main\"}"
+    hsha=$(release_head)
+    if [[ -n ${STUB_BYPASS_MOVE_HEAD_LATER:-} && -f "$logdir/pr-view-seen" ]]; then
+        hsha="2222222222222222222222222222222222222222"
+    fi
+    : >"$logdir/pr-view-seen"
+    echo "{\"reviewDecision\":\"$decision\",\"headRefOid\":\"$hsha\",\"baseRefName\":\"main\"}"
     exit 0
 fi
 if [[ "${1:-}" == "api" ]]; then
@@ -163,8 +176,18 @@ if [[ "${1:-}" == "api" ]]; then
             echo "{\"rules\":[$gate_rule],\"bypass_actors\":[],\"current_user_can_bypass\":\"never\"}"
             exit 0
             ;;
+        "GET repos/"*"/branches/"*"/protection")
+            if [[ -n ${STUB_CLASSIC_ENFORCE_ADMINS:-} ]]; then
+                echo '{"enforce_admins":{"enabled":true},"required_pull_request_reviews":{"required_approving_review_count":1,"require_code_owner_reviews":false,"require_last_push_approval":false}}'
+            else
+                echo '{"enforce_admins":{"enabled":false},"required_pull_request_reviews":null}'
+            fi
+            exit 0
+            ;;
         "GET repos/"*"/branches/"*)
-            echo '{"protection":{"required_status_checks":{"contexts":[],"checks":[]}}}'
+            prot_enabled=false
+            [[ -z ${STUB_CLASSIC_ENFORCE_ADMINS:-} ]] || prot_enabled=true
+            echo "{\"protection\":{\"enabled\":$prot_enabled,\"required_status_checks\":{\"contexts\":[],\"checks\":[]}}}"
             exit 0
             ;;
         "GET repos/"*"/check-runs"*)
@@ -181,6 +204,21 @@ if [[ "${1:-}" == "api" ]]; then
                 [[ ! -f "$logdir/open-thread" ]] || nodes='[{"isResolved":false}]'
                 echo "{\"data\":{\"repository\":{\"pullRequest\":{\"reviewThreads\":{\"pageInfo\":{\"hasNextPage\":false},\"nodes\":$nodes}}}}}"
             else
+                rollup_n=0
+                [[ ! -f "$logdir/rollup-count" ]] || rollup_n=$(cat "$logdir/rollup-count")
+                rollup_n=$((rollup_n + 1))
+                echo "$rollup_n" >"$logdir/rollup-count"
+                if [[ -n ${STUB_BYPASS_MOVE_MAIN_ON_CALL:-} && $rollup_n -eq ${STUB_BYPASS_MOVE_MAIN_ON_CALL} ]]; then
+                    tmp=$(mktemp -d)
+                    git clone -q "$origin" "$tmp/c"
+                    git -C "$tmp/c" config user.name "Test"
+                    git -C "$tmp/c" config user.email "t@example.com"
+                    echo "during-bypass" >"$tmp/c/BYPASS-MOVE.txt"
+                    git -C "$tmp/c" add BYPASS-MOVE.txt
+                    git -C "$tmp/c" commit -qm "concurrent push during bypass"
+                    git -C "$tmp/c" push -q origin main
+                    rm -rf "$tmp"
+                fi
                 echo "{\"data\":{\"repository\":{\"pullRequest\":{\"commits\":{\"nodes\":[{\"commit\":{\"oid\":\"$(release_head)\",\"statusCheckRollup\":null}}]}}}}}"
             fi
             exit 0
@@ -859,6 +897,54 @@ git -C "$work" add -A && git -C "$work" commit -qm "broken ruleset" && git -C "$
 STUB_REVIEW_DECISION=REVIEW_REQUIRED CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
 assert_eq "rc" 1 "$rc"
 assert_contains "msg" "requireApproval" "$err"
+assert_eq "no merge attempt" 0 "$(puts)"
+
+# --- Case 19: #682 solo bypass gap regressions in release.sh ---
+case_name="base_commit_during_post_approval_bypass_exits_3_and_does_not_merge"
+make_fixture c32 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_BYPASS_MOVE_MAIN_ON_CALL=2 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 3 "$rc"
+assert_contains "msg" "moved from" "$err"
+assert_eq "no merge attempt" 0 "$(puts)"
+
+case_name="base_commit_during_retry_bypass_exits_3_and_resets_pending"
+make_fixture c36 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_MERGE_LAG_ONCE=1 STUB_BYPASS_MOVE_MAIN_ON_CALL=3 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 3 "$rc"
+assert_contains "msg" "moved from" "$err"
+assert_eq "one merge attempt" 1 "$(puts)"
+assert_contains "reset to pending" "state=pending" "$(last_status)"
+
+case_name="head_moved_during_post_approval_bypass_exits_3"
+make_fixture c33 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_BYPASS_MOVE_HEAD_LATER=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 3 "$rc"
+assert_contains "msg" "head moved" "$err"
+assert_eq "no merge attempt" 0 "$(puts)"
+
+case_name="classic_protection_enforce_admins_refused_before_gate"
+make_fixture c34 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_CLASSIC_ENFORCE_ADMINS=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "msg" "classic branch protection" "$err"
+assert_not_contains "gate not run" "run 777" "$(cat "$logdir/gate.log" 2>/dev/null || true)"
+assert_eq "no merge attempt" 0 "$(puts)"
+
+case_name="unreadable_bypass_read_reports_infra_error_not_review_refusal"
+make_fixture c35 1.9.0 "- Fixed bug (#608)." false
+STUB_BYPASS_PR_FAIL=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "infra msg" "could not check the review bypass" "$err"
+assert_not_contains "not review refusal" "needs a review" "$err"
+assert_eq "no merge attempt" 0 "$(puts)"
+
+case_name="unreadable_bypass_read_after_approval_reports_infra_and_sets_error"
+make_fixture c37 1.9.0 "- Fixed bug (#608)." false
+STUB_REVIEW_DECISION=REVIEW_REQUIRED STUB_BYPASS_PR_FAIL_LATER=1 CODEO_RELEASE_CONFIRM=1 run_runner $'y\n' v1.9.1
+assert_eq "rc" 1 "$rc"
+assert_contains "infra msg" "could not check the review bypass" "$err"
+assert_not_contains "not review refusal" "needs a review" "$err"
+assert_contains "last status error" "state=error" "$(last_status)"
 assert_eq "no merge attempt" 0 "$(puts)"
 
 if ((failures > 0)); then

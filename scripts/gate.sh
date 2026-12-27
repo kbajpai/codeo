@@ -28,9 +28,12 @@
 #
 # Solo admin bypass (lib/gate-bypass.sh): when a PR's reviewDecision is not empty, a merging run (run, next, watch;
 # never --dry-run, --no-merge or queue) checks it before the first status, again with the trusted base config before
-# any PR code runs, and again just before the merge and before each merge retry. A required review that cannot be
-# bypassed is a refusal (exit 2, the label kept, no comment; after the first status, codeo/gate is set to error).
-# The merge adds --admin only when the last check needed the bypass, and the proof comment says so.
+# any PR code runs, and again just before the merge and before each merge retry (re-reading origin/<base> and the PR
+# head after the bypass check so a move during the check never merges over unvalidated commits). A required review
+# that cannot be bypassed is a refusal (exit 2, the label kept, no comment; after the first status, codeo/gate is set
+# to error). A head that moves during the check exits 3 with pending; an unreadable GitHub answer exits 4 (infra) and
+# keeps the label (so next does not skip the PR). The merge adds --admin only when the last check needed the bypass,
+# and the proof comment says so.
 # next and watch also skip a REVIEW_REQUIRED PR that the freshly fetched base branch's config would refuse (a team,
 # or requireApproval), so that a stale invoking checkout does not pick it again and again.
 #
@@ -266,7 +269,19 @@ gate_reload_trusted_settings() {
         fi
     fi
     # before pr_trust, so that a requireApproval only the trusted config turns on also writes the error status
-    [[ $mode != merge ]] || pr_bypass_check "$pr" || pr_bypass_stop
+    if [[ $mode == merge ]]; then
+        local brc=0
+        pr_bypass_check "$pr" || brc=$?
+        case $brc in
+            0) ;;
+            1) pr_bypass_stop ;;
+            "$EX_MOVED")
+                gate_report_moved
+                exit "$EX_MOVED"
+                ;;
+            *) exit "$brc" ;;
+        esac
+    fi
     pr_trust "$pr"
 }
 
@@ -1070,16 +1085,32 @@ pr_trust() {
 }
 
 # pr_bypass_check <pr>: returns 0 when the required review does not stand in the way of a merge of PR_HEAD, with
-# GATE_BYPASS=1 when that merge needs the admin bypass; prints the refusal and returns 1 otherwise. A PR with no
-# reviewDecision is not read again.
+# GATE_BYPASS=1 when that merge needs the admin bypass; returns 1 (refused, reason printed), 3 (PR head moved),
+# or 4 (infrastructure failure, message printed). A PR with no reviewDecision is not read again.
 pr_bypass_check() {
+    local brc=0
     GATE_BYPASS=0 GATE_BYPASS_USER= GATE_BYPASS_REASON=
     [[ -n $PR_REVIEW_DECISION ]] || return 0
     gate_bypass_eval "$gate_repo" "$gate_base_branch" "$1" "$PR_HEAD" "$gate_cfg_file" \
-        "${g_require_approval:-false}" true && return 0
-    gate_prog_spin_stop
-    echo "codeo gate: refused: PR #$1 needs a review the gate cannot bypass: $GATE_BYPASS_REASON" >&2
-    return 1
+        "${g_require_approval:-false}" true || brc=$?
+    case $brc in
+        0) return 0 ;;
+        3)
+            gate_prog_spin_stop
+            echo "codeo gate: $GATE_BYPASS_REASON; nothing merged" >&2
+            return "$EX_MOVED"
+            ;;
+        4)
+            gate_prog_spin_stop
+            echo "codeo gate: could not check review bypass for PR #$1: $GATE_BYPASS_REASON" >&2
+            return "$EX_INFRA"
+            ;;
+        *)
+            gate_prog_spin_stop
+            echo "codeo gate: refused: PR #$1 needs a review the gate cannot bypass: $GATE_BYPASS_REASON" >&2
+            return 1
+            ;;
+    esac
 }
 
 # pr_bypass_stop: ends a run whose pr_bypass_check failed after the first status write: codeo/gate becomes error
@@ -2406,7 +2437,16 @@ merge_pr() {
             retries=$((retries + 1))
             sleep 5 9>&-
             recheck_moved || return $?
-            pr_bypass_check "$gate_pr_number" || pr_bypass_stop
+            if [[ -n $PR_REVIEW_DECISION ]]; then
+                local brc=0
+                pr_bypass_check "$gate_pr_number" || brc=$?
+                case $brc in
+                    0) ;;
+                    1) pr_bypass_stop ;;
+                    *) return "$brc" ;;
+                esac
+                recheck_moved || return $?
+            fi
             continue
         fi
         echo "codeo gate: gh pr merge failed for PR #$gate_pr_number: $(head -n 1 <<< "$mout")" >&2
@@ -2450,7 +2490,21 @@ run_pr() {
     pr_load "$pr"
     gate_run_mode=$mode
     pr_trust "$pr"
-    [[ $mode != merge ]] || pr_bypass_check "$pr" || exit "$EX_USAGE"
+    if [[ $mode == merge ]]; then
+        rc=0
+        pr_bypass_check "$pr" || rc=$?
+        case $rc in
+            0) ;;
+            1) exit "$EX_USAGE" ;;
+            "$EX_MOVED")
+                gate_pr_number=$pr
+                mkdir -p "$gate_state/logs/$pr"
+                gate_report_moved
+                return "$EX_MOVED"
+                ;;
+            *) return "$rc" ;;
+        esac
+    fi
     gate_pr_number=$pr
     rm -rf "${gate_state:?}/logs/$pr"
     mkdir -p "$gate_state/logs/$pr"
@@ -2512,7 +2566,26 @@ run_pr() {
         echo "codeo gate: PR #$pr validated, not merged (--no-merge)"
         return 0
     fi
-    pr_bypass_check "$pr" || pr_bypass_stop
+    if [[ -n $PR_REVIEW_DECISION ]]; then
+        rc=0
+        pr_bypass_check "$pr" || rc=$?
+        case $rc in
+            0) ;;
+            1) pr_bypass_stop ;;
+            "$EX_MOVED")
+                gate_report_moved
+                return "$EX_MOVED"
+                ;;
+            *) return "$rc" ;;
+        esac
+        # Re-read base and head AFTER the bypass check so a move during the check never merges over unvalidated commits.
+        rc=0
+        recheck_moved || rc=$?
+        ((rc == 0)) || {
+            ((rc == EX_MOVED)) && gate_report_moved
+            return "$rc"
+        }
+    fi
     # before the spinner starts, so a message never prints over it
     gate_status success "all gates passed" || {
         echo "codeo gate: could not post the $GATE_STATUS_CONTEXT success status on ${gate_status_sha:0:12}: $GATE_STATUS_ERR; nothing merged" >&2
@@ -2601,7 +2674,13 @@ queued_pr() {
             pr_load "$n"
             pr_trust "$n"
             queued_base_check "$n" || exit "$EX_USAGE"
-            pr_bypass_check "$n" || exit "$EX_USAGE"
+            brc=0
+            pr_bypass_check "$n" || brc=$?
+            case $brc in
+                0) ;;
+                1) exit "$EX_USAGE" ;;
+                *) exit "$brc" ;;
+            esac
         ) 2>&1 9>&-) || rc=$?
         case $rc in
             0)

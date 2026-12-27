@@ -312,9 +312,9 @@ read_gate_mode() {
 }
 
 # check_bypass <root> <owner/repo> <base> <pr> <head_sha> <gate_mode>: GitHub applies an admin's bypass to the
-# REST merge by itself, so this is the only limit there (issue #677). Returns 0 when the merge needs no bypass or
-# the solo bypass holds, setting GATE_BYPASS and GATE_BYPASS_USER; returns 1 with GATE_BYPASS_REASON set otherwise.
-# The config and ruleset are read from origin/<base>.
+# REST merge by itself, so this is the only limit there (issue #677, #682). Returns gate_bypass_eval's status:
+# 0 allowed (GATE_BYPASS and GATE_BYPASS_USER set), 1 refusal, 3 PR head moved, 4 infrastructure failure
+# (GATE_BYPASS_REASON set on non-zero). The config and ruleset are read from origin/<base>.
 check_bypass() {
     local root=$1 full_repo=$2 base=$3 pr=$4 head=$5 mode=$6
     local cfg=$rel_tmp/base-config.json rules=.github/rulesets/default-branch.json
@@ -345,16 +345,53 @@ check_bypass() {
     gate_bypass_eval "$full_repo" "$base" "$pr" "$head" "$cfg" "$require_approval" "$require_gate"
 }
 
+# recheck_release_refs <root> <base> <branch> <base_sha> <pr_head> <when> <tag> [<reset_status_repo> <gate_mode>]:
+# Re-fetches origin/<base> and origin/<branch> and dies with exit 3 if either moved. When <reset_status_repo> is
+# set and <gate_mode> is local (after codeo/gate success was already posted), resets codeo/gate to pending first.
+recheck_release_refs() {
+    local root=$1 base=$2 branch=$3 base_sha=$4 pr_head=$5 when=$6 tag=$7 status_repo=${8:-} mode=${9:-}
+    local cur_base cur_head
+    git -C "$root" fetch -q origin "$base" "$branch" || die "cannot fetch origin $when"
+    cur_base=$(git -C "$root" rev-parse "origin/$base")
+    cur_head=$(git -C "$root" rev-parse "origin/$branch")
+    if [[ $cur_base != "$base_sha" ]]; then
+        if [[ -n $status_repo && $mode == local ]]; then
+            gh api -X POST "repos/$status_repo/statuses/$pr_head" \
+                -f state=pending -f context="codeo/gate" -f description="re-validation pending" >/dev/null 2>&1 || true
+        fi
+        die_moved "origin/$base moved from ${base_sha:0:7} to ${cur_base:0:7} $when; re-run 'codeo release $tag'"
+    fi
+    if [[ $cur_head != "$pr_head" ]]; then
+        if [[ -n $status_repo && $mode == local ]]; then
+            gh api -X POST "repos/$status_repo/statuses/$pr_head" \
+                -f state=pending -f context="codeo/gate" -f description="re-validation pending" >/dev/null 2>&1 || true
+        fi
+        die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} $when; re-run 'codeo release $tag'"
+    fi
+}
+
 # recheck_bypass <shown_user> <tag> <check_bypass args...>: check_bypass for a merge the engineer already approved.
-# It also returns 1 when a bypass is now needed that the release summary did not show (<shown_user> empty).
-# A return of 1 sets BYPASS_REFUSAL to the message to die with, beside GATE_BYPASS_REASON.
+# Returns 0 when allowed, 3 when the PR head moved, 4 on an unreadable GitHub response, or 1 on a refusal (including
+# when a bypass is now needed that the release summary did not show). Sets BYPASS_REFUSAL on any non-zero return.
 recheck_bypass() {
-    local shown=$1 tag=$2
+    local shown=$1 tag=$2 brc=0
     shift 2
-    check_bypass "$@" || {
-        BYPASS_REFUSAL="PR #$4 needs a review the release cannot bypass: $GATE_BYPASS_REASON"
-        return 1
-    }
+    check_bypass "$@" || brc=$?
+    case $brc in
+        0) ;;
+        3)
+            BYPASS_REFUSAL="PR #$4 head moved ($GATE_BYPASS_REASON); re-run 'codeo release $tag'"
+            return 3
+            ;;
+        4)
+            BYPASS_REFUSAL="could not check the review bypass for PR #$4: $GATE_BYPASS_REASON"
+            return 4
+            ;;
+        *)
+            BYPASS_REFUSAL="PR #$4 needs a review the release cannot bypass: $GATE_BYPASS_REASON"
+            return 1
+            ;;
+    esac
     ((!GATE_BYPASS)) || [[ -n $shown ]] || {
         GATE_BYPASS_REASON="the release summary did not show the bypass; re-run 'codeo release $tag'"
         BYPASS_REFUSAL="PR #$4 needs a review: $GATE_BYPASS_REASON"
@@ -417,14 +454,20 @@ merge_release_pr() {
         if ((retries < 3)) && [[ $mlow == *"base branch policy prohibits"* || $mlow == *"required status check"* ]]; then
             retries=$((retries + 1))
             sleep "$delay"
-            git -C "$root" fetch -q origin "$base" "$branch" || die "cannot re-fetch origin while retrying merge"
-            cur_base=$(git -C "$root" rev-parse "origin/$base")
-            cur_head=$(git -C "$root" rev-parse "origin/$branch")
-            [[ $cur_base == "$base_sha" ]] || die_moved "origin/$base moved from ${base_sha:0:7} to ${cur_base:0:7} while retrying merge; nothing merged"
-            [[ $cur_head == "$pr_head" ]] || die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} while retrying merge; nothing merged"
-            if ! recheck_bypass "$shown_user" "$tag" "$root" "$owner/$repo" "$base" "$pr_num" "$pr_head" "$gate_mode"; then
+            recheck_release_refs "$root" "$base" "$branch" "$base_sha" "$pr_head" "while retrying merge" "$tag" "$owner/$repo" "$gate_mode"
+            local brc=0
+            recheck_bypass "$shown_user" "$tag" "$root" "$owner/$repo" "$base" "$pr_num" "$pr_head" "$gate_mode" || brc=$?
+            if ((brc == 3)); then
+                if [[ $gate_mode == local ]]; then
+                    gh api -X POST "repos/$owner/$repo/statuses/$pr_head" \
+                        -f state=pending -f context="codeo/gate" -f description="re-validation pending" >/dev/null 2>&1 || true
+                fi
+                die_moved "$BYPASS_REFUSAL"
+            elif ((brc != 0)); then
                 refuse_approved_merge "$owner/$repo" "$pr_head" "$gate_mode"
             fi
+            # Re-read base and head AFTER the bypass check so a move during the check never merges over unvalidated commits.
+            recheck_release_refs "$root" "$base" "$branch" "$base_sha" "$pr_head" "while retrying merge" "$tag" "$owner/$repo" "$gate_mode"
             continue
         fi
         die "could not merge PR #$pr_num ($(head -n 1 <<<"$mout")); check PR state at $pr_url"
@@ -736,12 +779,16 @@ main() {
     fi
 
     # A merge the guard would refuse stops here, before the long gate run; it is checked again after approval.
-    local eff_gate_mode="" bypass_user=""
+    local eff_gate_mode="" bypass_user="" bypass_rc=0
     if ((!dry_run && !prepare_only)); then
         eff_gate_mode=$(read_gate_mode "$root")
-        check_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" ||
-            die "PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON"
-        ((!GATE_BYPASS)) || bypass_user=$GATE_BYPASS_USER
+        check_bypass "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" || bypass_rc=$?
+        case $bypass_rc in
+            0) ((!GATE_BYPASS)) || bypass_user=$GATE_BYPASS_USER ;;
+            3) die_moved "PR #$pr_num head moved ($GATE_BYPASS_REASON); re-run 'codeo release $tag'" ;;
+            4) die "could not check the review bypass for PR #$pr_num: $GATE_BYPASS_REASON" ;;
+            *) die "PR #$pr_num needs a review the release cannot bypass: $GATE_BYPASS_REASON" ;;
+        esac
     fi
 
     # Step 5: Full gate validation (--no-merge) & verified trial-merge tree
@@ -908,19 +955,19 @@ main() {
 
     # Step 6: Post-approval re-check & merge
     ui_step_start "[6/$tot] merge" "verifying refs and merging PR #$pr_num..."
-    git -C "$root" fetch -q origin "$base_branch" "$branch" || die "cannot fetch origin before merge"
-    local cur_base cur_head
-    cur_base=$(git -C "$root" rev-parse "origin/$base_branch")
-    cur_head=$(git -C "$root" rev-parse "origin/$branch")
-    [[ $cur_base == "$base_sha" ]] ||
-        die_moved "origin/$base_branch moved from ${base_sha:0:7} to ${cur_base:0:7} since gate validation; re-run 'codeo release $tag'"
-    [[ $cur_head == "$pr_head" ]] ||
-        die_moved "origin/$branch moved from ${pr_head:0:7} to ${cur_head:0:7} since gate validation; re-run 'codeo release $tag'"
+    recheck_release_refs "$root" "$base_branch" "$branch" "$base_sha" "$pr_head" "since gate validation" "$tag"
 
     # The mode may have changed while the release waited; the statuses and the merge follow the current one.
     eff_gate_mode=$(read_gate_mode "$root")
-    recheck_bypass "$bypass_user" "$tag" "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" ||
+    bypass_rc=0
+    recheck_bypass "$bypass_user" "$tag" "$root" "$owner/$repo_name" "$base_branch" "$pr_num" "$pr_head" "$eff_gate_mode" || bypass_rc=$?
+    if ((bypass_rc == 3)); then
+        die_moved "$BYPASS_REFUSAL"
+    elif ((bypass_rc != 0)); then
         refuse_approved_merge "$owner/$repo_name" "$pr_head" "$eff_gate_mode"
+    fi
+    # Re-read base and head AFTER the bypass check so a move during the check never merges over unvalidated commits.
+    recheck_release_refs "$root" "$base_branch" "$branch" "$base_sha" "$pr_head" "during the bypass check" "$tag"
     if [[ $eff_gate_mode == local ]]; then
         gh api -X POST "repos/$owner/$repo_name/statuses/$pr_head" \
             -f state=success \
