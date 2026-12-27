@@ -105,7 +105,18 @@ pool: added spark (linux)'
 
 qc round at review: 2
 
+### Round 3 — pull request updated
+
+2026-12-27
+(send-back from close.md round 2)
+
+#678 https://github.com/kbajpai/codeo/pull/678
+
+Cleared by `qc.md` round 3: clear. No code or documentation changed since the gate run.
+
+
 ## Log
 
 - 2026-12-26 — archived the dossier and opened PR #678 · board: In review on #676 · cost: codeo 1.12.0 · 1m · sonnet-5-6 228k in + 991k cached / 5k out · time: model 0m30s · tools 0m02s · network 0m11s · engineer 0m04s · idle 0m00s · wall 0m47s · on linux-x86_64
 - 2026-12-26 — gate `containers` failed on PR #678, sent back to /codeo:implement · board: In progress on #676 · cost: codeo 1.12.0 · 1m · sonnet-5-6 186k in + 804k cached / 3k out · time: model 0m20s · tools 0m02s · network 0m11s · engineer 0m00s · idle 0m00s · wall 0m33s · on linux-x86_64
+- 2026-12-27 — re-archived after the gate send-back, PR #678 updated · board: In review on #676 · cost: codeo 1.12.0 · 0m · sonnet-5-6 222k in + 504k cached / 3k out · time: model 0m17s · tools 0m00s · network 0m11s · engineer 0m00s · idle 0m00s · wall 0m28s · on linux-x86_64
