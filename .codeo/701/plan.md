@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Q1-Q3 answered, and a draft plan awaits approval (`plan-draft.md`, not committed). The `gate.sh` container-checkout fix (Q1) still has to be filed from `codeo-home`;
-see `## Notes`. The plan is sequenced after that fix's release.
+Planned and approved: `docs/plans/701-gate-run-linux-suites-in-container.md`. Implementation is
+blocked at Task 1 until the `gate.sh` fix in `## Notes` is filed, released and pinned.
 
 ## Questions
 
@@ -126,6 +126,25 @@ On spark.lan, the user is kbajpai, id -u prints 1000 (id -g is 1000), and docker
   `containers`, `shellcheck` and `tests` all exit 0, so the unmounted `.git` accounts for the
   failures. Not covered there: `--network=none` and the dropped capabilities.
 
+## Outcome
+
+**Plan:** `docs/plans/701-gate-run-linux-suites-in-container.md` (scoped task plan, house form; no
+separate reference doc). Approved by the engineer on 2026-12-27.
+
+**Decisions**
+- The local gate's missing git repository in container suites is its own issue, built like
+  `gate-linux.sh`'s checkout; #701 follows its release (Q1). Still to be filed from `codeo-home`:
+  the role check refused `/codeo:issue` here (see `## Notes`).
+  Rejected: widening #701 · a `build`-step workaround · moving suites to remote workers only.
+- `default-branch.json` matches ruleset `25344511` as it is: the two `pull_request` parameters,
+  no `required_signatures` (that is ruleset `30644173`) (Q2). Rejected: a new signing-ruleset file ·
+  adding the rule to `default-branch.json`. The issue's acceptance criterion still names
+  `required_signatures` and needs editing.
+- Gatekeepers `spark.lan`, `linux` and `ubuntu.lan` run as UID 1000 with working Docker (Q3).
+- Pre-merge proof is a `docker run` with the gate's flags, since the gate reads `suites` from `main`.
+
+**Documentation:** `docs/gate.md` (the preflight prerequisite bullet and the exit code 4 row).
+
 ### Footprint
 
 ```
@@ -135,9 +154,6 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
+- 2026-12-27 — planned: docs/plans/701-gate-run-linux-suites-in-container.md (Q1-Q3 raised and answered; `/codeo:issue` refused by the role check, nothing filed) · cost: codeo 1.13.1 · 15m · fable-5-2 116k in + 1.7M cached / 14k out · sonnet-5-6 156k in + 2.3M cached / 19k out ·  · time: model 10m58s · tools 0m55s · network 0m20s · engineer 2m53s · idle 0m00s · wall 15m06s · on linux-x86_64
