@@ -1,4 +1,4 @@
-.\" codeo-template: 135
+.\" codeo-template: 136
 .TH CODEO 1 "2026-12-27" "codeo 1.12.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -118,13 +118,23 @@ the engine in effect and \fB\-\-verbose\fR, and refuses
 An older host that rejects the forwarded flags fails with a message
 naming it and advising \fBcodeo update\fR.
 .IP
-With no \fB\-\-host\fR and no tags the workspace starts on this machine.
+On a controller with workers in \fBpool.conf\fR, \fBlocal\fR defaults
+to the fallback tier (matching \fBcodeo serve hosts\fR), so
+\fBcodeo issue\fR for a container or worktree dispatches through the
+pool unless \fBserve.conf\fR sets \fBcontroller_role=active\fR
+(\fBcodeo serve set local \-\-active\fR) or a priority of 10 or less,
+or \fB\-\-host local\fR is passed.
+With no workers in \fBpool.conf\fR (or on an unconfigured host or
+worker), or with \fB\-\-host local\fR, the workspace starts on this
+machine.
+When \fBcontroller_role=active\fR (or priority 10 or less) keeps
+container starts on the controller while workers exist, a start with no
+\fB\-\-host\fR and no tags prints a note that \fBcodeo go\fR starts it
+on a pool host.
 For a container or worktree, \fBcodeo issue\fR refuses
 when a pool host holds the container or worktree, or did not answer,
 and names that host (a second container here could duplicate the one there;
 \fBcodeo serve remove\fR \fIname\fR drops an unreachable host).
-On a controller with a pool, a container started with no \fB\-\-host\fR
-and no tags prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
 \fBcodeo go\fR \fIN\fR \c
 [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
@@ -554,14 +564,15 @@ with "[\fIc1,c2\fR]" after it when the host has capability tags.
 .IP
 When a pool contains healthy workers, scheduling (\fBcodeo go\fR,
 \fBhome\-launch.sh\fR, \fBcodeo\-pool.sh pick\fR, and \fBcodeo issue\fR
-when the controller is explicitly set to \fB\-\-fallback\fR) prefers
-matching primary workers ordered by priority (lower first; workers default
-to 10) and live load (normalized 1\-minute CPU load plus running container
-count), skipping unreachable or dual\-boot offline workers quickly and
-spilling over to \fBlocal\fR (fallback tier, default priority 100 when
-workers exist) with a notice only when no matching primary worker is
-available under its configured \fBmax_containers\fR and \fBmax_load\fR
-thresholds.
+on a fallback controller \(em the default whenever workers exist, unless
+opted out with \fBcodeo serve set local \-\-active\fR or priority 10 or
+less) prefers matching primary workers ordered by priority (lower first;
+workers default to 10) and live load (normalized 1\-minute CPU load plus
+running container count), skipping unreachable or dual\-boot offline
+workers quickly and spilling over to \fBlocal\fR (fallback tier, default
+priority 100 when workers exist) with a notice only when no matching
+primary worker is available under its configured \fBmax_containers\fR
+and \fBmax_load\fR thresholds.
 Passing \fB\-\-host\fR \fIname\fR (including \fBlocal\fR) always targets
 that host directly regardless of tier.
 .IP

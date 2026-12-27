@@ -759,7 +759,8 @@ done_run() {
 }
 
 # pool_stub: a stub codeo-pool.sh in the home that logs "codeo-pool.sh <args> pwd=<cwd>" to calls; holder prints
-# $d/holder_out (local by default) and exits holder_rc with holder_err on stderr; run exits run_rc.
+# $d/holder_out (local by default) and exits holder_rc with holder_err on stderr; pick prints $d/pick_out (local by
+# default) and exits pick_rc with pick_err on stderr; run exits run_rc; start exits start_rc.
 pool_stub() {
     cat >"$cm_home/codeo-pool.sh" <<'STUB'
 #!/bin/bash
@@ -770,7 +771,12 @@ case "$1" in
         [[ ! -e "$d/holder_err" ]] || cat "$d/holder_err" >&2
         cat "$d/holder_out" 2>/dev/null || echo local
         exit "$(cat "$d/holder_rc" 2>/dev/null || echo 0)" ;;
+    pick)
+        [[ ! -e "$d/pick_err" ]] || cat "$d/pick_err" >&2
+        cat "$d/pick_out" 2>/dev/null || echo local
+        exit "$(cat "$d/pick_rc" 2>/dev/null || echo 0)" ;;
     run) exit "$(cat "$d/run_rc" 2>/dev/null || echo 0)" ;;
+    start) exit "$(cat "$d/start_rc" 2>/dev/null || echo 0)" ;;
 esac
 STUB
     chmod +x "$cm_home/codeo-pool.sh"

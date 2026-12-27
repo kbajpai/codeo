@@ -2596,31 +2596,86 @@ t_issue_passes_the_clone_for_a_container_not_a_sandbox() {
     [[ -z "$(cm_checkout)" ]] || fail "sandbox: checkout is '$(cm_checkout)'"
 }
 
-t_issue_notes_the_local_start_on_a_controller() {
-    cm_setup "$current"
+t_issue_dispatches_to_pool_by_default_on_a_controller() {
+    local mode
+    for mode in default fallback prio11; do
+        cm_setup "$current-$mode"
+        pool_stub
+        echo b >"$cm_dir/pick_out"
+        case "$mode" in
+            default) printf 'role=controller\n' >"$cm_home/serve.conf" ;;
+            fallback) printf 'role=controller\ncontroller_role=fallback\n' >"$cm_home/serve.conf" ;;
+            prio11) printf 'role=controller\npriority=11\n' >"$cm_home/serve.conf" ;;
+        esac
+        printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+        cm_run issue 5 fix/x
+        [[ "$cm_status" -eq 0 ]] || fail "$mode: exit $cm_status, err: $cm_err"
+        [[ "$cm_err" != *"note: starting"* ]] || fail "$mode: unexpected local note: $cm_err"
+        expect_call "codeo-pool.sh pick pwd=$cm_home"
+        expect_call "codeo-pool.sh start --runtime container --engine claude b 5 fix/x pwd=$cm_home"
+        expect_no_script_but_pool
+    done
+
+    # Explicit --host local keeps the start on the controller without calling pick or printing the pool note.
+    cm_setup "$current-host-local"
     pool_stub
+    echo b >"$cm_dir/pick_out"
     printf 'role=controller\n' >"$cm_home/serve.conf"
     printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
-    cm_run issue 5 fix/x
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_err" == *"codeo: note: starting on this machine; codeo go 5 or /codeo:init starts it on a pool host"* ]] || fail "no note: $cm_err"
+    cm_run issue 5 fix/x --host local
+    [[ "$cm_status" -eq 0 ]] || fail "--host local: exit $cm_status, err: $cm_err"
+    [[ "$cm_err" != *"note: starting"* ]] || fail "--host local: unexpected local note: $cm_err"
+    ! grep -q '^codeo-pool.sh pick' "$cm_dir/calls" || fail "--host local called pick: $(cat "$cm_dir/calls")"
     expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+}
+
+t_issue_notes_the_local_start_when_controller_is_active() {
+    local mode
+    for mode in active prio10; do
+        cm_setup "$current-$mode"
+        pool_stub
+        echo b >"$cm_dir/pick_out"
+        case "$mode" in
+            active) printf 'role=controller\ncontroller_role=active\n' >"$cm_home/serve.conf" ;;
+            prio10) printf 'role=controller\npriority=10\n' >"$cm_home/serve.conf" ;;
+        esac
+        printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+        cm_run issue 5 fix/x
+        [[ "$cm_status" -eq 0 ]] || fail "$mode: exit $cm_status, err: $cm_err"
+        [[ "$cm_err" == *"codeo: note: starting on this machine; codeo go 5 or /codeo:init starts it on a pool host"* ]] || fail "$mode: no note: $cm_err"
+        ! grep -q '^codeo-pool.sh pick' "$cm_dir/calls" || fail "$mode: called pick: $(cat "$cm_dir/calls")"
+        expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+    done
 }
 
 t_issue_prints_no_note_without_a_pool() {
     cm_setup "$current"
     pool_stub
+    echo b >"$cm_dir/pick_out"
     printf 'role=controller\n' >"$cm_home/serve.conf"
     cm_run issue 5 fix/x
     [[ "$cm_status" -eq 0 && "$cm_err" != *"note: starting"* ]] || fail "no pool.conf: exit $cm_status err=$cm_err"
+    ! grep -q '^codeo-pool.sh pick' "$cm_dir/calls" || fail "no pool.conf called pick"
+    expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
     : >"$cm_home/pool.conf"
+    : >"$cm_dir/calls"
     cm_run issue 5 fix/x
-    [[ "$cm_err" != *"note: starting"* ]] || fail "empty pool.conf: $cm_err"
+    [[ "$cm_status" -eq 0 && "$cm_err" != *"note: starting"* ]] || fail "empty pool.conf: exit $cm_status err=$cm_err"
+    ! grep -q '^codeo-pool.sh pick' "$cm_dir/calls" || fail "empty pool.conf called pick"
+    expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+    printf '# no workers configured\n   \n' >"$cm_home/pool.conf"
+    : >"$cm_dir/calls"
+    cm_run issue 5 fix/x
+    [[ "$cm_status" -eq 0 && "$cm_err" != *"note: starting"* ]] || fail "comments-only pool.conf: exit $cm_status err=$cm_err"
+    ! grep -q '^codeo-pool.sh pick' "$cm_dir/calls" || fail "comments-only pool.conf called pick"
+    expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
     cm_setup "$current-2"
     pool_stub
+    echo b >"$cm_dir/pick_out"
     printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
     cm_run issue 5 fix/x
     [[ "$cm_status" -eq 0 && "$cm_err" != *"note: starting"* ]] || fail "unconfigured: exit $cm_status err=$cm_err"
+    ! grep -q '^codeo-pool.sh pick' "$cm_dir/calls" || fail "unconfigured called pick"
     expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
 }
 
@@ -3036,7 +3091,8 @@ cases=(
     t_home_passes_nothing_when_repo_url_is_set
     t_issue_passes_the_clone_for_a_container_not_a_sandbox
     t_an_inherited_codeo_checkout_is_dropped
-    t_issue_notes_the_local_start_on_a_controller
+    t_issue_dispatches_to_pool_by_default_on_a_controller
+    t_issue_notes_the_local_start_when_controller_is_active
     t_issue_prints_no_note_without_a_pool
     t_issue_prints_no_note_for_a_sandbox
     t_issue_refuses_when_a_pool_host_holds_it
