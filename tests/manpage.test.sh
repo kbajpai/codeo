@@ -527,6 +527,26 @@ case_rm_with_nothing_to_remove_is_a_failure() {
     grep -qE '^  1 .*nothing to remove' <<<"$out" || fail "rm --help: status 1 lacks nothing to remove"
 }
 
+# long_input_lines <file>: one "FILE:LINE (BYTES): TEXT" line for each non-macro input text line
+# exceeding 80 bytes (matching mandoc -T lint's STYLE check, without requiring mandoc on PATH).
+long_input_lines() {
+    LC_ALL=C awk -v f="$1" '!/^\./ && length > 80 { printf "%s:%d (%d): %s\n", f, FNR, length, $0 }' "$1"
+}
+
+case_input_lines_fit_80_bytes() {
+    local f out n probe="$h_scratch/long-line.1"
+    for f in "$page" "$tpl"; do
+        out=$(long_input_lines "$f")
+        [[ -z $out ]] || fail "$f: $(wc -l <<<"$out" | tr -d ' ') input text line(s) over 80 bytes, first: $(head -n 1 <<<"$out")"
+    done
+    printf '.SH A\n.%s\n%s\n' "$(printf '%085d' 0)" "$(printf '%080d' 0)" >"$probe"
+    n=$(long_input_lines "$probe" | wc -l); n=${n//[[:space:]]/}
+    [[ $n -eq 0 ]] || fail "long_input_lines: 80-byte text and 86-byte macro gave $n lines, not 0"
+    printf '.SH A\n%s\n' "$(printf '%081d' 0)" >"$probe"
+    n=$(long_input_lines "$probe" | wc -l); n=${n//[[:space:]]/}
+    [[ $n -eq 1 ]] || fail "long_input_lines: 81-byte text line gave $n lines, not 1"
+}
+
 case_rendered_lines_fit_80_columns() {
     local f long bs
     if ! command -v mandoc >/dev/null; then
@@ -605,6 +625,7 @@ cases=(
     case_gate_exit_1_and_variables_are_described
     case_rm_with_nothing_to_remove_is_a_failure
     case_files_names_the_privileged_opt_in
+    case_input_lines_fit_80_bytes
     case_rendered_lines_fit_80_columns
     case_632_page_gaps_are_fixed
 )

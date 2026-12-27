@@ -10,6 +10,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/codeo-wt-pool.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 export LC_ALL=C
+unset CLAUDE_CODE_REMOTE
+export CODEO_DOCKERENV="$work/no-dockerenv"
+export CODEO_CONTAINERENV="$work/no-containerenv"
+export CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 
 failed=0
 pass_count=0
@@ -278,11 +282,16 @@ STUB
         fail "git_run_auth lacked hardened flags: $(cat "$git_log")"
     # git status must be clean (metadata out-of-tree, .codeo/active ignored)
     [[ -z "$(git -C "$wt_root/$a42" status --porcelain)" ]] || fail "worktree dirty right after create: $(git -C "$wt_root/$a42" status --porcelain)"
-    # role.sh compatibility: issue:42
+    # role.sh compatibility: issue:42 on the host (container markers isolated by harness);
+    # with a container marker present, the host worktree folder name reads as stray.
     local role_out
     role_out=$(bash "$repo/.devcontainer/scripts/role.sh" "$wt_root/$a42")
     [[ "$role_out" == "issue:42" ]] || fail "role.sh returned '$role_out', want 'issue:42'"
     bash "$repo/.devcontainer/scripts/role.sh" --check plan "$wt_root/$a42" || fail "role.sh --check plan failed"
+    : >"$work/fake-dockerenv"
+    role_out=$(CODEO_DOCKERENV="$work/fake-dockerenv" bash "$repo/.devcontainer/scripts/role.sh" "$wt_root/$a42")
+    [[ "$role_out" == "stray" ]] || fail "role.sh with container marker returned '$role_out', want 'stray'"
+    rm -f "$work/fake-dockerenv"
     grep -qF "add 42 worktree $a42" "$trk_log" || fail "tracker add not called: $(cat "$trk_log")"
 
     # Multi-user isolation: bob creates his own #42 without colliding with alice's

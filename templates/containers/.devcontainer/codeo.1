@@ -1,4 +1,4 @@
-.\" codeo-template: 133
+.\" codeo-template: 135
 .TH CODEO 1 "2026-12-27" "codeo 1.12.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -70,7 +70,8 @@ In a pool it runs only on the controller; a worker refuses it.
 [\fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR] \c
 [\fB\-\-host\fR \fIname\fR] [\fB\-\-caps\fR \fIc1,c2,...\fR] \c
 [\fB\-\-engine\fR \fBclaude\fR|\fBagy\fR] [\fB\-\-yes\fR] [\fB\-\-verbose\fR] \c
-[\fB\-\-allow\-privileged\fR] [\fB\-\-allow\-branch\-container\fR] [\fB\-\-override\fR \fIwords\fR]
+[\fB\-\-allow\-privileged\fR] [\fB\-\-allow\-branch\-container\fR] \c
+[\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR),
 an sbx sandbox, or an OS\-neutral native git worktree
 (\fB@CODENAME@\-\fIN\fR) for issue \fIN\fR on its branch.
@@ -567,7 +568,8 @@ that host directly regardless of tier.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_SERVE_HOME\fR,
 see \fBENVIRONMENT\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR
 [caps=\fIc1,c2\fR] [priority=\fIN\fR] [role=\fIprimary|fallback|active\fR]
-[max_containers=\fIN\fR] [max_load=\fIN\fR]" line per host, kept by \fBcodeo\-pool.sh\fR;
+[max_containers=\fIN\fR] [max_load=\fIN\fR]" line per host,
+kept by \fBcodeo\-pool.sh\fR;
 \fIname\fR is a lowercase letter, then lowercase letters, digits and \-,
 at most 24 characters, and \fBlocal\fR is the home machine's own name.
 Each capability tag matches \fB^[a\-z][a\-z0\-9_\-]{0,23}$\fR,
@@ -702,7 +704,8 @@ so they work from macOS and dev containers.
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] \c
 [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] \c
 [\fB\-\-cli\-only\fR]
-Download codeo, its seven helper scripts (including \fBcodeo\-worktree.sh\fR) and this man page.
+Download codeo, its seven helper scripts
+(including \fBcodeo\-worktree.sh\fR) and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
 or from the release \fB\-\-version\fR names, never from \fBmain\fR;
 in any other project (an adopted project) they come from its base branch
@@ -712,7 +715,8 @@ Host helper scripts are release\-bundled and shared across all registered
 projects; \fBcodeo\fR never downloads or executes per\-project host scripts
 from external project repositories.
 With \fB\-\-version\fR, a release without \fBcodeo\-serve.sh\fR,
-\fBcodeo\-pool.sh\fR or \fBcodeo\-worktree.sh\fR leaves the installed copy as it is and says so.
+\fBcodeo\-pool.sh\fR or \fBcodeo\-worktree.sh\fR leaves the installed copy
+as it is and says so.
 .IP
 Each download is checked against the \fBSHA256SUMS\fR published beside it:
 a hash that does not match, or a file the sums leave out, is refused.
@@ -858,8 +862,8 @@ Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
 (including \fB\-\-color=auto\fR, \fB\-\-color=always\fR
 and \fB\-\-color=never\fR) and the values of \fBcodeo default\fR,
-\fBcodeo engine\fR, \fB\-\-engine\fR, \fB\-\-runtime\fR, \fBcodeo project\fR, \fBcodeo help\fR,
-\fBcodeo completion\fR,
+\fBcodeo engine\fR, \fB\-\-engine\fR, \fB\-\-runtime\fR,
+\fBcodeo project\fR, \fBcodeo help\fR, \fBcodeo completion\fR,
 \fBcodeo serve\fR (excluding internal SSH\-only verbs), \fBcodeo shell\fR
 (\fBhome\fR), \fBcodeo open\fR (\fBhome\fR)
 and \fBcodeo gate\fR (\fBrun\fR, \fBnext\fR, \fBwatch\fR, \fBqueue\fR,

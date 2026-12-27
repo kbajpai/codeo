@@ -26,6 +26,9 @@ trap 'rm -rf "$scratch"' EXIT
 
 export HOME="$scratch/home"
 export XDG_CONFIG_HOME="$scratch/xdg"
+export CODEO_DOCKERENV="$scratch/no-dockerenv"
+export CODEO_CONTAINERENV="$scratch/no-containerenv"
+export CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark"
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME="Authz Test"
@@ -672,6 +675,15 @@ git -C "$rel_base/codeo-home" symbolic-ref refs/remotes/origin/HEAD refs/remotes
 run_cmd bash -c "cd '$rel_base/codeo-home' && CODEO_AUTHZ_CACHE_TTL=0 GH_USER=bob bash '$release_sh' v1.10.0 --dry-run"
 assert_eq "sde denied release" 1 "$rc"
 assert_contains "release denial msg" "denied release for bob" "$err"
+
+# Inside a dev container, release.sh takes its read-only preview early-exit before authz (zero gh calls, zero mutations).
+: >"$scratch/fake-dockerenv"
+ghlog="$scratch/gh-rel-container.log"
+: >"$ghlog"
+run_cmd bash -c "cd '$rel_base/codeo-home' && CODEO_AUTHZ_CACHE_TTL=0 CODEO_DOCKERENV='$scratch/fake-dockerenv' GH_LOG='$ghlog' GH_USER=bob bash '$release_sh' v1.10.0 --dry-run"
+assert_eq "container preview rc" 0 "$rc"
+assert_contains "container preview msg" "running inside a dev container or sandbox" "$out"
+assert_eq "container preview makes no gh calls" "" "$(cat "$ghlog")"
 
 # 13. doctor.sh --team: healthy org passes all 5 team checks.
 case_name="doctor_team_healthy"
