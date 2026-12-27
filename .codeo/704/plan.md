@@ -70,6 +70,7 @@ only creates `changelog.d/704.md`, so the two never edit the same file.
 *re-scope*.
 
 **Answer:**
+False-positive glob match (changelog.d/**); #704 only creates changelog.d/704.md.
 
 ### Q4 — Overlap with #701 on `glob:docs/gate.md`: does your Q2 answer stand?
 
@@ -80,6 +81,7 @@ kbajpai, step plan.
 **Options:** *proceed and coordinate* (recommended, as in Q2) · *sequence after #701* · *re-scope*.
 
 **Answer:**
+Same decision as Q2 (#704 lands first and #701 rebases onto it).
 
 ## Notes
 
@@ -116,7 +118,7 @@ Calls made without asking; say so in an answer if any is wrong.
 files:      scripts/gate.sh, tests/gate-suites.test.sh, tests/gate-container-real.sh, docs/gate.md, changelog.d/**, docs/plans/2026-12-27-gate-container-checkout-704.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #701 — docs/gate.md (Q2)
+sequenced:  beside #701 — docs/gate.md (Q2); beside #701 — changelog.d/** matches changelog.d/701.md by pattern only (Q3); beside #701 — docs/gate.md, #704 lands first (Q4)
 ```
 
 ## Outcome
