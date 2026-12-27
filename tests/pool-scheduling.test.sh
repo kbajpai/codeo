@@ -332,6 +332,109 @@ STUB
     [[ ! -s "$PS_CTL/codeo_container.log" ]] || fail "codeo issue ran local container script unexpectedly"
 }
 
+t_codeo_issue_and_serve_hosts_agree_on_controller_role() {
+    local mode chome out_i err_i rc_i hosts_tier want_tier want_dispatch extra_args
+    for mode in default fallback active prio10 prio11 host_local no_workers comments_only; do
+        reset_env
+        printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.12.1\ncores=8\nload1=0.40\nload_norm=0.05\n' >"$PS_CTL/out_host.docker.internal_info"
+        printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.12.1\ncores=20\nload1=1.00\nload_norm=0.05\n' >"$PS_CTL/out_10.0.0.3_info"
+        extra_args=()
+        case "$mode" in
+            default)
+                printf 'i9 eng 10.0.0.3 22 priority=5\n' >"$scratch/serve_home/pool.conf"
+                want_tier=fallback
+                want_dispatch=1
+                ;;
+            fallback)
+                printf 'controller_role=fallback\n' >>"$scratch/serve_home/serve.conf"
+                printf 'i9 eng 10.0.0.3 22 priority=5\n' >"$scratch/serve_home/pool.conf"
+                want_tier=fallback
+                want_dispatch=1
+                ;;
+            active)
+                printf 'controller_role=active\n' >>"$scratch/serve_home/serve.conf"
+                printf 'i9 eng 10.0.0.3 22 priority=5\n' >"$scratch/serve_home/pool.conf"
+                want_tier=active
+                want_dispatch=0
+                ;;
+            prio10)
+                printf 'priority=10\n' >>"$scratch/serve_home/serve.conf"
+                printf 'i9 eng 10.0.0.3 22 priority=5\n' >"$scratch/serve_home/pool.conf"
+                want_tier=p10
+                want_dispatch=0
+                ;;
+            prio11)
+                printf 'priority=11\n' >>"$scratch/serve_home/serve.conf"
+                printf 'i9 eng 10.0.0.3 22 priority=5\n' >"$scratch/serve_home/pool.conf"
+                want_tier=p11
+                want_dispatch=1
+                ;;
+            host_local)
+                printf 'i9 eng 10.0.0.3 22 priority=5\n' >"$scratch/serve_home/pool.conf"
+                want_tier=fallback
+                want_dispatch=0
+                extra_args=(--host local)
+                ;;
+            no_workers)
+                want_tier=local
+                want_dispatch=0
+                ;;
+            comments_only)
+                printf '# only a comment\n   \n' >"$scratch/serve_home/pool.conf"
+                want_tier=local
+                want_dispatch=0
+                ;;
+        esac
+
+        # 1. Verify `codeo serve hosts` (`codeo-pool.sh hosts`) reports the expected TIER for local.
+        CODEO_PROGRESS=0 run_pool hosts
+        [[ "$rc" -eq 0 ]] || fail "$mode: hosts rc=$rc err=$err"
+        hosts_tier=$(awk '$1 == "local" { print $4; exit }' <<<"$out")
+        [[ "$hosts_tier" == "$want_tier" ]] || fail "$mode: hosts TIER='$hosts_tier', want '$want_tier' (out: $out)"
+
+        # 2. Verify `codeo issue 42 feat/42-test` agrees with `codeo serve hosts`.
+        chome="$scratch/codeo_home_$mode"
+        rm -rf "$chome"
+        mkdir -p "$chome"
+        cat >"$chome/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+echo "pool_stub $*" >>"$PS_CTL/codeo_pool.log"
+case "$1" in
+    pick) echo "i9"; exit 0 ;;
+    start) echo "started-remote:$*"; exit 0 ;;
+    holder) exit 3 ;;
+esac
+exit 0
+STUB
+        cat >"$chome/codeo-container.sh" <<'STUB'
+#!/bin/bash
+echo "container_stub $*" >>"$PS_CTL/codeo_container.log"
+exit 0
+STUB
+        chmod +x "$chome/codeo-pool.sh" "$chome/codeo-container.sh"
+
+        rc_i=0
+        out_i=$(CODEO_HOME="$chome" CODEO_SERVE_HOME="$scratch/serve_home" CODEO_NO_MAN_PAGE=1 \
+            PATH="$scratch/bin:$PATH" "$bash_abs" "$codeo_sh" issue 42 feat/42-test ${extra_args[@]+"${extra_args[@]}"} 2>"$scratch/err") || rc_i=$?
+        err_i=$(<"$scratch/err")
+        [[ "$rc_i" -eq 0 ]] || fail "$mode: codeo issue rc=$rc_i out=$out_i err=$err_i"
+
+        if [[ "$want_dispatch" == 1 ]]; then
+            grep -qF 'pool_stub pick' "$PS_CTL/codeo_pool.log" ||
+                fail "$mode: codeo issue did not call pool pick: $(cat "$PS_CTL/codeo_pool.log" 2>/dev/null)"
+            grep -qF 'pool_stub start --runtime container --engine claude i9 42 feat/42-test' "$PS_CTL/codeo_pool.log" ||
+                fail "$mode: codeo issue did not dispatch to i9: $(cat "$PS_CTL/codeo_pool.log" 2>/dev/null)"
+            [[ ! -s "$PS_CTL/codeo_container.log" ]] ||
+                fail "$mode: codeo issue ran local container script unexpectedly"
+        else
+            ! grep -qF 'pool_stub pick' "$PS_CTL/codeo_pool.log" 2>/dev/null ||
+                fail "$mode: codeo issue called pool pick unexpectedly: $(cat "$PS_CTL/codeo_pool.log" 2>/dev/null)"
+            grep -qF 'container_stub issue 42 feat/42-test' "$PS_CTL/codeo_container.log" ||
+                fail "$mode: codeo issue did not start locally: $(cat "$PS_CTL/codeo_container.log" 2>/dev/null)"
+        fi
+    done
+}
+
 cases=(
     t_serve_info_reports_live_load_metrics_on_linux
     t_pick_prefers_least_loaded_primary_worker_over_controller_fallback
@@ -340,6 +443,7 @@ cases=(
     t_serve_set_updates_local_and_workers_and_validates_values
     t_offline_dual_boot_worker_skipped_fast_in_parallel
     t_codeo_issue_auto_dispatches_when_controller_marked_fallback
+    t_codeo_issue_and_serve_hosts_agree_on_controller_role
 )
 
 for current in "${cases[@]}"; do
