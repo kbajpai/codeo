@@ -1486,3 +1486,52 @@
 | `implement:677:release-status-left-wrong` | codeo/gate can stay success when release retries run out | dismissed — little effect, each needs a rare failure and the guards refuse | 2026-12-27 |
 | `implement:677:untested-guards` | Two bypass guards have no test | dismissed — little effect, each needs a rare failure and the guards refuse | 2026-12-27 |
 | `scan:677` | every item decided | scanned | 2026-12-27 |
+| `qc:681:gate-mac-stderr` | Mac worker discards stderr | filed #705 | 2026-12-27 |
+| `implement:681:gate-mac-stderr` | Mac worker discards stderr | filed #705 | 2026-12-27 |
+| `implement:676:contributing-stale` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:676:F2` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:676:G1` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:676:G2` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:676:H3` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:676:H4` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:676:H5` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:676:G4` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:665:F14` | Docs out of date about rulesets and doctor | filed #706 | 2026-12-27 |
+| `qc:665:F3` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F5` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F6` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F7` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F10` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F11` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F12` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F13` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F15` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:665:F16` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `implement:665:review-minors` | codeo docs and docs-branch.sh leftovers | dismissed — minor, rare hook, push URL or killed-run cases | 2026-12-27 |
+| `qc:676:F4` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
+| `qc:676:G3` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
+| `qc:676:G5` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
+| `qc:676:H1` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
+| `qc:676:H2` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
+| `implement:676:code-owner-test` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
+| `implement:676:checkout-vs-base-config` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
+| `implement:665:flaky-go-done-serve` | A Mac test failed once | deferred | 2026-12-27 |
+| `implement:665:failing-tests` | Three test files failed on the base | already #680 | 2026-12-27 |
+| `implement:676:failing-tests` | Three test files failed on the base | already #680 | 2026-12-27 |
+| `qc:676:F3` | doctor requireApproval handling | dismissed — handled on main | 2026-12-27 |
+| `implement:676:non-boolean-require-approval` | doctor requireApproval handling | dismissed — handled on main | 2026-12-27 |
+| `implement:676:derived-require-approval` | doctor requireApproval handling | dismissed — handled on main | 2026-12-27 |
+| `implement:676:app-id` | Set gate.appId | already #689 | 2026-12-27 |
+| `implement:676:signed-commits` | Require signed commits | dismissed — handled, required on main | 2026-12-27 |
+| `implement:676:git-email` | Verifiable git email | dismissed — handled, noreply address in use | 2026-12-27 |
+| `implement:676:host-doctor` | Run doctor on the host | dismissed — handled, engineer ran it | 2026-12-27 |
+| `implement:676:one-approval` | Merge blocked by required approval | already #677 | 2026-12-27 |
+| `issue:704` | Local container suites lack a git checkout | ready | 2026-12-27 |
+| `scan:676` | every item decided | scanned | 2026-12-27 |
+| `scan:680` | every item decided | scanned | 2026-12-27 |
+| `scan:681` | every item decided | scanned | 2026-12-27 |
+| `scan:682` | every item decided | scanned | 2026-12-27 |
+| `scan:684` | every item decided | scanned | 2026-12-27 |
+| `scan:687` | every item decided | scanned | 2026-12-27 |
+| `scan:689` | every item decided | scanned | 2026-12-27 |
+| `scan:699` | every item decided | scanned | 2026-12-27 |
