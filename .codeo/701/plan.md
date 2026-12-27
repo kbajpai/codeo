@@ -126,6 +126,15 @@ On spark.lan, the user is kbajpai, id -u prints 1000 (id -g is 1000), and docker
   `containers`, `shellcheck` and `tests` all exit 0, so the unmounted `.git` accounts for the
   failures. Not covered there: `--network=none` and the dropped capabilities.
 
+### Footprint
+
+```
+files:      .codeo/config.json, .github/rulesets/default-branch.json, tests/repo-config.test.sh, tests/rulesets.test.sh, docs/gate.md, changelog.d/701.md, docs/plans/701-gate-run-linux-suites-in-container.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
