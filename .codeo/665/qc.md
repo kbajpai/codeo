@@ -4,11 +4,11 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/665 |
 | Branch | `fix/665-close-codeo-docs-docs-branch` |
-| Updated | 2026-12-26 |
+| Updated | 2026-12-27 |
 
 ## Where this stands
 
-Round 2: back to `/codeo:implement` for F8 and F9.
+Round 3: clear, forward to `/codeo:close`.
 
 ## Questions
 
@@ -180,8 +180,60 @@ its test. F12 is cheap to take along.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-27
+
+Graded base: 0f80c9d3a88a540c316c44b02596e736c596dd8c
+Behind: merged 2 commit(s) from origin/main before grading
+
+Head graded: `ea0853d3`. `sync-main.sh` reported `also changed on main: docs/skills.md`; main's edit
+there is the `doctor` check list, apart from this branch's `docs` section. No shared environment, no
+invariants file, no overlay rules. `overlap.sh 665` and `overlap.sh --outside 665` printed nothing.
+`scope.sh` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`,
+`suite.mac=true`.
+
+**Commands**
+- build, all four suites (`true`): exit 0.
+- `bash scripts/containers.sh --check`: exit 0.
+- `bash tools/shellcheck.sh`: exit 0.
+- `bash tests/run.sh`: exit 1, `failed: authz.test.sh manpage.test.sh worktree-pool.test.sh`.
+- `bash tests/mac-check.sh`: exit 1, `failed: worktree-pool.test.sh`, `mac-check: suites FAILED (283s)`.
+- `bash tests/run.sh authz manpage worktree-pool` on a clean clone of `0f80c9d3`: exit 1,
+  `failed: authz.test.sh manpage.test.sh worktree-pool.test.sh`, with the same assertion lines.
+
+**Criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Wiki not advised when publishing is off or only `docs`/`man` | met | `skills/docs/SKILL.md` wiki skip paragraph and closing block; `docs/wiki.md` agrees; `tests/docs-skill.test.sh` |
+| Failing `post-checkout` hook leaves no worktree or branch, cause non-empty | met | the F8 cases in `tests/docs-branch.test.sh`; eight hook variants in a scratch repository each left no worktree or branch of this run and named a cause; see F15 for hooks that also rename or move |
+| Revert after exit 22 does not silently orphan the branch | met | `diff` and `remove` each printed `docs: left on origin:` in a scratch repository, also when `remove` could not delete the directory |
+| Exit 1 and exit 2 distinguished | met | R5 text; `publish_reports_a_refusing_commit_hook` |
+| Four F16 leftovers | met | skill, test and `docs/clock.md` diff |
+| shellcheck, mac-check, run.sh pass | not met | commands above; the same three files fail on the base, not blocking (Q3) |
+
+**Earlier findings**
+- F8 (blocking in round 2) — fixed by `a7edefba` and `b12a8ad6`.
+- F9 (blocking in round 2) — fixed by `a7edefba`; reproduced with a read-only subdirectory.
+- F12 — fixed by `a7edefba`.
+- F10, F11, F13, F14 — open, non-blocking, `/codeo:plan`'s, as round 2 states them.
+
+**Documentation:** the pages match the code except where F14 and F15 note.
+
+**Findings** (independent review by Claude, whose assessment was ready to merge; F15 and F16
+reproduced by the reviewer in scratch repositories)
+- F15 — non-blocking, `/codeo:implement`'s. A failing hook that renames the branch, alone or with a
+  `git worktree move`, or detaches `HEAD` and then moves the worktree, leaves the renamed branch or
+  the moved registration while `open` says `removed it and docs/refresh-*`. The script header says a
+  worktree moved with git is removed or what is left is named. No `docs/refresh-*` branch is left.
+- F16 — non-blocking, `/codeo:implement`'s. A hook's first line holding a terminal-title sequence
+  is reported as the cause, a CRLF message keeps its `\r`, and a line such as `0 errors` wins over
+  the line that says what failed. The cause is non-empty in each.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-26 — Q3 raised · cost: codeo 1.12.0 · 36m · opus-5-6 355k in + 2.2M cached / 18k out · sonnet-5-6 276k in + 2.1M cached / 8k out · time: model 4m11s · tools 0m23s · network 0m06s · engineer 31m01s · idle 0m00s · wall 35m41s · on linux-x86_64
 - 2026-12-26 — round 1: back to /codeo:plan (F1, F2, F4, F3) · cost: codeo 1.12.0 · 44m · opus-5-6 355k in + 2.2M cached / 18k out · sonnet-5-6 280k in + 2.7M cached / 10k out · time: model 4m27s · tools 0m30s · network 0m09s · engineer 39m23s · idle 0m00s · wall 44m29s · on linux-x86_64
 - 2026-12-27 — round 2: back to /codeo:implement (F8, F9) · cost: codeo 1.12.0 · 22m · opus-5-6 344k in + 1.5M cached / 22k out · sonnet-5-6 64k in + 1.3M cached / 8k out · time: model 21m57s · tools 0m10s · network 0m22s · engineer 0m00s · idle 0m00s · wall 22m29s · on linux-x86_64
+- 2026-12-27 — round 3: clear, forward to /codeo:close · cost: codeo 1.12.0 · 29m · opus-5-6 440k in + 2.7M cached / 18k out · sonnet-5-6 330k in + 1.1M cached / 4k out · time: model 28m15s · tools 0m17s · network 0m22s · engineer 0m00s · idle 0m00s · wall 28m54s · on linux-x86_64
