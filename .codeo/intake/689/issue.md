@@ -1,4 +1,4 @@
-# Issue draft gate-app-status — issue
+# Issue #689 — issue
 
 ## Where this stands
 
@@ -104,8 +104,9 @@ Labels: enhancement, priority: medium
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #689: post codeo/gate as a GitHub App. Labels: enhancement, priority: medium.
 
 ## Log
 
 - 2026-12-27 — Q1-Q3 raised · cost: codeo 1.12.1 · 0m · sonnet-5-6 18k in + 474k cached / 2k out
+- 2026-12-27 — approved and filed as #689 · cost: codeo 1.12.1 · 4m · sonnet-5-6 27k in + 1M cached / 8k out
