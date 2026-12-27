@@ -1470,20 +1470,33 @@ LINUX_RESOLVED_HOST=
 LINUX_RESOLVED_PORT=22
 LINUX_RESOLVED_LABEL=
 LINUX_RESOLVE_ERR=
+LINUX_CAND_HOSTS=()
+LINUX_CAND_PORTS=()
+LINUX_CAND_LABELS=()
 
-# gate_resolve_linux_host: resolve g_linux_host into LINUX_RESOLVED_HOST, LINUX_RESOLVED_PORT, and
-# LINUX_RESOLVED_LABEL. Supports explicit ssh aliases, user@host, user@host:port, and "pool" (which picks
-# the least-loaded healthy Linux worker from pool.conf via codeo-pool.sh pick --linux-worker --format target).
-gate_resolve_linux_host() {
+# gate_resolve_linux_candidates: resolve g_linux_host into ranked candidate arrays (LINUX_CAND_HOSTS,
+# LINUX_CAND_PORTS, LINUX_CAND_LABELS). Supports explicit ssh aliases, user@host, user@host:port, and "pool"
+# (which lists all healthy Linux workers from pool.conf in priority/load order via
+# `codeo-pool.sh pick --linux-worker --format target --all`, falling back to single-target pick on older scripts).
+gate_resolve_linux_candidates() {
     LINUX_RESOLVED_HOST= LINUX_RESOLVED_PORT=22 LINUX_RESOLVED_LABEL= LINUX_RESOLVE_ERR=
+    LINUX_CAND_HOSTS=()
+    LINUX_CAND_PORTS=()
+    LINUX_CAND_LABELS=()
     if [[ $g_linux_host == pool ]]; then
-        local pscript out errf rc=0 pname ptarget pport
+        local pscript out errf rc=0 pname ptarget pport key
+        local -A seen=()
         if ! pscript=$(gate_pool_script); then
             LINUX_RESOLVE_ERR="codeo-pool.sh is not installed"
             return 1
         fi
         errf=$(mktemp) || { LINUX_RESOLVE_ERR="cannot create temp file"; return 1; }
-        out=$(bash "$pscript" pick --linux-worker --format target 2>"$errf" </dev/null 9>&-) || rc=$?
+        out=$(bash "$pscript" pick --linux-worker --format target --all 2>"$errf" </dev/null 9>&-) || rc=$?
+        if ((rc != 0)) && { ((rc == 2)) || grep -qi 'usage:' "$errf" 2>/dev/null; }; then
+            rc=0
+            : >"$errf"
+            out=$(bash "$pscript" pick --linux-worker --format target 2>"$errf" </dev/null 9>&-) || rc=$?
+        fi
         if ((rc != 0)) || [[ -z $out ]]; then
             LINUX_RESOLVE_ERR=$(head -n 1 "$errf" 2>/dev/null || true)
             LINUX_RESOLVE_ERR=${LINUX_RESOLVE_ERR#pool: }
@@ -1492,33 +1505,74 @@ gate_resolve_linux_host() {
             return 1
         fi
         rm -f "$errf"
-        IFS=$'\t' read -r pname ptarget pport <<<"$out"
-        if [[ -z $ptarget || $ptarget == -* ]]; then
+        while IFS=$'\t' read -r pname ptarget pport; do
+            [[ -n ${pname:-} || -n ${ptarget:-} ]] || continue
+            if [[ -z $ptarget || $ptarget == -* ]]; then
+                continue
+            fi
+            if [[ -z ${pport:-} ]]; then
+                pport=22
+            elif [[ $pport =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$pport <= 65535)); then
+                pport=$((10#$pport))
+            else
+                continue
+            fi
+            key="${ptarget}:${pport}"
+            [[ -z ${seen[$key]:-} ]] || continue
+            seen[$key]=1
+            LINUX_CAND_HOSTS+=("$ptarget")
+            LINUX_CAND_PORTS+=("$pport")
+            if [[ -n $pname ]]; then
+                LINUX_CAND_LABELS+=("$pname ($ptarget)")
+            else
+                LINUX_CAND_LABELS+=("$ptarget")
+            fi
+        done <<<"$out"
+        if ((${#LINUX_CAND_HOSTS[@]} == 0)); then
             LINUX_RESOLVE_ERR="pool returned an invalid worker target"
             return 1
         fi
-        LINUX_RESOLVED_HOST=$ptarget
-        LINUX_RESOLVED_PORT=${pport:-22}
-        LINUX_RESOLVED_LABEL="$pname ($ptarget)"
+        LINUX_RESOLVED_HOST=${LINUX_CAND_HOSTS[0]}
+        LINUX_RESOLVED_PORT=${LINUX_CAND_PORTS[0]}
+        LINUX_RESOLVED_LABEL=${LINUX_CAND_LABELS[0]}
         return 0
     fi
-    local spec=$g_linux_host rest
+    local spec=$g_linux_host rest host=$g_linux_host port=22 label=$g_linux_host
     if [[ $spec == *@*:* ]]; then
         rest=${spec#*@}
         if [[ $rest != *:*:* ]]; then
             local p=${rest#*:}
             if [[ $p =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$p <= 65535)); then
-                LINUX_RESOLVED_HOST="${spec%%@*}@${rest%%:*}"
-                LINUX_RESOLVED_PORT=$((10#$p))
-                LINUX_RESOLVED_LABEL=$spec
-                return 0
+                host="${spec%%@*}@${rest%%:*}"
+                port=$((10#$p))
+                label=$spec
             fi
         fi
     fi
-    LINUX_RESOLVED_HOST=$spec
-    LINUX_RESOLVED_PORT=22
-    LINUX_RESOLVED_LABEL=$spec
+    LINUX_CAND_HOSTS=("$host")
+    LINUX_CAND_PORTS=("$port")
+    LINUX_CAND_LABELS=("$label")
+    LINUX_RESOLVED_HOST=$host
+    LINUX_RESOLVED_PORT=$port
+    LINUX_RESOLVED_LABEL=$label
     return 0
+}
+
+# gate_linux_fail_reason <logfile>: extracts one concise, sanitized failure reason from a remote Linux
+# worker log (preferring the last non-success `gate-linux: ` diagnostic line, else the last non-empty line).
+gate_linux_fail_reason() {
+    local log=$1 line=""
+    [[ -f $log ]] || return 0
+    line=$(LC_ALL=C tr -d '\0' < "$log" 2>/dev/null \
+        | grep -E '^gate-linux: ' \
+        | grep -Ev '^gate-linux: (suites ok|suite [A-Za-z0-9._-]+ ok \([0-9]+s\))$' \
+        | tail -n 1 || true)
+    if [[ -z $line ]]; then
+        line=$(LC_ALL=C tr -d '\0' < "$log" 2>/dev/null | grep -E '[^[:space:]]' | tail -n 1 || true)
+    fi
+    [[ -n $line ]] || return 0
+    line=$(printf '%s' "$line" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+    printf '%s' "${line:0:200}"
 }
 
 # linux_remote_cmd <trial-sha> <base-sha> <repo-slug> <allow-pr-dockerfile> [<base-branch>]: one line of
@@ -1556,6 +1610,7 @@ cmd=(ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o Serv
 [[ $port == 22 || -z $port ]] || cmd+=(-p "$port")
 cmd+=(-- "$host" "$remote")
 [[ -z $tmo ]] || cmd=("$tmo" --foreground -k 10 1800 "${cmd[@]}")
+rm -f "$dir/stream.tar" "$dir/in" "$dir/hold"
 if ! tar -c -f "$dir/stream.tar" -C "$dir" gate-linux.sh repo.bundle suites.tsv trusted-config.json || ! mkfifo "$dir/in" "$dir/hold"; then
     echo "gate-linux: could not pack the stream for the linux worker" >&2
     exit 3
@@ -1575,7 +1630,9 @@ exit "$rc"
 '
 
 # gate_run_linux_remote <trusted-cfg> <suites-tsv> <suite-names...>: offload matched Linux host/container
-# suites over SSH to gate.linuxHost (running alongside mac_start in parallel).
+# suites over SSH to gate.linuxHost (running alongside mac_start in parallel). When gate.linuxHost is "pool",
+# fails over across remaining healthy Linux workers on infrastructure errors (exit 3, 124, 137, 255) before
+# falling back locally (linuxMode optional) or exiting EX_INFRA (linuxMode required).
 # Returns: 0 all passed; 1 PR suite failure (already reported via gate_fail); 10 fallback to local execution
 # (linuxMode optional when worker/pool is unavailable); exits EX_INFRA (4) under linuxMode required on infra error.
 gate_run_linux_remote() {
@@ -1584,8 +1641,9 @@ gate_run_linux_remote() {
     local -a lnames=("$@")
     local dir=$gate_state/linuxb-$gate_pr_number log=$gate_state/logs/$gate_pr_number/linux.log
     local tmo slug rc=0 start_ts secs mlog="" mhost="" status_desc msg failed_suite="" sname k
+    local cidx=0 total=0 reason="" next_label=""
 
-    if ! gate_resolve_linux_host; then
+    if ! gate_resolve_linux_candidates; then
         if [[ $g_linux_mode == optional ]]; then
             echo "codeo gate: linux worker ($g_linux_host) unavailable ($LINUX_RESOLVE_ERR); falling back to local execution" >&2
             return 10
@@ -1594,6 +1652,7 @@ gate_run_linux_remote() {
         echo "codeo gate: linux: no healthy Linux worker available for \"$g_linux_host\" ($LINUX_RESOLVE_ERR); PR #$gate_pr_number keeps its label" >&2
         exit "$EX_INFRA"
     fi
+    total=${#LINUX_CAND_HOSTS[@]}
 
     rm -rf "$dir"
     mkdir -p "$dir" "${log%/*}"
@@ -1608,14 +1667,16 @@ gate_run_linux_remote() {
         echo "codeo gate: could not make the bundle for the linux worker" >> "$log"
         if [[ $g_linux_mode == optional ]]; then
             echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) bundle creation failed; falling back to local execution" >&2
+            gate_log_tail "$log" 10
             return 10
         fi
         mac_cancel
         echo "codeo gate: linux: could not make the bundle for $LINUX_RESOLVED_LABEL; PR #$gate_pr_number keeps its label" >&2
+        gate_log_tail "$log" 10
         exit "$EX_INFRA"
     fi
 
-    # Overlap matched macos suites in parallel with the remote Linux worker!
+    # Overlap matched macos suites in parallel with the remote Linux worker (kept running across pool retries).
     if [[ -n ${gate_mac_suites_tsv:-} && $MAC_STATE == none ]]; then
         mac_start
     fi
@@ -1628,113 +1689,147 @@ gate_run_linux_remote() {
     slug=${gate_repo//[^A-Za-z0-9._-]/-}
     [[ -n $slug ]] || slug=default
 
-    msg="running on $LINUX_RESOLVED_LABEL..."
-    status_desc="running linux suites on $LINUX_RESOLVED_LABEL"
-    if [[ $MAC_STATE == running ]]; then
-        msg+=" [mac: running on $g_mac_host]"
-        mlog=$gate_state/logs/$gate_pr_number/mac.log
-        mhost=$g_mac_host
-        status_desc+=" + mac ($g_mac_host)"
-    fi
-    gate_status_phase "$status_desc"
-    gate_prog_start linux "$msg" "$log" "$mlog" "$mhost"
-    start_ts=$(date +%s)
-    (cd "$dir" && unset CODEO_GATE_APP_KEY_FILE && trap - INT QUIT && exec setsid --wait bash -c "$GATE_LINUX_PIPELINE" _ "$dir" \
-        "$LINUX_RESOLVED_HOST" "$LINUX_RESOLVED_PORT" \
-        "$(linux_remote_cmd "$TRIAL_SHA" "$BASE_SHA" "$slug" "$gate_allow_pr_dockerfile" "$gate_base_branch")" "$tmo") \
-        > "$log" 2>&1 9>&- &
-    gate_child=$!
-    wait "$gate_child" || rc=$?
-    gate_child=
-    secs=$(($(date +%s) - start_ts))
-
-    # Populate per-suite results from gate-linux markers in $log (only for known suites in lnames).
     local -A l_known=()
     for sname in "${lnames[@]}"; do
         l_known[$sname]=1
     done
-    local mline mname msecs
-    while IFS= read -r mline; do
-        if [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ ok\ \(([0-9]+)s\)$ ]]; then
-            mname=${BASH_REMATCH[1]}
-            [[ -n ${l_known[$mname]:-} ]] || continue
-            msecs=${BASH_REMATCH[2]}
-            k=$(gate_key "$mname")
-            printf -v "RES_$k" pass
-            printf -v "SECS_$k" '%s' "$msecs"
-        elif [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ FAIL ]]; then
-            mname=${BASH_REMATCH[1]}
-            [[ -n ${l_known[$mname]:-} ]] || continue
-            failed_suite=$mname
-            k=$(gate_key "$failed_suite")
-            printf -v "RES_$k" fail
-            if [[ $mline =~ \(([0-9]+)s\)$ ]]; then
-                printf -v "SECS_$k" '%s' "${BASH_REMATCH[1]}"
-            else
-                printf -v "SECS_$k" '%s' "$secs"
-            fi
-        fi
-    done < "$log"
 
-    if ((rc == 0)); then
+    for ((cidx = 0; cidx < total; cidx++)); do
+        LINUX_RESOLVED_HOST=${LINUX_CAND_HOSTS[$cidx]}
+        LINUX_RESOLVED_PORT=${LINUX_CAND_PORTS[$cidx]}
+        LINUX_RESOLVED_LABEL=${LINUX_CAND_LABELS[$cidx]}
+        rc=0
+        failed_suite=""
+        reason=""
         for sname in "${lnames[@]}"; do
             k=$(gate_key "$sname")
-            local rv="RES_$k"
-            if [[ -z ${!rv:-} ]]; then
-                printf -v "RES_$k" pass
-                printf -v "SECS_$k" '%s' "$secs"
-            fi
+            unset "RES_$k" "SECS_$k"
         done
-        gate_prog_settle pass linux "pass on $LINUX_RESOLVED_LABEL" "$secs"
-        return 0
-    fi
+        rm -f "$dir/stream.tar" "$dir/in" "$dir/hold"
+        : > "$log"
 
-    case $rc in
-        3 | 124 | 137 | 255)
-            gate_prog_settle fail linux "unavailable on $LINUX_RESOLVED_LABEL (exit $rc)" "$secs"
-            if [[ $g_linux_mode == optional ]]; then
+        msg="running on $LINUX_RESOLVED_LABEL..."
+        status_desc="running linux suites on $LINUX_RESOLVED_LABEL"
+        mlog=""
+        mhost=""
+        if [[ $MAC_STATE == running ]]; then
+            msg+=" [mac: running on $g_mac_host]"
+            mlog=$gate_state/logs/$gate_pr_number/mac.log
+            mhost=$g_mac_host
+            status_desc+=" + mac ($g_mac_host)"
+        fi
+        gate_status_phase "$status_desc"
+        gate_prog_start linux "$msg" "$log" "$mlog" "$mhost"
+        start_ts=$(date +%s)
+        (cd "$dir" && unset CODEO_GATE_APP_KEY_FILE && trap - INT QUIT && exec setsid --wait bash -c "$GATE_LINUX_PIPELINE" _ "$dir" \
+            "$LINUX_RESOLVED_HOST" "$LINUX_RESOLVED_PORT" \
+            "$(linux_remote_cmd "$TRIAL_SHA" "$BASE_SHA" "$slug" "$gate_allow_pr_dockerfile" "$gate_base_branch")" "$tmo") \
+            > "$log" 2>&1 9>&- &
+        gate_child=$!
+        wait "$gate_child" || rc=$?
+        gate_child=
+        secs=$(($(date +%s) - start_ts))
+
+        # Populate per-suite results from gate-linux markers in $log (only for known suites in lnames).
+        local mline mname msecs
+        while IFS= read -r mline; do
+            if [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ ok\ \(([0-9]+)s\)$ ]]; then
+                mname=${BASH_REMATCH[1]}
+                [[ -n ${l_known[$mname]:-} ]] || continue
+                msecs=${BASH_REMATCH[2]}
+                k=$(gate_key "$mname")
+                printf -v "RES_$k" pass
+                printf -v "SECS_$k" '%s' "$msecs"
+            elif [[ $mline =~ ^gate-linux:\ suite\ ([A-Za-z0-9._-]+)\ FAIL ]]; then
+                mname=${BASH_REMATCH[1]}
+                [[ -n ${l_known[$mname]:-} ]] || continue
+                failed_suite=$mname
+                k=$(gate_key "$failed_suite")
+                printf -v "RES_$k" fail
+                if [[ $mline =~ \(([0-9]+)s\)$ ]]; then
+                    printf -v "SECS_$k" '%s' "${BASH_REMATCH[1]}"
+                else
+                    printf -v "SECS_$k" '%s' "$secs"
+                fi
+            fi
+        done < "$log"
+
+        if ((rc == 0)); then
+            for sname in "${lnames[@]}"; do
+                k=$(gate_key "$sname")
+                local rv="RES_$k"
+                if [[ -z ${!rv:-} ]]; then
+                    printf -v "RES_$k" pass
+                    printf -v "SECS_$k" '%s' "$secs"
+                fi
+            done
+            gate_prog_settle pass linux "pass on $LINUX_RESOLVED_LABEL" "$secs"
+            return 0
+        fi
+
+        case $rc in
+            3 | 124 | 137 | 255)
+                reason=$(gate_linux_fail_reason "$log")
+                gate_prog_settle fail linux "unavailable on $LINUX_RESOLVED_LABEL (exit $rc)${reason:+: $reason}" "$secs"
                 for sname in "${lnames[@]}"; do
                     k=$(gate_key "$sname")
                     unset "RES_$k" "SECS_$k"
                 done
-                echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) unavailable (exit $rc); falling back to local execution" >&2
-                return 10
-            fi
-            mac_cancel
-            echo "codeo gate: linux: $LINUX_RESOLVED_LABEL gave no verdict (exit $rc); PR #$gate_pr_number keeps its label" >&2
-            gate_log_tail "$log" 10
-            exit "$EX_INFRA"
-            ;;
-    esac
+                if ((cidx + 1 < total)); then
+                    next_label=${LINUX_CAND_LABELS[$((cidx + 1))]}
+                    echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) unavailable (exit $rc)${reason:+: $reason}; trying next pool worker ($next_label)" >&2
+                    gate_log_tail "$log" 5
+                    continue
+                fi
+                if [[ $g_linux_mode == optional ]]; then
+                    if ((total > 1)); then
+                        echo "codeo gate: all Linux pool workers unavailable (last: $LINUX_RESOLVED_LABEL, exit $rc${reason:+: $reason}); falling back to local execution" >&2
+                    else
+                        echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) unavailable (exit $rc)${reason:+: $reason}; falling back to local execution" >&2
+                    fi
+                    gate_log_tail "$log" 10
+                    return 10
+                fi
+                mac_cancel
+                if ((total > 1)); then
+                    echo "codeo gate: linux: all Linux pool workers unavailable (last: $LINUX_RESOLVED_LABEL gave no verdict, exit $rc${reason:+: $reason}); PR #$gate_pr_number keeps its label" >&2
+                else
+                    echo "codeo gate: linux: $LINUX_RESOLVED_LABEL gave no verdict (exit $rc); PR #$gate_pr_number keeps its label" >&2
+                fi
+                gate_log_tail "$log" 10
+                exit "$EX_INFRA"
+                ;;
+        esac
 
-    gate_prog_settle fail linux "fail on $LINUX_RESOLVED_LABEL (exit $rc)" "$secs"
-    mac_cancel
-    if [[ -z $failed_suite ]]; then
+        gate_prog_settle fail linux "fail on $LINUX_RESOLVED_LABEL (exit $rc)" "$secs"
+        mac_cancel
+        if [[ -z $failed_suite ]]; then
+            for sname in "${lnames[@]}"; do
+                k=$(gate_key "$sname")
+                local rv="RES_$k"
+                if [[ -z ${!rv:-} ]]; then
+                    failed_suite=$sname
+                    break
+                fi
+            done
+        fi
+        [[ -n $failed_suite ]] || failed_suite=${lnames[0]:-linux}
+        k=$(gate_key "$failed_suite")
+        printf -v "RES_$k" fail
+        local sv="SECS_$k"
+        [[ -n ${!sv:-} ]] || printf -v "SECS_$k" '%s' "$secs"
         for sname in "${lnames[@]}"; do
             k=$(gate_key "$sname")
             local rv="RES_$k"
             if [[ -z ${!rv:-} ]]; then
-                failed_suite=$sname
-                break
+                printf -v "RES_$k" skip
+                printf -v "SECS_$k" 0
             fi
         done
-    fi
-    [[ -n $failed_suite ]] || failed_suite=${lnames[0]:-linux}
-    k=$(gate_key "$failed_suite")
-    printf -v "RES_$k" fail
-    local sv="SECS_$k"
-    [[ -n ${!sv:-} ]] || printf -v "SECS_$k" '%s' "$secs"
-    for sname in "${lnames[@]}"; do
-        k=$(gate_key "$sname")
-        local rv="RES_$k"
-        if [[ -z ${!rv:-} ]]; then
-            printf -v "RES_$k" skip
-            printf -v "SECS_$k" 0
-        fi
+        FAIL_TEXT="gate $failed_suite failed on $LINUX_RESOLVED_LABEL (exit $rc)"
+        gate_fail "$failed_suite" "$log"
+        return "$EX_FAIL"
     done
-    FAIL_TEXT="gate $failed_suite failed on $LINUX_RESOLVED_LABEL (exit $rc)"
-    gate_fail "$failed_suite" "$log"
-    return "$EX_FAIL"
 }
 
 # gate_valid_rel_path <path>: returns 0 when <path> is a safe repo-relative path (no leading/trailing slash,
