@@ -8,7 +8,8 @@
 
 ## Where this stands
 
-The plan is approved: `docs/plans/2026-12-27-gate-container-checkout-704.md`. Checking the footprint.
+The plan is approved: `docs/plans/2026-12-27-gate-container-checkout-704.md`. The footprint check
+raised Q3 and Q4 (overlaps with #701). The hand-off waits for them.
 
 ## Questions
 
@@ -59,6 +60,27 @@ this fix) · *re-scope* (drop the `docs/gate.md` change here, which leaves a cri
 **Answer:**
 Proceed and coordinate — #704 lands first and #701 rebases onto it.
 
+### Q3 — Overlap with #701 on `glob:changelog.d/701.md`: proceed and coordinate, sequence after #701, or re-scope?
+
+**Why it matters:** #701 (branch `chore/701-chore-gate-run-linux-suites`, assignee kbajpai, step plan,
+waiting on `/codeo:implement`) lists `changelog.d/701.md`. This footprint lists `changelog.d/**`, as
+`CONTRIBUTING.md` says a plan's changelog task does, and that glob matches #701's file. This plan
+only creates `changelog.d/704.md`, so the two never edit the same file.
+**Options:** *proceed and coordinate* (recommended: no file is shared) · *sequence after #701* ·
+*re-scope*.
+
+**Answer:**
+
+### Q4 — Overlap with #701 on `glob:docs/gate.md`: does your Q2 answer stand?
+
+**Why it matters:** this is the overlap Q2 already settled ("Proceed and coordinate — #704 lands
+first and #701 rebases onto it"). `overlap.sh` counts it as raised only when a question quotes its
+token as printed, which Q2 does not. #701 is on `chore/701-chore-gate-run-linux-suites`, assignee
+kbajpai, step plan.
+**Options:** *proceed and coordinate* (recommended, as in Q2) · *sequence after #701* · *re-scope*.
+
+**Answer:**
+
 ## Notes
 
 Calls made without asking; say so in an answer if any is wrong.
@@ -105,3 +127,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-27 — Q1-Q2 raised · cost: codeo 1.13.1 · 2m · fable-5-2 100k in + 705k cached / 13k out · time: model 2m09s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m17s · on linux-aarch64
 - 2026-12-27 — Q1-Q2 answered; draft presented for approval · cost: codeo 1.13.1 · 10m · fable-5-2 104k in + 824k cached / 13k out · sonnet-5-6 133k in + 407k cached / 25k out · time: model 4m56s · tools 1m09s · network 0m02s · engineer 3m45s · idle 0m00s · wall 9m52s · on linux-aarch64
+- 2026-12-27 — plan approved and saved; Q3-Q4 raised · cost: codeo 1.13.1 · 61m · fable-5-2 104k in + 824k cached / 13k out · sonnet-5-6 154k in + 1.4M cached / 31k out · time: model 5m23s · tools 1m11s · network 0m09s · engineer 54m32s · idle 0m00s · wall 61m15s · on linux-aarch64
