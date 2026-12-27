@@ -4,11 +4,11 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/676 |
 | Branch | `fix/676-doctor-do-not-fail-ruleset` |
-| Updated | 2026-12-26 |
+| Updated | 2026-12-27 |
 
 ## Where this stands
 
-Sent back after a gate failure (`close.md` Round 2). No code change needed; waiting on Q1.
+Round 3 (gate send-back) needed no code change. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -32,6 +32,7 @@ Cause: `linux_remote_cmd` starts `gate-linux.sh` as a background job of a non-in
 - b. File and fix the gate defect first, install the fix on the gate machine, then queue #678 again.
 
 **Answer:**
+A (answered in the conversation, 2026-12-27).
 
 ## Notes
 
@@ -70,8 +71,21 @@ Cause: `linux_remote_cmd` starts `gate-linux.sh` as a background job of a non-in
 
 **Deviations.** One whole-branch review gated both tasks, not one per task; its four minor findings were then fixed without a second review.
 
+### Round 3
+
+2026-12-27
+(send-back from close.md round 2)
+
+**Built.** Nothing: the gate failure is not from this branch (Q1). No code or documentation changed.
+
+**Gate.** Q1 answered A: the engineer runs `codeo gate config set linuxMode off` on the gatekeeper before queueing #678 again. The gate defect is drafted, not filed, on `codeo/intake` (`new-gate-linux-worker-fails-tests.kbajpai`). Whether a local gate run passes is untested.
+
+**Build.** `main` is already contained; every suite's `build` exits 0.
+
+
 ## Log
 
 - 2026-12-26 — built both tasks (`superpowers:subagent-driven-development`) · cost: codeo 1.12.0 · 18m · sonnet-5-6 311k in + 4.9M cached / 31k out · time: model 17m40s · tools 0m05s · network 0m15s · engineer 0m00s · idle 0m00s · wall 18m00s · on linux-x86_64
 - 2026-12-26 — round 2: built both tasks (`superpowers:subagent-driven-development`, `receiving-code-review`) · cost: codeo 1.12.0 · 29m · sonnet-5-6 285k in + 6.5M cached / 33k out · time: model 26m56s · tools 0m04s · network 0m02s · engineer 2m02s · idle 0m00s · wall 29m04s · on linux-x86_64
 - 2026-12-26 — gate failure checked, not from this branch; question raised (`receiving-code-review`, `systematic-debugging`) · cost: codeo 1.12.0 · 9m · sonnet-5-6 57k in + 2.2M cached / 7k out · time: model 0m51s · tools 0m05s · network 7m44s · engineer 0m00s · idle 0m00s · wall 8m40s · on linux-x86_64
+- 2026-12-27 — round 3: Q1 answered, no code change; gate defect drafted on codeo/intake · cost: codeo 1.12.0 · 25m · sonnet-5-6 65k in + 3.3M cached / 12k out · time: model 1m19s · tools 0m09s · network 7m51s · engineer 16m06s · idle 0m00s · wall 25m25s · on linux-x86_64
