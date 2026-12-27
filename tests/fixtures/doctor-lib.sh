@@ -36,6 +36,14 @@ if [[ -n ${GH_CONCUR_DIR:-} ]]; then
 fi
 [[ -z ${GH_DELAY:-} ]] || sleep "$GH_DELAY"
 [[ -z ${GH_CONCUR_DIR:-} ]] || rm -f "$GH_CONCUR_DIR/$$"
+# Collaborators: GH_COLLABORATORS is the answer (two arrays one after another stand for two pages); the default has two
+# writers. GH_COLLABORATORS_ERR fails the read.
+if [[ "$*" == "api --paginate repos/"*"/collaborators?affiliation=all" ]]; then
+    [[ -z "${GH_COLLABORATORS_ERR:-}" ]] || { echo "$GH_COLLABORATORS_ERR" >&2; exit 1; }
+    two='[{"login":"a","permissions":{"push":true}},{"login":"b","permissions":{"push":true}}]'
+    printf '%s\n' "${GH_COLLABORATORS:-$two}"
+    exit 0
+fi
 # A paginated rulesets list: GH_RULESET_PAGES answers two arrays one after another, as gh does for two pages.
 if [[ "$*" == "api --paginate repos/"*"/rulesets" ]]; then
     [[ -z "${GH_RULESET_PAGES:-}" ]] || {
