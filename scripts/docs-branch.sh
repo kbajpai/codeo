@@ -12,8 +12,10 @@
 #                                   added, as when a post-checkout hook fails: what the attempt left, directory
 #                                   and branch, is removed first, a locked worktree too, or one the hook moved
 #                                   with git or broke, and the one line says removed or names what is left. A
-#                                   copy the hook made with a plain mv stays. No other worktree is touched. The
-#                                   line names the cause git or the hook gave, blank lines and colour codes
+#                                   copy the hook made with a plain mv stays. No other worktree is touched: one
+#                                   that was registered at <dir> before, or is there on another docs/refresh-*
+#                                   branch (another run's), is left with <dir>, and only this run's branch goes.
+#                                   The line names the cause git or the hook gave, blank lines and colour codes
 #                                   apart, else git's exit status.
 #   docs-branch.sh manpages <dir>   print the tracked *.1 .. *.8 files of <dir> that are roff (a line starting
 #                                   ".TH " or ".Dd ", on any line), one path per line; none prints nothing
@@ -143,33 +145,65 @@ dir_left() {
 # worktree_of <branch>: the path of the project's worktree registered with <branch> checked out, if any.
 worktree_of() {
     git -C "$CODEO_PROJECT_ROOT" worktree list --porcelain 2>/dev/null \
-        | awk -v ref="branch refs/heads/$1" '/^worktree / { path = substr($0, 10) } $0 == ref { print path; exit }'
+        | awk -v ref="branch refs/heads/$1" '/^worktree / { path = substr($0, 10) } $0 == ref && !found { print path; found = 1 }'
 }
 
-# add_failed <dir> <had-dir> <branch> <status> <output>: remove what a failed worktree add left (a failing
-# post-checkout hook leaves both the worktree and the branch) and exit 1. <branch> did not exist before.
+# registered_at <path>: succeeds when a worktree of the project is registered at <path>; prints the ref it has
+# checked out, if it has one.
+registered_at() {
+    git -C "$CODEO_PROJECT_ROOT" worktree list --porcelain 2>/dev/null \
+        | WANT="$1" awk '/^worktree / { here = substr($0, 10) == ENVIRON["WANT"]; if (here) found = 1 }
+            here && /^branch / { print substr($0, 8) } END { exit !found }'
+}
+
+# resolved <absolute path>: the path as git would register it, symlinks resolved, whether or not it exists.
+resolved() {
+    local path=${1%/} rest=''
+    while [[ -n $path && ! -d $path ]]; do
+        rest=/${path##*/}$rest
+        path=${path%/*}
+    done
+    path=$(physical "${path:-/}") || return 1
+    printf '%s%s\n' "${path%/}" "$rest"
+}
+
+# add_failed <dir> <had-dir> <branch> <resolved-dir> <was-registered> <status> <output>: remove what a failed
+# worktree add left (a failing post-checkout hook leaves both the worktree and the branch) and exit 1. This
+# run made <branch>. <was-registered> is 1 when a worktree was registered at <dir> before the add.
 add_failed() {
-    local want=$1 had=$2 branch=$3 cause registered left=''
+    local want=$1 had=$2 branch=$3 real=$4 foreign=$5 cause at='' here=0 registered left=''
     # why falls back to the first line, so colour codes and then blank lines go first: a hook's message may
     # start with either.
-    cause=$(why "$(printf '%s\n' "$5" | LC_ALL=C sed "s/"$'\033'"\[[0-9;?]*[A-Za-z]//g" | awk '!/^[[:space:]]*$/')")
-    [[ -n $cause ]] || cause="git worktree add exited $4 with no message (a post-checkout hook may have refused)"
-    branch_exists "$branch" || dir_left "$want" "$had" || fail 1 "cannot add the docs worktree: $cause"
-    if [[ -e $want ]]; then
-        # Twice forced: the hook may have locked it.
-        git -C "$CODEO_PROJECT_ROOT" worktree remove --force --force "$want" > /dev/null 2>&1 || true
-    fi
-    # Still registered: the hook removed, emptied or moved the directory, or deleted its .git file.
-    registered=$(worktree_of "$branch") || registered=
-    if [[ -n $registered ]]; then
-        # git refuses a directory with no .git file. <dir> was absent or empty before, so it is this run's.
-        if [[ -d $registered && $registered == "$(physical "$want")" ]]; then
-            rm -rf -- "$registered" 2>/dev/null || true
+    cause=$(why "$(printf '%s\n' "$7" | LC_ALL=C sed "s/"$'\033'"\[[0-9;?]*[A-Za-z]//g" | awk '!/^[[:space:]]*$/')")
+    [[ -n $cause ]] || cause="git worktree add exited $6 with no message (a post-checkout hook may have refused)"
+    ! at=$(registered_at "$real") || here=1
+    # Another docs run's worktree at <dir> is not this run's to touch, nor is one that was there before.
+    [[ $at != refs/heads/docs/refresh-* || $at == "refs/heads/$branch" ]] || foreign=1
+    if [[ $foreign -eq 0 ]]; then
+        if [[ -e $want ]]; then
+            # Twice forced: the hook may have locked it.
+            git -C "$CODEO_PROJECT_ROOT" worktree remove --force --force "$want" > /dev/null 2>&1 || true
         fi
-        git -C "$CODEO_PROJECT_ROOT" worktree remove --force --force "$registered" > /dev/null 2>&1 || true
+        # Still registered: the hook removed, emptied or moved the directory, or deleted its .git file. Found by
+        # the branch, else, when the hook detached HEAD or renamed the branch, by <dir>.
+        registered=$(worktree_of "$branch") || registered=
+        if [[ -z $registered && $here -eq 1 ]] && registered_at "$real" > /dev/null; then
+            registered=$real
+        fi
+        if [[ -n $registered ]]; then
+            # git refuses a directory with no .git file. <dir> was absent or empty before, so it is this run's.
+            if [[ -d $registered && $registered == "$real" ]]; then
+                rm -rf -- "$registered" 2>/dev/null || true
+            fi
+            git -C "$CODEO_PROJECT_ROOT" worktree remove --force --force "$registered" > /dev/null 2>&1 || true
+        fi
     fi
     if branch_exists "$branch"; then
         git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" > /dev/null 2>&1 || true
+    fi
+    if [[ $foreign -eq 1 ]]; then
+        ! branch_exists "$branch" || fail 1 "cannot add the docs worktree: $cause; could not remove $branch"
+        fail 1 "cannot add the docs worktree: $cause; removed $branch"
     fi
     ! dir_left "$want" "$had" || left=$want
     ! branch_exists "$branch" || left=${left:+$left or }$branch
@@ -179,7 +213,7 @@ add_failed() {
 
 open_worktree() {
     [[ $# -eq 1 ]] || usage
-    local want=$1 base branch out gitdir had=0
+    local want=$1 base branch out gitdir had=0 real registered=0
     if [[ -e $want || -L $want ]]; then
         [[ -d $want && -r $want && -z $(ls -A "$want" 2>/dev/null) ]] || fail 2 "not an empty directory: $want"
         had=1
@@ -190,10 +224,15 @@ open_worktree() {
     out=$(git -C "$CODEO_PROJECT_ROOT" fetch --quiet origin "+refs/heads/$base:refs/remotes/origin/$base" 2>&1) \
         || fail 1 "cannot fetch origin/$base: $(why "$out")"
     branch=docs/refresh-$(date +%Y%m%d-%H%M%S)
-    # So that the branch is this run's own, and may be deleted when the add fails.
-    ! branch_exists "$branch" || fail 1 "$branch exists already; run open again"
-    out=$(git -C "$CODEO_PROJECT_ROOT" worktree add --quiet --no-track -b "$branch" "$want" "refs/remotes/origin/$base" 2>&1) \
-        || add_failed "$want" "$had" "$branch" "$?" "$out"
+    # Claimed first and atomically, so that the branch is this run's own, and may be deleted when the add fails.
+    if ! out=$(git -C "$CODEO_PROJECT_ROOT" branch --quiet --no-track "$branch" "refs/remotes/origin/$base" 2>&1); then
+        ! branch_exists "$branch" || fail 1 "$branch exists already; run open again"
+        fail 1 "cannot create $branch: $(why "$out")"
+    fi
+    real=$(resolved "$want") || real=$want
+    ! registered_at "$real" > /dev/null || registered=1
+    out=$(git -C "$CODEO_PROJECT_ROOT" worktree add --quiet "$want" "$branch" 2>&1) \
+        || add_failed "$want" "$had" "$branch" "$real" "$registered" "$?" "$out"
     if ! { gitdir=$(git -C "$want" rev-parse --absolute-git-dir 2>/dev/null) && : 2>/dev/null > "$gitdir/$marker"; }; then
         git -C "$CODEO_PROJECT_ROOT" worktree remove --force "$want" > /dev/null 2>&1 \
             && git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" > /dev/null 2>&1 \

@@ -809,6 +809,74 @@ post_checkout 'printf "\033[1;31m\033[0m\nhouse rule broken\n" >&2' 'exit 2'
 run open "$wt"
 assert_has cause "cannot add the docs worktree: house rule broken; removed it and docs/refresh-" "$err"
 
+# rival <branch> <dir>: a git in $scratch/shim that, once, makes another run's worktree of $repo on <branch>
+# at <dir> just before the script creates its branch or worktree; also pins the date in the branch name.
+rival() {
+    local real
+    real=$(command -v git)
+    mkdir -p "$scratch/shim"
+    rm -f "$scratch/rival.done"
+    cat > "$scratch/shim/git" <<EOF
+#!/usr/bin/env bash
+case " \$* " in
+    *" branch --quiet --no-track docs/refresh-"*|*" worktree add "*)
+        if [[ ! -e "$scratch/rival.done" ]]; then
+            : > "$scratch/rival.done"
+            "$real" -C "$repo" worktree add -q -b "$1" "$2" refs/remotes/origin/main
+        fi ;;
+esac
+exec "$real" "\$@"
+EOF
+    printf '#!/bin/sh\necho 20260101-000000\n' > "$scratch/shim/date"
+    chmod +x "$scratch/shim/git" "$scratch/shim/date"
+}
+# rival_kept <branch> <dir>: the other run's worktree and branch are as it made them.
+rival_kept() {
+    assert_eq rc 1 "$rc"
+    assert_one_line
+    assert_eq "rival worktree" "$1" "$(git -C "$2" symbolic-ref --short HEAD 2>/dev/null || true)"
+    assert_eq "rival files" 0 "$([[ -f $2/docs/alpha.md ]] && echo 0 || echo 1)"
+}
+
+case_desc=open_leaves_a_same_second_runs_worktree
+new_repo
+rival docs/refresh-20260101-000000 "$scratch/winner$n"
+PATH="$scratch/shim:$PATH" run open "$wt"
+rival_kept docs/refresh-20260101-000000 "$scratch/winner$n"
+assert_has "says why" "docs/refresh-20260101-000000 exists already; run open again" "$err"
+
+case_desc=open_leaves_another_runs_worktree_at_the_same_dir
+new_repo
+rival docs/refresh-20250101-000000 "$wt"
+PATH="$scratch/shim:$PATH" run open "$wt"
+rival_kept docs/refresh-20250101-000000 "$wt"
+assert_has removed "; removed docs/refresh-20260101-000000" "$err"
+assert_eq "only the rival's branch" docs/refresh-20250101-000000 \
+    "$(git -C "$repo" for-each-ref --format='%(refname:short)' refs/heads/docs)"
+
+case_desc=open_leaves_a_registration_that_was_at_the_dir_before
+new_repo
+git -C "$repo" worktree add -q -b other "$wt"
+rm -rf "$wt"
+run open "$wt"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_eq "still registered" 1 "$(git -C "$repo" worktree list --porcelain | grep -c '^branch refs/heads/other$' || true)"
+assert_eq "no docs branch" "" "$(git -C "$repo" branch --list 'docs/*')"
+
+# update-ref fires no post-checkout, so this hook cannot recurse.
+case_desc=open_cleans_up_when_the_hook_detaches_and_removes
+new_repo
+post_checkout 'git update-ref --no-deref HEAD "$(git rev-parse HEAD)"' 'rm -rf "$PWD"' 'exit 1'
+run open "$wt"
+no_trace
+
+case_desc=open_cleans_up_when_the_hook_renames_and_removes
+new_repo
+post_checkout 'git branch -q -m renamed' 'rm -rf "$PWD"' 'exit 1'
+run open "$wt"
+no_trace
+
 case_desc=usage
 new_repo
 run frob
