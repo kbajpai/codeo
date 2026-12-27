@@ -117,6 +117,7 @@
     "macHost": "studio.lan",
     "macMode": "required",
     "prReview": "off",
-    "queueLabel": "ready-to-merge"
+    "queueLabel": "ready-to-merge",
+    "appId": 6418965
   }
 }
