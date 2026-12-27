@@ -670,25 +670,80 @@ PROBE
 t_container_checkout_failure_is_infrastructure() {
     container_setup main
     gate_pr 7 "api/main.py=ok"
-    local real_git
+    local real_git step
     real_git=$(PATH=$gate_path command -v git)
-    cat >"$stubs/git" <<EOF
+    echo true >"$scratch/probe.sh"
+    # init fails before the checkout directory exists, checkout after it does
+    for step in init checkout; do
+        cat >"$stubs/git" <<EOF
 #!/usr/bin/env bash
-if [[ \$1 == init && \$* == *trial-7-api* ]]; then
-    echo "fatal: simulated init failure" >&2
+if [[ " \$* " == *" $step "* && \$* == *trial-7-api* ]]; then
+    printf 'error: simulated $step failure\nfatal: second line\n' >&2
     exit 128
 fi
 exec "$real_git" "\$@"
 EOF
-    chmod +x "$stubs/git"
-    echo true >"$scratch/probe.sh"
-    CONTAINER_PROBE=$scratch/probe.sh gate_run run 7
-    rm -f "$stubs/git"
-    assert_eq "rc" 4 "$rc"
-    assert_contains "names the suite" 'cannot prepare isolated checkout for container suite "api"' "$err"
-    assert_contains "shows git's reason" "simulated init failure" "$err"
-    assert_lacks "label kept" "--remove-label" "$(gh_writes)"
-    assert_lacks "not merged" "pr merge" "$(gh_writes)"
+        chmod +x "$stubs/git"
+        CONTAINER_PROBE=$scratch/probe.sh gate_run run 7
+        rm -f "$stubs/git"
+        assert_eq "$step: rc" 4 "$rc"
+        assert_contains "$step: names the suite" 'cannot prepare isolated checkout for container suite "api"' "$err"
+        assert_contains "$step: shows git's reason" "simulated $step failure" "$err"
+        assert_contains "$step: shows all of it" "codeo gate: fatal: second line" "$err"
+        assert_eq "$step: every line is the gate's" "" "$(grep -v '^codeo gate: ' <<<"$err")"
+        assert_eq "$step: no checkout left" "" "$(compgen -G "$work/.git/codeo/gate/trial-7-api")"
+        assert_lacks "$step: label kept" "--remove-label" "$(gh_writes)"
+        assert_lacks "$step: not merged" "pr merge" "$(gh_writes)"
+    done
+}
+
+assert_no_leftovers() { # <label>
+    assert_eq "$1: no checkouts" "" "$(compgen -G "$work/.git/codeo/gate/trial-*"; compgen -G "$work/.git/codeo/gate/main-*")"
+    assert_eq "$1: no gate refs" "" "$(git -C "$work" for-each-ref refs/codeo-gate)"
+    assert_eq "$1: one worktree" 1 "$(git -C "$work" worktree list | wc -l | tr -d ' ')"
+}
+
+t_container_checkouts_are_removed() {
+    container_setup main
+    gate_pr 7 "api/main.py=ok"
+    export CONTAINER_PROBE=$scratch/probe.sh
+    local state=$work/.git/codeo/gate
+
+    echo 'mkdir ro && : >ro/f && chmod a-w ro' >"$CONTAINER_PROBE"
+    gate_run run 7 --dry-run
+    assert_eq "pass rc" 0 "$rc"
+    assert_no_leftovers "pass with a read-only directory"
+
+    echo 'exit 1' >"$CONTAINER_PROBE"
+    gate_run run 7 --dry-run
+    assert_eq "fail rc" 1 "$rc"
+    assert_no_leftovers "failure"
+
+    printf ': >"%s"\nfor _ in $(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done\n' "$scratch/running" >"$CONTAINER_PROBE"
+    (cd "$work" && PATH="$gate_path" exec bash "$gate_bin" run 7 --dry-run >/dev/null 2>&1) &
+    local gpid=$! wrc=0
+    for _ in $(seq 1 200); do
+        [[ -e $scratch/running ]] && break
+        read -r -t 0.05 _ <> <(:) || true
+    done
+    kill -TERM "$gpid"
+    wait "$gpid" || wrc=$?
+    assert_eq "interrupted rc" 143 "$wrc"
+    assert_no_leftovers "interrupted"
+
+    # what a crashed run leaves: an old linked worktree, a standalone checkout, a ref
+    mkdir -p "$state"
+    git -C "$work" worktree add -q --detach "$state/trial-99-api" HEAD
+    git init -q "$state/trial-98-api"
+    mkdir "$state/trial-98-api/ro"
+    : >"$state/trial-98-api/ro/f"
+    chmod a-w "$state/trial-98-api/ro"
+    git -C "$work" update-ref refs/codeo-gate/trial HEAD
+    echo true >"$CONTAINER_PROBE"
+    gate_run run 7 --dry-run
+    assert_eq "sweep rc" 0 "$rc"
+    assert_no_leftovers "crashed-run sweep"
+    unset CONTAINER_PROBE
 }
 
 cases=(
@@ -698,6 +753,7 @@ cases=(
     t_container_runner_builds_runs_compose_and_cleans_up
     t_container_suite_has_a_self_contained_checkout
     t_container_checkout_failure_is_infrastructure
+    t_container_checkouts_are_removed
     t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak
     t_gate_fails_closed_on_bad_suites_schema_and_build_precedence
     t_host_suites_isolate_trial_wt_between_suites

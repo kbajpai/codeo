@@ -377,6 +377,16 @@ gate_active_suite_wt=
 gate_allow_pr_dockerfile=0
 gate_require_labeler=0
 
+# gate_remove_tree <dir>: removes a suite checkout or a linked worktree. A checkout is a repository of its
+# own, so rm does it; git is asked first only for a linked worktree (.git is a file), and never inside <dir>.
+gate_remove_tree() {
+    [[ -e $1 ]] || return 0
+    if [[ -f $1/.git ]]; then
+        git worktree remove --force "$1" > /dev/null 2>&1 9>&- || true
+    fi
+    rm -rf "$1" 2> /dev/null || { chmod -R u+rwX "$1" 2> /dev/null; rm -rf "$1"; } || true
+}
+
 # gate_container_teardown: stop/remove any active container-runner container, Compose sidecar stack,
 # and per-suite isolated checkout.
 gate_container_teardown() {
@@ -406,7 +416,7 @@ gate_container_teardown() {
         gate_active_compose_file=
     fi
     if [[ -n ${gate_active_suite_wt:-} ]]; then
-        git worktree remove --force "$gate_active_suite_wt" > /dev/null 2>&1 9>&- || rm -rf "$gate_active_suite_wt"
+        gate_remove_tree "$gate_active_suite_wt"
         gate_active_suite_wt=
     fi
 }
@@ -417,8 +427,7 @@ wt_cleanup() {
     [[ -n $gate_state ]] || return 0
     local d ref
     for d in "$gate_state"/main-* "$gate_state"/trial-*; do
-        [[ -e $d ]] || continue
-        git worktree remove --force "$d" > /dev/null 2>&1 || rm -rf "$d"
+        gate_remove_tree "$d"
     done
     rm -rf "${gate_state:?}"/macb-* "${gate_state:?}"/linuxb-* "${gate_state:?}"/compose-* # remote bundles and Compose temp files
     git worktree prune > /dev/null 2>&1 || true
@@ -2057,11 +2066,11 @@ gate_run_container_suite() {
     # Isolate each container suite in its own checkout at TRIAL_SHA so suites cannot mutate each other's files.
     # Named as active before it is prepared, so an interrupt part-way still removes it.
     suite_wt="$gate_state/trial-${gate_pr_number}-${key_low}"
-    rm -rf "$suite_wt"
+    gate_remove_tree "$suite_wt"
     gate_active_suite_wt=$suite_wt
     if ! why=$(gate_suite_checkout "$suite_wt" 2>&1 > /dev/null); then
         gate_container_teardown
-        echo "codeo gate: cannot prepare isolated checkout for container suite \"$name\": $why" >&2
+        sed 's/^/codeo gate: /' <<< "cannot prepare isolated checkout for container suite \"$name\": $why" >&2
         exit "$EX_INFRA"
     fi
 
