@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Q1-Q3 answered. Next: file the `gate.sh` container-checkout fix as its own issue (Q1), then draft
-#701's plan, sequenced after that fix's release.
+Q1-Q3 answered. The `gate.sh` container-checkout fix (Q1) still has to be filed from `codeo-home`;
+see `## Notes`. Next: draft #701's plan, sequenced after that fix's release.
 
 ## Questions
 
@@ -115,6 +115,13 @@ On spark.lan, the user is kbajpai, id -u prints 1000 (id -g is 1000), and docker
 - `templates/rulesets/default-branch.json` (what `/codeo:setup --github` seeds into other projects)
   is left as it is: the issue scopes the sync to this repository's own file.
 - No other workflow is in flight (`inflight.sh --except 701`), so no overlap question is raised.
+
+- Follow-up to file (not yet an issue; the role check refused `/codeo:issue` in this container, so
+  file it from `codeo-home`): **fix(gate): give local container suites a self-contained git
+  checkout.** `gate_run_container_suite` (`scripts/gate.sh`) mounts a linked worktree whose `.git`
+  names an unmounted gatekeeper path, so `git` fails inside the container. Build the checkout as
+  `scripts/gate-linux.sh` does (`git init`, fetch base and trial, set `origin/<base>`), with tests
+  in `tests/gate.test.sh`. #701's config change waits for the release that contains this fix.
 
 ## Outcome
 
