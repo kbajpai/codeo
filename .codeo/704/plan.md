@@ -8,9 +8,8 @@
 
 ## Where this stands
 
-Explored `scripts/gate.sh`, `scripts/gate-linux.sh`, `tests/gate-suites.test.sh` and `docs/gate.md`.
-The design is settled except for Q1 (how the real-Docker criterion is proved) and Q2 (the
-`docs/gate.md` overlap with #701). No draft is written until both are answered.
+Q1 and Q2 are answered. The draft is at the review gate, in `.codeo/704/plan-draft.md` (not committed),
+waiting for approve, request changes or reject.
 
 ## Questions
 
@@ -44,6 +43,7 @@ that needs the network, a tool missing from the image), I would file that as its
 `/codeo:issue` and not widen this fix. Say so if you want those fixed here.
 
 **Answer:**
+(a) — commit tests/gate-container-real.sh (non-*.test.sh so tests/run.sh skips it) and run it once on the gatekeeper as the final verification task. Agree on filing any unrelated container-only suite failure (e.g., network assumption or missing image tool) as its own issue rather than widening #704.
 
 ### Q2 — #701 also changes `docs/gate.md`. Proceed and coordinate, sequence after #701, or re-scope?
 
@@ -58,6 +58,7 @@ up the new paragraph when it rebases) · *sequence after #701* (not workable: #7
 this fix) · *re-scope* (drop the `docs/gate.md` change here, which leaves a criterion unmet).
 
 **Answer:**
+Proceed and coordinate — #704 lands first and #701 rebases onto it.
 
 ## Notes
 
@@ -79,6 +80,12 @@ Calls made without asking; say so in an answer if any is wrong.
   container would see it: a `.git` that points outside the mount is treated as absent, then
   `git status`, `git ls-files` and the three ref checks run there. Today's `gate.sh` fails it on
   `fatal: not a git repository`.
+- Engineer, 2026-12-27: the five calls above (one PR, `git init` + `git fetch`, full history, the
+  `trial-<PR>-<suite>` path, the mount-boundary test) are accepted, with one addition for the plan:
+  "since trial-<PR>-<suite> will now be a standalone repo instead of a linked worktree, make sure
+  teardown and crashed-run wt_cleanup remove it cleanly with rm -rf (rather than assuming git
+  worktree remove succeeds) while still cleaning up any legacy linked worktrees and
+  refs/codeo-gate/* refs."
 - Not looked at: gatekeepers whose UID is not 1000, and repositories that use SHA-256 objects
   beyond passing the gatekeeper's object format to `git init`.
 
@@ -89,3 +96,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-27 — Q1-Q2 raised · cost: codeo 1.13.1 · 2m · fable-5-2 100k in + 705k cached / 13k out · time: model 2m09s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m17s · on linux-aarch64
+- 2026-12-27 — Q1-Q2 answered; draft presented for approval · cost: codeo 1.13.1 · 10m · fable-5-2 104k in + 824k cached / 13k out · sonnet-5-6 133k in + 407k cached / 25k out · time: model 4m56s · tools 1m09s · network 0m02s · engineer 3m45s · idle 0m00s · wall 9m52s · on linux-aarch64
