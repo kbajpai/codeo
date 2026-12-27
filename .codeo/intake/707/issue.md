@@ -1,4 +1,4 @@
-# Issue #new — issue
+# Issue #707 — issue
 
 | | |
 |---|---|
@@ -128,8 +128,10 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — waiting on engineer approval at the review gate._
+Filed as #707 (https://github.com/kbajpai/codeo/issues/707) with labels `enhancement`, `priority: medium`.
 
 ## Log
 
 - 2026-12-27 — Q1–Q3 answered (1a, 2a, 3a); full draft recorded for review gate · cost: unavailable · time: unavailable
+
+- 2026-12-27 — filed #707 (https://github.com/kbajpai/codeo/issues/707), board: Backlog · cost: unavailable · time: unavailable
