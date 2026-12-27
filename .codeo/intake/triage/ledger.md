@@ -1473,3 +1473,16 @@
 | `scan:667` | every item decided | scanned | 2026-12-26 |
 | `scan:670` | every item decided | scanned | 2026-12-26 |
 | `issue:677` | gate cannot merge on a solo repository whose base branch requires a review | ready | 2026-12-26 |
+| `intake:new-fix-failing-test-files.kbajpai` | Three test files fail on main | filed #680 | 2026-12-27 |
+| `qc:677:failing-tests` | Three test files fail on main | filed #680 | 2026-12-27 |
+| `intake:new-gate-linux-worker-fails-tests.kbajpai` | Gate fails tests on a remote Linux worker | filed #681 | 2026-12-27 |
+| `qc:677:F10` | Admin merge can land over an unvalidated commit | filed #682 | 2026-12-27 |
+| `qc:677:F14` | Admin merge can land over an unvalidated commit | filed #682 | 2026-12-27 |
+| `qc:677:F11` | Bypass check refuses or misjudges edge cases | filed #682 | 2026-12-27 |
+| `qc:677:F12` | Bypass check refuses or misjudges edge cases | filed #682 | 2026-12-27 |
+| `qc:677:F13` | Bypass check refuses or misjudges edge cases | filed #682 | 2026-12-27 |
+| `intake:new-controller-fallback-default.kbajpai` | codeo issue ignores the controller implicit fallback tier | filed #684 | 2026-12-27 |
+| `qc:677:F15` | queued_base_check leaves its temporary directory and ref behind | dismissed — little effect, each needs a rare failure and the guards refuse | 2026-12-27 |
+| `implement:677:release-status-left-wrong` | codeo/gate can stay success when release retries run out | dismissed — little effect, each needs a rare failure and the guards refuse | 2026-12-27 |
+| `implement:677:untested-guards` | Two bypass guards have no test | dismissed — little effect, each needs a rare failure and the guards refuse | 2026-12-27 |
+| `scan:677` | every item decided | scanned | 2026-12-27 |
