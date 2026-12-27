@@ -8,9 +8,10 @@
 
 ## Where this stands
 
-Plan tasks 1-4 are built and reviewed. Task 5 was run once by the engineer on spark: `containers` and
-`shellcheck` passed, `tests` failed. The script's own fault is fixed (`43645859`). The four files that
-need the network are to be filed as their own issue; `meta.test.sh` is unexplained until a rerun.
+Plan tasks 1-4 are built and reviewed. Task 5: `containers` and `shellcheck` pass under real Docker;
+`tests` fails for two causes outside the checkout (the network, and `meta.test.sh`'s
+`CLAUDE_CONFIG_DIR`), both to be filed. How #704's three-suites criterion is handled is the
+engineer's call.
 
 ## Questions
 
@@ -37,6 +38,11 @@ None.
   `container-runtime`, `pool-scheduling`, `ui` and `worktree-pool` tests download
   `.sbx/codeo-sandbox.sh` from GitHub, so `tests/run.sh` fails under the container runner's
   `--network=none`. Blocks this issue's three-suites criterion for `tests`, and #701.
+
+- Task 5, second run (engineer, spark): `meta.test.sh`'s failure is `claude: not configured`. The image
+  sets `CLAUDE_CONFIG_DIR`, the case overrides only `HOME`, and in a fresh container that directory
+  holds nothing for it to find. Reproduced here with an empty directory. To be filed with the
+  network-dependent tests.
 
 ## Outcome
 
