@@ -1,4 +1,4 @@
-# Issue (new) — issue
+# Issue #681 — issue
 
 | | |
 |---|---|
@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Draft stored to be filed later. The local gate failed PR #678 (#676) on the remote Linux worker for a
+Filed as approved by the engineer. The local gate failed PR #678 (#676) on the remote Linux worker for a
 reason that is in the gate, not in the pull request. Workaround in use for #676: `gate.linuxMode` off.
 
 ## Questions
