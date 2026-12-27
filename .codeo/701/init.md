@@ -40,7 +40,7 @@ Separately, `.github/rulesets/default-branch.json` has drifted from the live `ma
 - [ ] `shellcheck` in `.codeo/config.json` no longer declares a host `preflight` command.
 - [ ] `/codeo:doctor --run-probes` reports `gate` as ✅ (no `gate.appId` + `runner: "host"` warning) and `commit-signing` as ✅.
 - [ ] `codeo gate run --dry-run` (or equivalent container-runner execution) passes `containers`, `shellcheck`, and `tests` inside containers.
-- [ ] `.github/rulesets/default-branch.json` matches the active GitHub `main` ruleset (`25344511`), including `{"type": "required_signatures"}`, `require_extra_approval_for_unattributed_changes: true`, and `allowed_merge_methods: ["merge", "squash", "rebase"]`.
+- [ ] `.github/rulesets/default-branch.json` matches the active GitHub `main` ruleset (`25344511`), including `require_extra_approval_for_unattributed_changes: true` and `allowed_merge_methods: ["merge", "squash", "rebase"]` (`required_signatures` stays in ruleset `30644173`).
 - [ ] All existing repository tests (`tests/run.sh`, `tools/shellcheck.sh`, `scripts/containers.sh --check`) pass.
 
 **Out of scope.** Changing the `mac` suite runner or `gate.macMode`; remote Linux worker offloading
