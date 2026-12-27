@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 284
+# codeo-template: 286
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1637,11 +1637,14 @@ DESCRIPTION
   Without <branch> codeo looks the branch up on origin. Without a flag that names the kind it uses
   workspace.runtime from .codeo/config.json, else the kind saved by codeo default, container until one is saved.
   Without --caps the capability tags are those of workspace.capabilities in .codeo/config.json; a sandbox is
-  refused (exit 2) when there are any. With no --host and no tags the workspace starts on this machine: for
-  a container or worktree codeo issue refuses when a pool host holds the container or worktree, or did not
-  answer, and names that host (a second one here could duplicate the one there; codeo serve remove <name>
-  drops an unreachable host), and on a controller with a pool a container start prints a note that codeo go
-  starts it on a pool host.
+  refused (exit 2) when there are any. On a controller with workers in pool.conf, local defaults to the
+  fallback tier (matching codeo serve hosts), so codeo issue for a container or worktree dispatches through
+  the pool unless opted out with codeo serve set local --active (controller_role=active or priority <= 10 in
+  serve.conf) or --host local. With no workers in pool.conf, on an unconfigured host or worker, or when
+  opted out, the workspace starts on this machine (when kept active alongside workers, a container start with
+  no --host and no tags prints a note that codeo go starts it on a pool host). For a container or worktree
+  codeo issue refuses when a pool host holds the container or worktree, or did not answer, and names that
+  host (a second one here could duplicate the one there; codeo serve remove <name> drops an unreachable host).
   --sandbox is refused (exit 1) when the engine is agy.
   The global option --project <codename> (see codeo help) names the registered project to act on.
 
@@ -3881,6 +3884,44 @@ need_login() {
     [[ -n "$caller_login" ]] || caller_login=$(owner_raw) || exit 1
 }
 
+# pool_has_workers <pool_conf>: succeed when pool.conf holds at least one non-blank, non-comment worker line.
+# Keep in step with pool_lines / has_workers in codeo-pool.sh.
+pool_has_workers() {
+    local conf=$1 line
+    [[ -r "$conf" && -f "$conf" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line=${line//$'\r'/}
+        [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] && return 0
+    done <"$conf"
+    return 1
+}
+
+# controller_is_fallback <serve_conf>: succeed when local is in the fallback tier for a pool with workers
+# (default when neither controller_role nor priority is set, or controller_role=fallback, or priority > 10;
+# false when controller_role=active without priority > 10, or priority <= 10 without controller_role=fallback).
+# Keep in step with effective_priority / tier_label in codeo-pool.sh.
+controller_is_fallback() {
+    local conf=$1 sc_k sc_v sc_cr="" sc_pr=""
+    if [[ -r "$conf" && -f "$conf" ]]; then
+        while IFS='=' read -r sc_k sc_v || [[ -n "$sc_k" ]]; do
+            sc_k=${sc_k//$'\r'/}; sc_v=${sc_v//$'\r'/}
+            case "$sc_k" in
+                controller_role) [[ -n "$sc_cr" ]] || sc_cr=$sc_v ;;
+                priority) [[ -n "$sc_pr" ]] || sc_pr=$sc_v ;;
+            esac
+        done <"$conf"
+    fi
+    if [[ "$sc_cr" == fallback ]]; then
+        return 0
+    elif [[ "$sc_pr" =~ ^[1-9][0-9]{0,2}$ ]]; then
+        if ((10#$sc_pr > 10)); then return 0; else return 1; fi
+    elif [[ "$sc_cr" == active ]]; then
+        return 1
+    else
+        return 0
+    fi
+}
+
 # cmd_issue <N> [<branch>] [--rebuild] [--container|--sandbox|--worktree] [--runtime container|worktree]
 # [--host <name>] [--caps <c1,c2,...>] [--engine claude|agy] [--yes] [--override <words>]: start work on issue N;
 # --yes and --override are passed on to the script as its last arguments.
@@ -3973,17 +4014,10 @@ cmd_issue() {
             die "issue: #$n's container is on $holder_host; enter it with codeo shell $n"
         fi
         pool_home=$(serve_home)
-        local ctrl_fallback=0
-        if [[ "$(serve_role)" == controller && -s "$pool_home/pool.conf" && -r "$pool_home/serve.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE ]]; then
-            local sc_k sc_v sc_cr="" sc_pr=""
-            while IFS='=' read -r sc_k sc_v || [[ -n "$sc_k" ]]; do
-                sc_k=${sc_k//$'\r'/}; sc_v=${sc_v//$'\r'/}
-                case "$sc_k" in
-                    controller_role) sc_cr=$sc_v ;;
-                    priority) sc_pr=$sc_v ;;
-                esac
-            done <"$pool_home/serve.conf"
-            if [[ "$sc_cr" == fallback ]] || { [[ "$sc_pr" =~ ^[1-9][0-9]{0,2}$ ]] && ((10#$sc_pr > 10)); }; then
+        local has_pool_workers=0 ctrl_fallback=0
+        if [[ "$(serve_role)" == controller ]] && pool_has_workers "$pool_home/pool.conf"; then
+            has_pool_workers=1
+            if [[ ! -v CODEO_ISSUE_QUIET_POOL_NOTE ]] && controller_is_fallback "$pool_home/serve.conf"; then
                 ctrl_fallback=1
             fi
         fi
@@ -4015,7 +4049,7 @@ cmd_issue() {
             fi
         fi
         # go's fallback passes CODEO_ISSUE_QUIET_POOL_NOTE: it has just tried the pool, so the note would mislead.
-        if [[ "$kind" == container && "$(serve_role)" == controller && -s "$pool_home/pool.conf" && ! -v CODEO_ISSUE_QUIET_POOL_NOTE && -z "$req_host" && -z "$req_caps" && "$ctrl_fallback" == 0 ]]; then
+        if [[ "$kind" == container && "$has_pool_workers" == 1 && ! -v CODEO_ISSUE_QUIET_POOL_NOTE && -z "$req_host" && -z "$req_caps" && "$ctrl_fallback" == 0 ]]; then
             echo "codeo: note: starting on this machine; codeo go $n or /codeo:init starts it on a pool host" >&2
         fi
         if [[ "$kind" == container ]]; then
@@ -4338,14 +4372,8 @@ list_row() {
 # its TREE and BRANCH are "-", and its state is paused or restarting when docker says so, else stopped.
 # list_pool_has_hosts: succeed when this host is a pool controller with at least one host in pool.conf.
 list_pool_has_hosts() {
-    local conf line
     [[ "$(serve_role)" == controller ]] || return 1
-    conf="$(serve_home)/pool.conf"
-    [[ -r "$conf" && -f "$conf" ]] || return 1
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] && return 0
-    done <"$conf"
-    return 1
+    pool_has_workers "$(serve_home)/pool.conf"
 }
 
 # list_inject_host <row> <host> <verbose>: add <host> as sort key 3 and as the HOST column right after BRANCH
@@ -7312,13 +7340,23 @@ the engine in effect and \fB\-\-verbose\fR, and refuses
 An older host that rejects the forwarded flags fails with a message
 naming it and advising \fBcodeo update\fR.
 .IP
-With no \fB\-\-host\fR and no tags the workspace starts on this machine.
+On a controller with workers in \fBpool.conf\fR, \fBlocal\fR defaults
+to the fallback tier (matching \fBcodeo serve hosts\fR), so
+\fBcodeo issue\fR for a container or worktree dispatches through the
+pool unless \fBserve.conf\fR sets \fBcontroller_role=active\fR
+(\fBcodeo serve set local \-\-active\fR) or a priority of 10 or less,
+or \fB\-\-host local\fR is passed.
+With no workers in \fBpool.conf\fR (or on an unconfigured host or
+worker), or with \fB\-\-host local\fR, the workspace starts on this
+machine.
+When \fBcontroller_role=active\fR (or priority 10 or less) keeps
+container starts on the controller while workers exist, a start with no
+\fB\-\-host\fR and no tags prints a note that \fBcodeo go\fR starts it
+on a pool host.
 For a container or worktree, \fBcodeo issue\fR refuses
 when a pool host holds the container or worktree, or did not answer,
 and names that host (a second container here could duplicate the one there;
 \fBcodeo serve remove\fR \fIname\fR drops an unreachable host).
-On a controller with a pool, a container started with no \fB\-\-host\fR
-and no tags prints a note that \fBcodeo go\fR starts it on a pool host.
 .TP
 \fBcodeo go\fR \fIN\fR \c
 [\fB\-\-container\fR|\fB\-\-sandbox\fR|\fB\-\-worktree\fR] \c
@@ -7748,14 +7786,15 @@ with "[\fIc1,c2\fR]" after it when the host has capability tags.
 .IP
 When a pool contains healthy workers, scheduling (\fBcodeo go\fR,
 \fBhome\-launch.sh\fR, \fBcodeo\-pool.sh pick\fR, and \fBcodeo issue\fR
-when the controller is explicitly set to \fB\-\-fallback\fR) prefers
-matching primary workers ordered by priority (lower first; workers default
-to 10) and live load (normalized 1\-minute CPU load plus running container
-count), skipping unreachable or dual\-boot offline workers quickly and
-spilling over to \fBlocal\fR (fallback tier, default priority 100 when
-workers exist) with a notice only when no matching primary worker is
-available under its configured \fBmax_containers\fR and \fBmax_load\fR
-thresholds.
+on a fallback controller \(em the default whenever workers exist, unless
+opted out with \fBcodeo serve set local \-\-active\fR or priority 10 or
+less) prefers matching primary workers ordered by priority (lower first;
+workers default to 10) and live load (normalized 1\-minute CPU load plus
+running container count), skipping unreachable or dual\-boot offline
+workers quickly and spilling over to \fBlocal\fR (fallback tier, default
+priority 100 when workers exist) with a notice only when no matching
+primary worker is available under its configured \fBmax_containers\fR
+and \fBmax_load\fR thresholds.
 Passing \fB\-\-host\fR \fIname\fR (including \fBlocal\fR) always targets
 that host directly regardless of tier.
 .IP
