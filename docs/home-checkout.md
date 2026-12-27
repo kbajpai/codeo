@@ -185,7 +185,7 @@ flowchart LR
     Y -- yes --> P["push<br/>(docs-branch.sh publish)"]
     P --> PR["pull request"]
     PR --> M["merge<br/>(the engineer)"]
-    M --> W["/codeo:docs wiki"]
+    M -- "wiki waiting" --> W["/codeo:docs wiki"]
 ```
 
 ## Adopting the guard in your project

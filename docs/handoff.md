@@ -716,7 +716,7 @@ The default next goal of each skill:
 | `close` | by exit: the PR merged, review fixed, or loose ends found (`/codeo:triage`) |
 | `triage` | the next issue started — `/codeo:init #<N>` |
 | `cleanup` | the printed commands run on the host, then the next issue — `/codeo:init #<M>` |
-| `docs` | by exit: the docs pull request merged, then `/codeo:docs wiki`; the wiki read once on GitHub after a push; nothing further after no change or a discard; the retry the failure line named, or the path of a kept worktree |
+| `docs` | by exit: the docs pull request merged, then `/codeo:docs wiki` when the run said the wiki waits; the wiki read once on GitHub after a push; nothing further after no change or a discard; after a `docs: left on origin:` line, checking that no pull request uses the branch and then running the delete command it gave, then `/codeo:docs wiki` when the run said the wiki was not published; the retry the failure line named, or the path of a kept worktree |
 | `release` | by exit: run `codeo release` on the host (after a container preview); update hosts with `codeo update` (and `codeo home --rebuild` when Dockerfiles changed); nothing further after a dry-run or decline |
 
 Exits whose next command is not the default:

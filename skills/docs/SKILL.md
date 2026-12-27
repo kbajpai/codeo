@@ -40,7 +40,8 @@ Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" docs role-guard`. On exit
 printed text, which runs the project's role check; when the check refuses, print its one line and
 stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2
 or 4 report the one `codeo:` line and carry on unguarded.
-One refusal is not the overlay's to pass over: when the check exits 2 with `role: unknown skill 'docs'`,
+Two refusals are not the overlay's to pass over.
+When the check exits 2 with `role: unknown skill 'docs'`,
 the project's `role.sh` predates this skill and cannot guard it. Print
 `codeo: role.sh predates /codeo:docs — refresh the container files with: bash "${CLAUDE_PLUGIN_ROOT}/scripts/containers.sh" --force (it overwrites a locally edited file, so review its diff first)`
 with the plugin root written out, and stop — nothing else is done.
@@ -76,7 +77,7 @@ way: after R6, after a failed R1, and when `<wt>` is kept and no retry is still 
 R1. **Open the worktree.** Make `<wt>` with `mktemp -d "${TMPDIR:-/tmp}/codeo-docs-wt.XXXXXX"` and run
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" open <wt>`. It branches from `origin/<base>` and
 prints `branch=` and `dir=`; `<wt>` is the `dir=` path from here on. When it fails, print its line,
-remove the empty directory, clean `<work>` and skip the other R steps; the wiki surface still runs.
+remove the empty directory when it is still there, clean `<work>` and skip the other R steps; the wiki surface still runs.
 
 R2. **Audit the docs** (`docs` in scope). Check `README.md` and the docs directory (the config's
 `docsDir`, default `docs`) against the code in `<wt>`. Never the plans directory (the config's `plansDir`, default `docs/plans/`),
@@ -96,6 +97,7 @@ on exit 1, 2 or 4 report the one `codeo:` line and do the same.
 
 R4. **Show the diff.** Run
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" diff <wt> <work>/docs.diff`.
+A `docs: left on origin:` line is relayed as printed, with or without ignored lines, and does not change where the step goes.
 Every `docs: ignored, not in the diff:` line is shown with the diff: an ignore rule matches that file,
 so no pull request carries it. Exit 3 (`docs: no change`) with no such line: say there is no drift and
 go to R6. With such lines, do not say there is no drift:
@@ -110,24 +112,27 @@ R5. **Ask: open a pull request, revise, or discard.**
 - *open a pull request*: write `<work>/body.md` (each drift fixed, with its evidence), then run
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" publish <wt> --confirmed --tree <id> --title "docs: <what was refreshed>" --body-file <work>/body.md`,
   with the id R4 printed. Only on this yes, given after the diff was shown. On exit 0 relay what it
-  printed, the pull request's URL, and go to R6. Exit 3: there was nothing to push; go to R6.
+  printed, the pull request's URL, and go to R6.
+  Exit 3: there was nothing to push; relay a `docs: left on origin:` line and go to R6.
   Exit 21 (push failed) or 22 (pushed, but no pull request): print the line, keep `<wt>`, name it, and
   offer to run the same `publish` again. A retry that succeeds goes to R6; with none, keep `<wt>` and go
-  to the wiki surface (after exit 22 its skip rule applies). Exit 2 saying to
-  run diff again, or that the worktree changed (a commit hook's refusal included): go back to R4 and ask again. Any other failure, a branch that moved on origin
-  included: print the line, keep `<wt>`, name it and go to the wiki
-  surface.
+  to the wiki surface (after exit 22 its skip rule applies).
+  Exit 2 saying to run diff again (the worktree changed since the diff was shown, or a commit hook changed what was committed, which is undone): go back to R4 and ask again.
+  Any other failure, a commit hook that refused the commit (exit 1) and a branch that moved on origin (exit 2) included: print the line, keep
+  `<wt>`, name it and go to the wiki surface.
 - *revise*: make the changes with the file tools and go back to R4.
 - *discard*: go to R6.
 
 R6. **Remove the worktree**: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`. It
 discards what was not committed, so run it only after a successful publish, a no-change diff or the
-engineer's *discard*; never after exit 21 or 22, another failure or an unanswered question. Relay a
-`docs: kept` line. Then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <work>`.
+engineer's *discard*, also when an earlier publish in this run exited 22;
+never straight after exit 21 or 22, another failure or an unanswered question.
+Relay a `docs: kept` line and a `docs: left on origin:` line.
 
 Wherever `<wt>` is kept and named, also print the command that removes it later, with the plugin root
 written out: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/docs-branch.sh" remove <wt>`, and say that it is
-run from the project and discards what is not committed.
+run from the project and discards what is not committed. After exit 22 that command also
+names the branch left on origin, with the command that deletes it.
 
 ## Wiki surface
 
@@ -142,8 +147,15 @@ repository, from a scratch clone, on a *publish* answer.
 
 <!-- rule: docs-07 -->
 When this run pushed a docs branch, the wiki is not generated or published.
-So when R5 pushed a branch in this run (published, or exit 22), run none of steps 0 to 9 and print
-`codeo: wiki not published — the docs pull request is not merged yet; run /codeo:docs wiki after it merges`.
+So when R5 pushed a branch in this run (published, or exit 22), run step 0 and nothing after it.
+When step 0 stops the surface (publishing off, or its own failure), its line is the whole wiki result.
+Otherwise run none of steps 1 to 9, print
+`codeo: wiki not published — the docs pull request is not merged yet; run /codeo:docs wiki after it merges`
+and stop the surface. In this case none of the directories below are made, so nothing is cleaned, and
+step 0's "go to step 9" does not apply.
+When a `docs: left on origin:` line was printed in this run, print instead
+`codeo: wiki not published — this run pushed a docs branch and then abandoned it; run /codeo:docs wiki`
+and stop the surface the same way.
 
 The scripts' own `codeo:` and `wiki:` lines pass through as printed; the skill adds only the retry
 suffix. Any non-zero exit of a `wiki.sh` or `review.sh` call that is not handled by its own step
@@ -273,13 +285,21 @@ first of these that applies.
 
 - **A failure**: the goal is a refresh that finishes, step 1 is the retry the failure line named
   (`/codeo:docs`, after the one action it asked for), or, for a kept worktree, the path it is at. After exit 22 the branch is pushed: step 1 is opening the pull
-  request from the printed URL, step 2 merging it, step 3 `/codeo:docs wiki`.
-- **A pull request was opened**: the next goal is the refresh
-  merged and then in the wiki. Step 1 is merging the pull request, through the project's gate where it
-  has one, and step 2 is `/codeo:docs wiki`.
+  request from the printed URL, step 2 merging it, step 3 `/codeo:docs wiki`
+  only when this run printed the wiki not published line. But when a `docs: left on origin:` line was printed, step 1 is instead
+  checking that no pull request uses that branch and then
+  running the delete command the line gave, and the pull-request steps do not apply; then
+  step 2 is /codeo:docs wiki when this run printed either wiki not published line.
+- **A pull request was opened**: the next goal is the refresh merged,
+  and then in the wiki when this run printed the wiki not published line.
+  Step 1 is merging the pull request, through the project's gate where it has one. Step 2 is
+  `/codeo:docs wiki` only then, and there is no step 2 otherwise.
 - **The wiki was published**: the next goal is the wiki read once on GitHub, step 1 opening
   `https://github.com/<owner>/<name>/wiki` (the `repo.owner` and `repo.name` of the config).
-- **No change or discarded**: nothing further, step 1 is carrying on with the engineer's own work.
+- **No change or discarded**: nothing further, step 1 is carrying on with the engineer's own work. When
+  a `docs: left on origin:` line was printed, step 1 is instead checking that no pull request uses that
+  branch and then running the delete command the line gave; then
+  step 2 is /codeo:docs wiki when this run printed either wiki not published line.
 
 ## Hand-off
 
