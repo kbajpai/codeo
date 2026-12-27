@@ -712,6 +712,103 @@ assert_eq rc 0 "$rc"
 assert_has kept "docs: kept $branch (cannot reach origin to check it)" "$out"
 assert_has left "docs: left on origin: $branch, pushed without a pull request" "$out"
 
+# no_trace: a failed open left no worktree at or beside $wt, no registration and no docs branch.
+no_trace() {
+    assert_eq rc 1 "$rc"
+    assert_one_line
+    assert_has removed "; removed it and docs/refresh-" "$err"
+    assert_eq "no worktree" 1 "$([[ -e $wt || -e $wt.moved ]] && echo 0 || echo 1)"
+    assert_eq "no branch" "" "$(git -C "$repo" branch --list 'docs/*')"
+    assert_eq "one worktree" 1 "$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
+}
+
+case_desc=open_cleans_up_when_the_hook_removes_the_directory
+new_repo
+post_checkout 'rm -rf "$PWD"' 'exit 1'
+run open "$wt"
+no_trace
+
+case_desc=open_cleans_up_when_the_hook_recreates_the_directory
+new_repo
+post_checkout 'd=$PWD' 'cd /' 'rm -rf "$d"' 'mkdir "$d"' 'exit 1'
+run open "$wt"
+no_trace
+
+case_desc=open_cleans_up_when_the_hook_deletes_the_git_file
+new_repo
+post_checkout 'rm -f .git' 'exit 1'
+run open "$wt"
+no_trace
+
+case_desc=open_cleans_up_when_the_hook_moves_the_worktree
+new_repo
+post_checkout 'git worktree move "$PWD" "$PWD.moved"' 'exit 1'
+run open "$wt"
+no_trace
+
+# A plain mv leaves a copy at a path git does not know; only the registration and the branch can go.
+case_desc=open_cleans_up_when_the_hook_moves_the_directory
+new_repo
+post_checkout 'mv "$PWD" "$PWD.plain"' 'exit 1'
+run open "$wt"
+no_trace
+
+case_desc=open_removes_a_pre_existing_empty_dir_it_filled
+new_repo
+mkdir "$wt"
+post_checkout 'exit 1'
+run open "$wt"
+no_trace
+
+case_desc=open_says_removed_for_a_symlink_to_an_empty_dir
+new_repo
+mkdir "$scratch/target$n"
+ln -s "$scratch/target$n" "$wt"
+post_checkout 'exit 1'
+run open "$wt"
+assert_has removed "; removed it and docs/refresh-" "$err"
+assert_eq "target gone" 1 "$([[ -e $scratch/target$n ]] && echo 0 || echo 1)"
+assert_eq "no branch" "" "$(git -C "$repo" branch --list 'docs/*')"
+
+case_desc=open_names_only_the_branch_it_cannot_remove
+new_repo
+post_checkout ': > "$(git rev-parse --git-common-dir)/$(git symbolic-ref HEAD).lock"' 'exit 1'
+run open "$wt"
+assert_eq rc 1 "$rc"
+assert_one_line
+assert_has left "; could not remove docs/refresh-" "$err"
+
+if [[ $(id -u) -ne 0 ]]; then
+    case_desc=open_names_only_the_directory_it_cannot_remove
+    new_repo
+    post_checkout 'mkdir ro' ': > ro/f' 'chmod a-w ro' 'exit 1'
+    run open "$wt"
+    assert_eq rc 1 "$rc"
+    assert_one_line
+    assert_eq left "could not remove $wt" "${err##*; }"
+    assert_eq "no branch" "" "$(git -C "$repo" branch --list 'docs/*')"
+    chmod u+w "$wt/ro"
+
+    case_desc=remove_names_the_pushed_branch_when_the_directory_stays
+    changed
+    : > "$scratch/gh-fail"
+    publish
+    assert_eq "publish rc" 22 "$rc"
+    mkdir "$wt/ro" && : > "$wt/ro/f" && chmod a-w "$wt/ro"
+    run remove "$wt"
+    chmod u+w "$wt/ro"
+    assert_eq rc 1 "$rc"
+    assert_one_line
+    assert_has "says why" "codeo: cannot remove the docs worktree: " "$err"
+    assert_eq out "docs: left on origin: $branch, pushed without a pull request; when no pull request uses it, delete it with: git push origin --delete $branch" "$out"
+fi
+
+case_desc=open_names_a_message_after_a_colour_only_line
+new_repo
+post_checkout 'printf "\033[1;31m\033[0m\nhouse rule broken\n" >&2' 'exit 2'
+run open "$wt"
+assert_has cause "cannot add the docs worktree: house rule broken; removed it and docs/refresh-" "$err"
+
 case_desc=usage
 new_repo
 run frob

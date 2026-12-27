@@ -10,9 +10,11 @@
 #                                   writes the marker and prints branch=<b> and dir=<d>. Exit 1 when that
 #                                   branch exists already (nothing is touched), or when the worktree cannot be
 #                                   added, as when a post-checkout hook fails: what the attempt left, directory
-#                                   and branch, is removed first, a locked worktree too, and the one line says
-#                                   whether that worked. No other worktree is touched. The line names the cause
-#                                   git or the hook gave, blank lines apart, else git's exit status.
+#                                   and branch, is removed first, a locked worktree too, or one the hook moved
+#                                   with git or broke, and the one line says removed or names what is left. A
+#                                   copy the hook made with a plain mv stays. No other worktree is touched. The
+#                                   line names the cause git or the hook gave, blank lines and colour codes
+#                                   apart, else git's exit status.
 #   docs-branch.sh manpages <dir>   print the tracked *.1 .. *.8 files of <dir> that are roff (a line starting
 #                                   ".TH " or ".Dd ", on any line), one path per line; none prints nothing
 #                                   and exits 0. Reads only.
@@ -50,8 +52,9 @@
 #                                   or when origin cannot be asked, print that it was kept. With the
 #                                   codeo-docs-no-pr marker there, and <branch> on origin (or origin not to be
 #                                   asked), then print a "docs: left on origin: <branch>, pushed without a pull
-#                                   request; ..." line with the command that deletes it. Run from the project or
-#                                   from the worktree itself.
+#                                   request; ..." line with the command that deletes it, also when the worktree
+#                                   cannot be fully removed (exit 1). Run from the project or from the worktree
+#                                   itself.
 #
 # Every failure is one "codeo:" line. A usage error exits 2, any other failure not listed above exits 1.
 set -euo pipefail
@@ -131,29 +134,46 @@ left_on_origin() {
 # branch_exists <branch>: in the project.
 branch_exists() { git -C "$CODEO_PROJECT_ROOT" rev-parse -q --verify "refs/heads/$1" > /dev/null 2>&1; }
 
-# add_left <dir> <had-dir> <branch>: succeeds when a worktree add left something behind: the branch, anything
-# in <dir>, or <dir> itself when it was not there before.
-add_left() {
-    branch_exists "$3" || [[ -n $(ls -A "$1" 2>/dev/null) ]] || [[ $2 -eq 0 && -e $1 ]]
+# dir_left <dir> <had-dir>: succeeds when a worktree add left something behind at <dir>: anything in it, or
+# <dir> itself when it was not there before.
+dir_left() {
+    [[ -d $1 && -n $(ls -A "$1/" 2>/dev/null) ]] || [[ $2 -eq 0 && -e $1 ]]
+}
+
+# worktree_of <branch>: the path of the project's worktree registered with <branch> checked out, if any.
+worktree_of() {
+    git -C "$CODEO_PROJECT_ROOT" worktree list --porcelain 2>/dev/null \
+        | awk -v ref="branch refs/heads/$1" '/^worktree / { path = substr($0, 10) } $0 == ref { print path; exit }'
 }
 
 # add_failed <dir> <had-dir> <branch> <status> <output>: remove what a failed worktree add left (a failing
 # post-checkout hook leaves both the worktree and the branch) and exit 1. <branch> did not exist before.
 add_failed() {
-    local want=$1 had=$2 branch=$3 cause
-    # why falls back to the first line, so blank lines go first: a hook's message may start with one.
-    cause=$(why "$(printf '%s\n' "$5" | awk '!/^[[:space:]]*$/')")
+    local want=$1 had=$2 branch=$3 cause registered left=''
+    # why falls back to the first line, so colour codes and then blank lines go first: a hook's message may
+    # start with either.
+    cause=$(why "$(printf '%s\n' "$5" | LC_ALL=C sed "s/"$'\033'"\[[0-9;?]*[A-Za-z]//g" | awk '!/^[[:space:]]*$/')")
     [[ -n $cause ]] || cause="git worktree add exited $4 with no message (a post-checkout hook may have refused)"
-    add_left "$want" "$had" "$branch" || fail 1 "cannot add the docs worktree: $cause"
+    branch_exists "$branch" || dir_left "$want" "$had" || fail 1 "cannot add the docs worktree: $cause"
     if [[ -e $want ]]; then
         # Twice forced: the hook may have locked it.
         git -C "$CODEO_PROJECT_ROOT" worktree remove --force --force "$want" > /dev/null 2>&1 || true
     fi
+    # Still registered: the hook removed, emptied or moved the directory, or deleted its .git file.
+    registered=$(worktree_of "$branch") || registered=
+    if [[ -n $registered ]]; then
+        # git refuses a directory with no .git file. <dir> was absent or empty before, so it is this run's.
+        if [[ -d $registered && $registered == "$(physical "$want")" ]]; then
+            rm -rf -- "$registered" 2>/dev/null || true
+        fi
+        git -C "$CODEO_PROJECT_ROOT" worktree remove --force --force "$registered" > /dev/null 2>&1 || true
+    fi
     if branch_exists "$branch"; then
         git -C "$CODEO_PROJECT_ROOT" branch --quiet -D "$branch" > /dev/null 2>&1 || true
     fi
-    ! add_left "$want" "$had" "$branch" \
-        || fail 1 "cannot add the docs worktree: $cause; could not remove $want or $branch"
+    ! dir_left "$want" "$had" || left=$want
+    ! branch_exists "$branch" || left=${left:+$left or }$branch
+    [[ -z $left ]] || fail 1 "cannot add the docs worktree: $cause; could not remove $left"
     fail 1 "cannot add the docs worktree: $cause; removed it and $branch"
 }
 
@@ -362,8 +382,11 @@ remove() {
     # the common git dir itself when it is not a checkout's .git.
     common=$(cd "$dir" && physical "$(git rev-parse --git-common-dir 2>/dev/null)") && cd "${common%/.git}" \
         || fail 1 "cannot leave $dir for the main checkout"
-    out=$(git --git-dir="$common" worktree remove --force "$dir" 2>&1) \
-        || fail 1 "cannot remove the docs worktree: $(why "$out")"
+    if ! out=$(git --git-dir="$common" worktree remove --force "$dir" 2>&1); then
+        # git may have dropped the marker before failing, so no later run can name the branch.
+        [[ $unopened -eq 0 ]] || without_pr
+        fail 1 "cannot remove the docs worktree: $(why "$out")"
+    fi
     if ! on_origin; then
         echo "docs: kept $branch ($why_kept)"
     else
