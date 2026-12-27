@@ -1,0 +1,91 @@
+# Issue #704 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/704 |
+| Branch | `fix/704-fix-gate-give-local-container` |
+| Updated | 2026-12-27 |
+
+## Where this stands
+
+Explored `scripts/gate.sh`, `scripts/gate-linux.sh`, `tests/gate-suites.test.sh` and `docs/gate.md`.
+The design is settled except for Q1 (how the real-Docker criterion is proved) and Q2 (the
+`docs/gate.md` overlap with #701). No draft is written until both are answered.
+
+## Questions
+
+### Q1 — How is the real-Docker criterion proved, given that neither this container nor CI has Docker?
+
+**Why it matters:** the criterion reads "With the gate's `docker run` flags, `tools/shellcheck.sh`,
+`scripts/containers.sh --check` and `tests/run.sh` pass in a checkout prepared by the gate." The
+test suite stubs `docker`, and this issue container has no `docker` at all, so no configured suite
+can prove it. It is also the one thing intake left unverified (`--network=none`, dropped
+capabilities). A gate dry-run of this pull request on a gatekeeper does not prove it either: the
+suites' `runner` is read from `main`, where it is still `host`. So the proof has to be something you
+run on a gatekeeper (spark.lan, linux or ubuntu.lan), and the answer decides whether the plan
+carries a script and a `Runs on: the engineer's host` task.
+
+**Options:**
+- **(a) a committed opt-in script, run once on a gatekeeper** — recommended. For example
+  `tests/gate-container-real.sh` (not a `*.test.sh`, so `tests/run.sh` never runs it). It builds a
+  throwaway repository from this checkout with the three Linux suites set to `"runner": "container"`,
+  runs this branch's `scripts/gate.sh run <PR> --dry-run` against it with the real `docker` and the
+  test fixtures' stub `gh`, and prints one pass/fail line per suite. The plan's last task is
+  `bash tests/gate-container-real.sh` on the gatekeeper, and its output goes into the dossier. It
+  stays in the repository, so #701 and later gate changes can rerun it.
+- **(b) the same check done by hand, nothing committed** — the plan lists the commands, you run them
+  and paste the output. No new file, but nothing to rerun, and the commands are too long to be
+  shell-neutral.
+- **(c) defer the criterion to #701's first real run** — this issue ships with the criterion proved
+  only against the stub, and the release it blocks on is the first real test.
+
+Under (a) or (b): if a suite fails in the container for a reason other than the checkout (a test
+that needs the network, a tool missing from the image), I would file that as its own issue with
+`/codeo:issue` and not widen this fix. Say so if you want those fixed here.
+
+**Answer:**
+
+### Q2 — #701 also changes `docs/gate.md`. Proceed and coordinate, sequence after #701, or re-scope?
+
+**Why it matters:** #701 (branch `chore/701-chore-gate-run-linux-suites`, assignee kbajpai, step
+plan, waiting on `/codeo:implement`) lists `docs/gate.md` in its footprint, and this issue's last
+criterion changes `docs/gate.md` too (the "What runs from where" paragraph, where it says container
+suites run against "a dedicated per-suite worktree"). #701's dossier says its implementation is
+blocked until this fix is released, so this change merges first and #701 rebases onto it.
+
+**Options:** *proceed and coordinate* (recommended: #701 already waits on this issue, and it picks
+up the new paragraph when it rebases) · *sequence after #701* (not workable: #701 cannot land before
+this fix) · *re-scope* (drop the `docs/gate.md` change here, which leaves a criterion unmet).
+
+**Answer:**
+
+## Notes
+
+Calls made without asking; say so in an answer if any is wrong.
+
+- **One pull request**, `scripts/gate.sh` + tests + `docs/gate.md` + `changelog.d/704.md`. No
+  `scripts/gate-linux.sh` change and no shared library: the worker script is shipped alone over SSH,
+  so the few lines are repeated in `gate.sh`.
+- **The checkout is built by `git init` plus `git fetch` from the gatekeeper's own repository**, not
+  from a bundle and not with `git clone --local`: a fetch copies the objects, so the suite's `.git`
+  holds no hardlink, no `alternates` file and no `gitdir:` pointer outside the mounted directory.
+  `origin/<base branch>` is set to the run's `BASE_SHA`, `origin/HEAD` points at it, and `HEAD` is
+  `TRIAL_SHA` detached, as `gate-linux.sh` lines 482-488 do.
+- **Full history, not a shallow copy**, so a suite sees what it sees on the remote worker. The cost
+  is one object copy per container suite per run.
+- **The directory keeps its name**, `<git-common-dir>/codeo/gate/trial-<PR>-<suite>`, so the existing
+  sweep of a crashed run's leftovers (`wt_cleanup`) still finds it.
+- **The failing-first test** changes the stub `docker run` to act on the mounted directory as a
+  container would see it: a `.git` that points outside the mount is treated as absent, then
+  `git status`, `git ls-files` and the three ref checks run there. Today's `gate.sh` fails it on
+  `fatal: not a git repository`.
+- Not looked at: gatekeepers whose UID is not 1000, and repositories that use SHA-256 objects
+  beyond passing the gatekeeper's object format to `git init`.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-27 — Q1-Q2 raised · cost: codeo 1.13.1 · 2m · fable-5-2 100k in + 705k cached / 13k out · time: model 2m09s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m17s · on linux-aarch64
