@@ -8,8 +8,9 @@
 
 ## Where this stands
 
-Plan tasks 1-4 are built and reviewed. Task 5 (the real-Docker run) is the engineer's, on a
-gatekeeper, and has not been run. Next step: `/codeo:qc`.
+Plan tasks 1-4 are built and reviewed. Task 5 was run once by the engineer on spark: `containers` and
+`shellcheck` passed, `tests` failed. The script's own fault is fixed (`43645859`). The four files that
+need the network are to be filed as their own issue; `meta.test.sh` is unexplained until a rerun.
 
 ## Questions
 
@@ -20,6 +21,17 @@ None.
 - The first full-suite run during Task 2 failed in `pool-scheduling.test.sh` and `ui.test.sh` with
   download errors from raw.githubusercontent.com; both passed alone and in the next full run. Under
   the container runner's `--network=none` a download cannot succeed, so watch these in Task 5.
+
+- Task 5, first run (engineer, spark, at `546c9b31`): PASS containers, PASS shellcheck, FAIL tests in
+  eight files. Reproduced in this container:
+  - no network: `container-runtime`, `pool-scheduling`, `ui`, `worktree-pool` download
+    `.sbx/codeo-sandbox.sh`; they pass in a gate-shaped checkout with the network, so the checkout is
+    not the cause. To be filed as its own issue (plan Q1).
+  - the script's `paths: ["**"]` rewrite reached the tree under test: `codeo-command`,
+    `devcontainer`, `sandbox`. Fixed in `43645859`; all three suites then passed with a stand-in
+    `docker` that does not block the network.
+  - `meta.test.sh`: not reproduced; the script had truncated the message and removed the log.
+    `43645859` keeps failed logs.
 
 ## Outcome
 
