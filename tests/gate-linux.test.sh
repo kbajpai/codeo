@@ -601,6 +601,42 @@ t_optional_explicit_host_surfaces_error_reason_and_log_tail() {
     assert_contains "tail printed on optional fallback" "codeo gate: | gate-linux: preflight for suite tests failed (exit 1)" "$err"
 }
 
+t_fail_reason_ignores_ok_markers_and_sanitizes_control_chars() {
+    case_desc="mid-run infra failure skips earlier gate-linux ok markers and sanitizes control bytes in surfaced reason"
+    gate_setup '{"mode":"local","linuxHost":"pool","linuxMode":"optional"}'
+    install_host_ssh_stub
+    local rlog="$scratch/midrun-failover.log"
+    rm -f "$rlog"
+    local suites
+    suites=$(jq -cn --arg rlog "$rlog" '[{"name":"unit","paths":["**"],"build":"true","test":("bash -c '\''echo OK_ON_SECOND >> " + $rlog + "'\''"),"runner":"host","parallel":false}]')
+    gate_config '{"mode":"local","linuxHost":"pool","linuxMode":"optional"}' "$suites"
+    git -C "$work" commit -qam "midrun suite"
+    git -C "$work" push -q origin main
+    gate_pr 7
+
+    local chome="$scratch/pool_midrun"
+    mkdir -p "$chome"
+    cat >"$chome/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+if [[ "$1" == pick && "$*" == *"--linux-worker"* && "$*" == *"--format target"* && "$*" == *"--all"* ]]; then
+    printf 'spark\teng@spark.lan\t22\n'
+    printf 'ubuntu\teng@ubuntu.lan\t22\n'
+    exit 0
+fi
+exit 2
+STUB
+    chmod +x "$chome/codeo-pool.sh"
+    echo 255 >"$stubs/exit_eng_spark.lan"
+    printf 'gate-linux: suite containers ok (1s)\nConnection to spark.lan closed\x1b[31m by remote host\r\n' >"$stubs/err_eng_spark.lan"
+
+    CODEO_HOME="$chome" gate_run run 7
+    assert_eq "midrun failover rc" 0 "$rc"
+    assert_contains "ran on second worker" "OK_ON_SECOND" "$(cat "$rlog")"
+    assert_contains "surfaced disconnect reason" "Connection to spark.lan closed[31m by remote host" "$err"
+    assert_lacks "did not surface suite ok marker as reason" "unavailable (exit 255): gate-linux: suite containers ok" "$err"
+    assert_lacks "stripped raw ESC byte from stderr" $'\x1b' "$err"
+}
+
 for fn in \
     t_remote_linux_runs_in_parallel_with_mac_and_sanitizes_env \
     t_optional_mode_falls_back_locally_when_worker_is_offline \
@@ -617,7 +653,8 @@ for fn in \
     t_pool_exhaustion_tries_each_worker_once_under_optional_and_required \
     t_pool_does_not_failover_on_pr_suite_failure \
     t_pool_backward_compat_when_pool_script_lacks_all_flag \
-    t_optional_explicit_host_surfaces_error_reason_and_log_tail; do
+    t_optional_explicit_host_surfaces_error_reason_and_log_tail \
+    t_fail_reason_ignores_ok_markers_and_sanitizes_control_chars; do
     "$fn"
 done
 

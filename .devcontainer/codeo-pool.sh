@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 53
+# codeo-template: 54
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -75,7 +75,8 @@ DESCRIPTION
            and exit with ssh's status (shell gets a terminal).
   pick     select the least-loaded healthy matching pool host by priority tier (preferring primary workers
            over local controller fallback unless --host local is passed), spilling over to local with a
-           stderr notice when all matching primary workers are unreachable or over threshold.
+           stderr notice when all matching primary workers are unreachable or over threshold. With --all,
+           print all eligible healthy hosts in priority/load order, one per line.
   list     query every worker in pool.conf for its caller-owned issue containers over the engineer's own ssh
            login (bounded by CODEO_POOL_TIMEOUT), printing "<host>\t<row>" lines on stdout; unreachable hosts
            are reported on stderr and cause exit 1 while still printing rows from responding hosts.

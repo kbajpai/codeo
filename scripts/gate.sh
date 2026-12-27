@@ -1522,7 +1522,11 @@ gate_resolve_linux_candidates() {
             seen[$key]=1
             LINUX_CAND_HOSTS+=("$ptarget")
             LINUX_CAND_PORTS+=("$pport")
-            LINUX_CAND_LABELS+=("$pname ($ptarget)")
+            if [[ -n $pname ]]; then
+                LINUX_CAND_LABELS+=("$pname ($ptarget)")
+            else
+                LINUX_CAND_LABELS+=("$ptarget")
+            fi
         done <<<"$out"
         if ((${#LINUX_CAND_HOSTS[@]} == 0)); then
             LINUX_RESOLVE_ERR="pool returned an invalid worker target"
@@ -1555,13 +1559,16 @@ gate_resolve_linux_candidates() {
 }
 
 # gate_linux_fail_reason <logfile>: extracts one concise, sanitized failure reason from a remote Linux
-# worker log (preferring the last `gate-linux: ` diagnostic line, else the last non-empty line).
+# worker log (preferring the last non-success `gate-linux: ` diagnostic line, else the last non-empty line).
 gate_linux_fail_reason() {
     local log=$1 line=""
     [[ -f $log ]] || return 0
-    line=$(grep -E '^gate-linux: ' "$log" 2>/dev/null | tail -n 1 || true)
+    line=$(LC_ALL=C tr -d '\0' < "$log" 2>/dev/null \
+        | grep -E '^gate-linux: ' \
+        | grep -Ev '^gate-linux: (suites ok|suite [A-Za-z0-9._-]+ ok \([0-9]+s\))$' \
+        | tail -n 1 || true)
     if [[ -z $line ]]; then
-        line=$(grep -E '[^[:space:]]' "$log" 2>/dev/null | tail -n 1 || true)
+        line=$(LC_ALL=C tr -d '\0' < "$log" 2>/dev/null | grep -E '[^[:space:]]' | tail -n 1 || true)
     fi
     [[ -n $line ]] || return 0
     line=$(printf '%s' "$line" | LC_ALL=C tr -d '\000-\010\013-\037\177' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
