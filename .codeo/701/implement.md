@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All five plan tasks are done. Ready for `/codeo:qc`.
+All six plan tasks are done. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -94,6 +94,30 @@ and doctor passed `gate` and `commit-signing` (Q3).
 **Plan gap:** `CONTRIBUTING.md` line 77 still names the pinned `shellcheck` in the `gate` doctor
 row's requirements (see `## Notes`).
 
+### Round 2
+
+2026-12-28
+(after plan.md round 2)
+
+**Built:** plan Task 6, commit `1baa25dc`.
+
+**Documentation:** `CONTRIBUTING.md` (the `shellcheck` pin paragraph and the paragraph under
+`## The local merge queue here`).
+
+**Build:** every suite's `build` is `true`; nothing to build.
+
+**Proof:** the implementer's `bash tests/run.sh` exited 0 (`all cases passed`); Task 6's two text
+checks printed `0` and `3`. Task review: spec compliant, approved, two minor findings.
+
+**Deviations from the plan:** none.
+
+**Left as the plan words it** (task review, minor):
+- "nothing in the gate compares that version with the pin": `tests/shellcheck.test.sh` does compare
+  it in the `tests` suite, and skips rather than fails on a mismatch.
+- The `gate` row sentence gives `tar` as needed when `macMode` is not `off`; `scripts/doctor.sh` also
+  needs it when `gate.linuxMode` is not `off`, and the row also fails when a required Linux worker is
+  unavailable.
+
 ## Log
 
 - 2026-12-28 — Q1 raised · cost: codeo 1.13.2 · 0m · sonnet-5-6 195k in + 654k cached / 3k out ·  · time: model 0m23s · tools 0m03s · network 0m03s · engineer 0m00s · idle 0m00s · wall 0m29s · on linux-x86_64
@@ -101,3 +125,4 @@ row's requirements (see `## Notes`).
 - 2026-12-28 — Task 5 failed on tests, waiting for #708 · cost: codeo 1.13.2 · 50m · sonnet-5-6 421k in + 7.8M cached / 33k out ·  · time: model 9m41s · tools 1m06s · network 1m02s · engineer 38m12s · idle 0m00s · wall 50m01s · on linux-x86_64
 - 2026-12-28 — merged main with #708, Q3 raised (Task 5 again) · cost: codeo 1.13.2 · 0m · sonnet-5-6 20k in + 597k cached / 2k out ·  · time: model 0m06s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m22s · on linux-x86_64
 - 2026-12-28 — Task 5 passed, implementation complete · cost: codeo 1.13.2 · 33m · sonnet-5-6 27k in + 1.8M cached / 6k out ·  · time: model 0m41s · tools 0m09s · network 0m07s · engineer 32m04s · idle 0m00s · wall 33m01s · on linux-x86_64
+- 2026-12-28 — round 2: Task 6 done · cost: codeo 1.13.2 · 7m · sonnet-5-6 217k in + 2.9M cached / 14k out ·  · time: model 6m50s · tools 0m06s · network 0m06s · engineer 0m00s · idle 0m00s · wall 7m02s · on linux-x86_64
