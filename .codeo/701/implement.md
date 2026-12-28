@@ -8,9 +8,8 @@
 
 ## Where this stands
 
-Tasks 1-4 done and pushed. Task 5 ran on 2026-12-28 and its `tests` step fails on both hosts, for
-causes already filed as #708. Waiting for #708 to merge into `main`; then run `/codeo:implement`
-again (it merges `main`) and repeat Task 5. Not ready for `/codeo:qc`.
+Tasks 1-4 done. #708 is merged into `main` and this branch contains it. Every suite's `build` is
+`true`. Task 5 is to be run again (Q3).
 
 ## Questions
 
@@ -37,7 +36,19 @@ Engineer's run on `spark` (aarch64) and `linux` (x86_64): `containers` passes; `
 no findings (exit code not shown); `tests/run.sh` fails in `container-runtime`, `meta`,
 `pool-scheduling`, `ui` and `worktree-pool`. The doctor step was not run.
 
+### Q3 — With #708 merged, do the suites and the doctor check pass on `spark.lan` and `linux`?
+
+**Why it matters:** plan Task 5, still unproven for `tests`; the doctor step has not been run.
+**Expected:** on each host, `bash tests/gate-container-real.sh` in a fresh clone of this branch
+prints `PASS containers`, `PASS shellcheck`, `PASS tests`; `/codeo:doctor --run-probes` shows
+`gate` ✅ with no `gate.appId` + `runner "host"` warning, and `commit-signing` ✅.
+
+**Answer:**
+
 ## Notes
+
+- Task 5, second run: `tests/gate-container-real.sh` (added by #708) replaces the plan's Steps 2-5.
+  It runs the gate itself, so it covers the gate's checkout and `docker run` flags.
 
 - Task 5 failure, reproduced in the issue container: with downloads blocked, `container-runtime`,
   `pool-scheduling`, `ui` and `worktree-pool` fail (they download `codeo` helper scripts);
@@ -63,3 +74,4 @@ _Pending — written at the hand-off._
 - 2026-12-28 — Q1 raised · cost: codeo 1.13.2 · 0m · sonnet-5-6 195k in + 654k cached / 3k out ·  · time: model 0m23s · tools 0m03s · network 0m03s · engineer 0m00s · idle 0m00s · wall 0m29s · on linux-x86_64
 - 2026-12-28 — Tasks 1-4 done, Q2 raised (Task 5) · cost: codeo 1.13.2 · 12m · sonnet-5-6 385k in + 5.4M cached / 24k out ·  · time: model 8m35s · tools 0m19s · network 0m09s · engineer 3m02s · idle 0m00s · wall 12m05s · on linux-x86_64
 - 2026-12-28 — Task 5 failed on tests, waiting for #708 · cost: codeo 1.13.2 · 50m · sonnet-5-6 421k in + 7.8M cached / 33k out ·  · time: model 9m41s · tools 1m06s · network 1m02s · engineer 38m12s · idle 0m00s · wall 50m01s · on linux-x86_64
+- 2026-12-28 — merged main with #708, Q3 raised (Task 5 again) · cost: codeo 1.13.2 · 0m · sonnet-5-6 20k in + 597k cached / 2k out ·  · time: model 0m06s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m22s · on linux-x86_64
