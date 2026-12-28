@@ -3,8 +3,7 @@
   "codename": "codeo",
   "plugin": {
     "repo": "kbajpai/codeo",
-    "ref": "v1.13.1",
-    "sha": "f74dec4909aeff8760daaff8e35cdadaebe05681"
+    "ref": "v1.13.2"
   },
   "repo": {
     "owner": "kbajpai",
