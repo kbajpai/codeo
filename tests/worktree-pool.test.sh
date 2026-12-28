@@ -832,6 +832,7 @@ t_pool_issue_start_forwards_all_four_flags_and_handles_older_host() {
     cp "$repo/.devcontainer/codeo-worktree.sh" "$chome/codeo-worktree.sh"
     cp "$repo/.devcontainer/codeo-host.sh" "$chome/codeo-host.sh"
     cp "$repo/.devcontainer/codeo-track.sh" "$chome/codeo-track.sh"
+    cp "$repo/.sbx/codeo-sandbox.sh" "$chome/codeo-sandbox.sh"
     printf 'role=controller\nuser=alice\nport=22\nowner=alice\n' >"$chome/serve.conf"
     printf 'spark alice spark.lan 22 caps=linux,docker\n' >"$chome/pool.conf"
 
