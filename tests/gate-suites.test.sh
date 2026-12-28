@@ -591,11 +591,228 @@ t_host_suites_isolate_trial_wt_between_suites() {
     assert_eq "second suite saw clean trial_wt" 0 "$rc"
 }
 
+# docker stub: "run" executes $CONTAINER_PROBE in the mounted directory, seeing what a container would:
+# a .git file (a linked worktree) points outside the mount, so there is no repository.
+container_docker_stub() {
+    cat >"$stubs/docker" <<'DSTUB'
+#!/usr/bin/env bash
+[[ $1 == run ]] || exit 0
+src=
+while (($#)); do
+    [[ $1 == -v ]] && src=${2%%:*}
+    shift
+done
+if [[ -f $src/.git ]]; then
+    echo "fatal: not a git repository" >&2
+    exit 128
+fi
+cd "$src" && GIT_CEILING_DIRECTORIES=${src%/*} bash "$CONTAINER_PROBE"
+DSTUB
+    chmod +x "$stubs/docker"
+}
+
+container_setup() { # <base branch>
+    local base=$1 suites='[{"name":"api","paths":["api/**"],"build":"true","test":"true","runner":"container"}]'
+    gate_setup '{"mode":"local"}' "$suites"
+    mkdir -p "$work/.devcontainer"
+    printf 'FROM ubuntu:24.04\n' >"$work/.devcontainer/Dockerfile"
+    jq --arg b "$base" '.baseBranch = $b' "$work/.codeo/config.json" >"$work/.codeo/config.tmp"
+    mv "$work/.codeo/config.tmp" "$work/.codeo/config.json"
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "container suite on $base"
+    git -C "$work" push -q origin "HEAD:$base" 2>/dev/null
+    container_docker_stub
+}
+
+t_container_suite_has_a_self_contained_checkout() {
+    local base base_sha pr_sha made
+    for base in main develop; do
+        container_setup "$base"
+        gate_pr 7 "api/main.py=ok"
+        gh_pr_edit 7 ".baseRefName=\"$base\""
+        base_sha=$(git -C "$scratch/origin.git" rev-parse "refs/heads/$base")
+        pr_sha=$(jq -r .headRefOid "$GH_STATE/pr-7.json")
+        cat >"$scratch/probe.sh" <<'PROBE'
+set -e
+git status --porcelain >/dev/null
+git ls-files >/dev/null
+{
+    echo "parents=$(git rev-parse HEAD^1) $(git rev-parse HEAD^2)"
+    echo "subject=$(git log -1 --format=%s)"
+    echo "branch=$(git symbolic-ref -q HEAD || echo detached)"
+    echo "base=$(git rev-parse "origin/$PROBE_BASE")"
+    echo "originhead=$(git symbolic-ref refs/remotes/origin/HEAD) $(git rev-parse origin/HEAD)"
+    echo "outside=$(grep -rIl "$PROBE_SCRATCH" .git; test ! -e .git/objects/info/alternates || echo alternates)"
+    git commit -q --allow-empty -m from-suite
+    git update-ref refs/heads/from-suite HEAD
+    echo "made=$(git rev-parse HEAD)"
+} >"$PROBE_OUT"
+PROBE
+        CONTAINER_PROBE=$scratch/probe.sh PROBE_OUT=$scratch/probe.out PROBE_BASE=$base \
+            PROBE_SCRATCH=$scratch gate_run run 7 --dry-run
+        assert_eq "$base: rc ($err)" 0 "$rc"
+        local got
+        got=$(cat "$scratch/probe.out" 2>/dev/null) || got=
+        assert_contains "$base: trial merge parents" "parents=$base_sha $pr_sha" "$got"
+        assert_contains "$base: trial merge subject" "subject=codeo gate: trial merge of PR #7" "$got"
+        assert_contains "$base: detached" "branch=detached" "$got"
+        assert_contains "$base: origin base" "base=$base_sha" "$got"
+        assert_contains "$base: origin/HEAD" "originhead=refs/remotes/origin/$base $base_sha" "$got"
+        assert_contains "$base: nothing outside the mount" $'outside=\nmade=' "$got"
+        made=${got##*made=}
+        assert_eq "$base: suite commit stays in its checkout" no \
+            "$(git -C "$work" cat-file -e "$made" 2>/dev/null && echo yes || echo no)"
+        assert_lacks "$base: suite ref stays in its checkout" from-suite "$(git -C "$work" for-each-ref)"
+        rm -f "$scratch/probe.out"
+    done
+}
+
+# A --filter=blob:none gatekeeper lacks the blobs of history it never checked out, which the suite checkout needs
+t_container_checkout_from_a_partial_clone_gatekeeper() {
+    container_setup main
+    echo old-content >"$work/history"
+    git -C "$work" add history
+    git -C "$work" commit -q -m "old history"
+    echo new-content >"$work/history"
+    git -C "$work" commit -q -am "new history"
+    git -C "$work" push -q origin HEAD:main 2>/dev/null
+    local old
+    old=$(git -C "$work" rev-parse HEAD~1:history)
+    git -C "$scratch/origin.git" config uploadpack.allowFilter true
+    rm -rf "$work"
+    git clone -q --filter=blob:none "file://$scratch/origin.git" "$work"
+    gate_pr 7 "api/main.py=ok"
+    assert_contains "gatekeeper lacks the old blob" "?$old" \
+        "$(git -C "$work" rev-list --objects --all --missing=print)"
+    echo 'git log -p --format= -- history >"$PROBE_OUT"' >"$scratch/probe.sh"
+    CONTAINER_PROBE=$scratch/probe.sh PROBE_OUT=$scratch/probe.out gate_run run 7 --dry-run
+    assert_eq "rc ($err)" 0 "$rc"
+    assert_contains "suite reads full history" "+old-content" "$(cat "$scratch/probe.out" 2>/dev/null)"
+}
+
+t_container_checkout_failure_is_infrastructure() {
+    container_setup main
+    gate_pr 7 "api/main.py=ok"
+    local real_git step
+    real_git=$(PATH=$gate_path command -v git)
+    echo true >"$scratch/probe.sh"
+    # init fails before the checkout directory exists, checkout after it does
+    for step in init checkout; do
+        cat >"$stubs/git" <<EOF
+#!/usr/bin/env bash
+if [[ " \$* " == *" $step "* && \$* == *trial-7-api* ]]; then
+    printf 'error: simulated $step failure\nfatal: second line\n' >&2
+    exit 128
+fi
+exec "$real_git" "\$@"
+EOF
+        chmod +x "$stubs/git"
+        CONTAINER_PROBE=$scratch/probe.sh gate_run run 7
+        rm -f "$stubs/git"
+        assert_eq "$step: rc" 4 "$rc"
+        assert_contains "$step: names the suite" 'cannot prepare isolated checkout for container suite "api"' "$err"
+        assert_contains "$step: shows git's reason" "simulated $step failure" "$err"
+        assert_contains "$step: shows all of it" "codeo gate: fatal: second line" "$err"
+        assert_eq "$step: every line is the gate's" "" "$(grep -v '^codeo gate: ' <<<"$err")"
+        assert_eq "$step: no checkout left" "" "$(compgen -G "$work/.git/codeo/gate/trial-7-api")"
+        assert_lacks "$step: label kept" "--remove-label" "$(gh_writes)"
+        assert_lacks "$step: not merged" "pr merge" "$(gh_writes)"
+    done
+}
+
+assert_no_leftovers() { # <label>
+    assert_eq "$1: no checkouts" "" "$(compgen -G "$work/.git/codeo/gate/trial-*"; compgen -G "$work/.git/codeo/gate/main-*")"
+    assert_eq "$1: no gate refs" "" "$(git -C "$work" for-each-ref refs/codeo-gate)"
+    assert_eq "$1: one worktree" 1 "$(git -C "$work" worktree list | wc -l | tr -d ' ')"
+}
+
+t_container_checkouts_are_removed() {
+    container_setup main
+    gate_pr 7 "api/main.py=ok"
+    export CONTAINER_PROBE=$scratch/probe.sh
+    local state=$work/.git/codeo/gate
+
+    echo 'mkdir ro && : >ro/f && chmod a-w ro' >"$CONTAINER_PROBE"
+    gate_run run 7 --dry-run
+    assert_eq "pass rc" 0 "$rc"
+    assert_no_leftovers "pass with a read-only directory"
+
+    echo 'exit 1' >"$CONTAINER_PROBE"
+    gate_run run 7 --dry-run
+    assert_eq "fail rc" 1 "$rc"
+    assert_no_leftovers "failure"
+
+    printf ': >"%s"\nfor _ in $(seq 1 300); do read -r -t 0.1 _ <> <(:) || true; done\n' "$scratch/running" >"$CONTAINER_PROBE"
+    (cd "$work" && PATH="$gate_path" exec bash "$gate_bin" run 7 --dry-run >/dev/null 2>&1) &
+    local gpid=$! wrc=0
+    for _ in $(seq 1 200); do
+        [[ -e $scratch/running ]] && break
+        read -r -t 0.05 _ <> <(:) || true
+    done
+    assert_eq "container started" yes "$([[ -e $scratch/running ]] && echo yes || echo no)"
+    kill -TERM "$gpid"
+    wait "$gpid" || wrc=$?
+    assert_eq "interrupted rc" 143 "$wrc"
+    assert_no_leftovers "interrupted"
+
+    # what a crashed run leaves: an old linked worktree, a standalone checkout, a ref
+    mkdir -p "$state"
+    git -C "$work" worktree add -q --detach "$state/trial-99-api" HEAD
+    git init -q "$state/trial-98-api"
+    mkdir "$state/trial-98-api/ro"
+    : >"$state/trial-98-api/ro/f"
+    chmod a-w "$state/trial-98-api/ro"
+    git -C "$work" update-ref refs/codeo-gate/trial HEAD
+    echo true >"$CONTAINER_PROBE"
+    gate_run run 7 --dry-run
+    assert_eq "sweep rc" 0 "$rc"
+    assert_no_leftovers "crashed-run sweep"
+    unset CONTAINER_PROBE
+}
+
+t_container_checkout_that_cannot_be_removed_is_refused() {
+    container_setup main
+    gate_pr 7 "api/main.py=ok"
+    local real_git real_rm old=$work/.git/codeo/gate/trial-7-api
+    real_git=$(PATH=$gate_path command -v git)
+    real_rm=$(PATH=$gate_path command -v rm)
+    echo true >"$scratch/probe.sh"
+    # what a killed run or other-uid files leave: a checkout that rm cannot take away
+    mkdir -p "${old%/*}"
+    git init -q "$old"
+    cat >"$stubs/rm" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do
+    [[ \$a == */trial-7-api ]] && exit 1
+done
+exec "$real_rm" "\$@"
+EOF
+    cat >"$stubs/git" <<EOF
+#!/usr/bin/env bash
+[[ \$1 == -C && \$2 == */trial-7-api ]] && echo "\$*" >>"$scratch/git-in-old"
+exec "$real_git" "\$@"
+EOF
+    chmod +x "$stubs/rm" "$stubs/git"
+    CONTAINER_PROBE=$scratch/probe.sh gate_run run 7
+    "$real_rm" -f "$stubs/rm" "$stubs/git"
+    assert_eq "rc" 4 "$rc"
+    assert_contains "says why" "codeo gate: cannot prepare isolated checkout for container suite \"api\": cannot remove the old checkout at " "$err"
+    assert_contains "names the directory" "/codeo/gate/trial-7-api" "$err"
+    assert_eq "no git inside the old checkout" "" "$(cat "$scratch/git-in-old" 2>/dev/null)"
+    assert_lacks "label kept" "--remove-label" "$(gh_writes)"
+    assert_lacks "not merged" "pr merge" "$(gh_writes)"
+}
+
 cases=(
     t_gate_has_no_hardcoded_codeo_checks
     t_adopted_repo_uses_plugin_qc_verdict_without_repo_copy
     t_path_scoping_skips_unmatched_suites_and_skips_macos_ssh
     t_container_runner_builds_runs_compose_and_cleans_up
+    t_container_suite_has_a_self_contained_checkout
+    t_container_checkout_from_a_partial_clone_gatekeeper
+    t_container_checkout_failure_is_infrastructure
+    t_container_checkouts_are_removed
+    t_container_checkout_that_cannot_be_removed_is_refused
     t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak
     t_gate_fails_closed_on_bad_suites_schema_and_build_precedence
     t_host_suites_isolate_trial_wt_between_suites
