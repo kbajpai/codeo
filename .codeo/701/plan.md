@@ -4,12 +4,12 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/701 |
 | Branch | `chore/701-chore-gate-run-linux-suites` |
-| Updated | 2026-12-27 |
+| Updated | 2026-12-28 |
 
 ## Where this stands
 
-Planned and approved: `docs/plans/701-gate-run-linux-suites-in-container.md`. Implementation is
-blocked at Task 1 until #704 (the `gate.sh` fix) is released and pinned.
+Round 2 planned and approved: Task 6 of `docs/plans/701-gate-run-linux-suites-in-container.md`
+(`CONTRIBUTING.md`). Tasks 1-5 are done. The plan file edit awaits its commit.
 
 ## Questions
 
@@ -126,15 +126,6 @@ On spark.lan, the user is kbajpai, id -u prints 1000 (id -g is 1000), and docker
   `containers`, `shellcheck` and `tests` all exit 0, so the unmounted `.git` accounts for the
   failures. Not covered there: `--network=none` and the dropped capabilities.
 
-### Footprint
-
-```
-files:      .codeo/config.json, .github/rulesets/default-branch.json, tests/repo-config.test.sh, tests/rulesets.test.sh, docs/gate.md, changelog.d/701.md, docs/plans/701-gate-run-linux-suites-in-container.md, CONTRIBUTING.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
-
 ## Outcome
 
 **Plan:** `docs/plans/701-gate-run-linux-suites-in-container.md` (scoped task plan, house form; no
@@ -154,6 +145,35 @@ separate reference doc). Approved by the engineer on 2026-12-27.
 
 **Documentation:** `docs/gate.md` (the preflight prerequisite bullet and the exit code 4 row).
 
+### Round 2
+
+2026-12-28
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/701-gate-run-linux-suites-in-container.md`, one task added (Task 6). Approved by
+the engineer on 2026-12-28.
+
+**Decisions**
+- `CONTRIBUTING.md`: the doctor `gate` row's requirements drop `shellcheck` and name `docker` and
+  `openssl` (qc F1); the approvals clause in the same paragraph states the live ruleset's 1 approval
+  and code-owner review; the pin paragraph says the gate does not compare the image's `shellcheck`
+  version with the pin (qc F2). Rejected: restoring a version check in the suite · changing
+  `docs/release-checklist.md`, which has the same "0 approvals" wording in its bootstrap section.
+- Task 6's second proof command counts matches (`grep -o … | wc -l`), not the draft's `grep -c`,
+  which counts lines and would print 2.
+
+**Documentation:** `CONTRIBUTING.md` (the two paragraphs Task 6 names).
+
+### Footprint
+
+```
+files:      .codeo/config.json, .github/rulesets/default-branch.json, tests/repo-config.test.sh, tests/rulesets.test.sh, docs/gate.md, changelog.d/701.md, docs/plans/701-gate-run-linux-suites-in-container.md, CONTRIBUTING.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Log
 
 - 2026-12-27 — planned: docs/plans/701-gate-run-linux-suites-in-container.md (Q1-Q3 raised and answered; `/codeo:issue` refused by the role check, nothing filed) · cost: codeo 1.13.1 · 15m · fable-5-2 116k in + 1.7M cached / 14k out · sonnet-5-6 156k in + 2.3M cached / 19k out ·  · time: model 10m58s · tools 0m55s · network 0m20s · engineer 2m53s · idle 0m00s · wall 15m06s · on linux-x86_64
+- 2026-12-28 — planned: docs/plans/701-gate-run-linux-suites-in-container.md (round 2, Task 6) · cost: codeo 1.13.2 · 2m · fable-5-2 191k in + 823k cached / 8k out · sonnet-5-6 40k in + 379k cached / 3k out ·  · time: model 1m38s · tools 0m03s · network 0m07s · engineer 0m09s · idle 0m00s · wall 1m57s · on linux-x86_64
