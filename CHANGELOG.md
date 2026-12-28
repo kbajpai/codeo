@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.13.2 — 2026-12-28
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- fix(gate): a local `"runner": "container"` suite now gets a git repository of its own, so `git` works inside the container; before, any suite that called it failed (#704).
+
 ## v1.13.1 — 2026-12-27
 
 Config schema: 1 (unchanged)
