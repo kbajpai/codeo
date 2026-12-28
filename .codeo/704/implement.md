@@ -8,10 +8,9 @@
 
 ## Where this stands
 
-Plan tasks 1-4 are built and reviewed. Task 5: `containers` and `shellcheck` pass under real Docker;
-`tests` fails for two causes outside the checkout (the network, and `meta.test.sh`'s
-`CLAUDE_CONFIG_DIR`), both to be filed. How #704's three-suites criterion is handled is the
-engineer's call.
+Plan tasks 1-4 are built and reviewed; `containers` and `shellcheck` pass under real Docker. The
+engineer moved the `tests` part of the three-suites criterion to a new issue, not yet filed. Before
+`/codeo:qc`: that issue is filed and #704's criterion is edited to match.
 
 ## Questions
 
@@ -43,6 +42,9 @@ None.
   sets `CLAUDE_CONFIG_DIR`, the case overrides only `HOME`, and in a fresh container that directory
   holds nothing for it to find. Reproduced here with an empty directory. To be filed with the
   network-dependent tests.
+
+- 2026-12-28 — engineer's decision ("Yes" to moving it): `tests/run.sh` under the gate's `docker run`
+  flags moves out of #704's criterion to the new issue. So Task 5's `PASS tests` is not required here.
 
 ## Outcome
 
