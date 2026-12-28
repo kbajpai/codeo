@@ -4,7 +4,7 @@
 
 **Goal:** No suite in this repository runs as the gatekeeper's OS user, and `default-branch.json` matches live ruleset `25344511`.
 
-**Architecture:** Two configuration edits, each pinned by a test, plus the two sentences in `docs/gate.md` they make wrong. No plugin code changes: the `gate.sh` fix this depends on is its own issue.
+**Architecture:** Two configuration edits, each pinned by a test, plus the sentences in `docs/gate.md` and `CONTRIBUTING.md` they make wrong. No plugin code changes: the `gate.sh` fix this depends on is its own issue.
 
 **Tech Stack:** bash, jq, Docker, GitHub rulesets.
 
@@ -17,6 +17,7 @@
 - `default-branch.json` gains only `require_extra_approval_for_unattributed_changes: true` and `allowed_merge_methods: ["merge", "squash", "rebase"]`. No `required_signatures`: it lives in ruleset `30644173`. This replaces the issue's wording on that point (plan.md Q2).
 - No `tools/rulesets.sh apply`: the file follows the live ruleset, not the other way round.
 - `templates/rulesets/default-branch.json` does not change.
+- `CONTRIBUTING.md` changes only in the two paragraphs Task 6 names. `docs/release-checklist.md` does not change.
 
 ## Review Focus
 
@@ -121,5 +122,33 @@ Both say `kbajpai/codeo` checks `shellcheck` through a host preflight.
   Expected: `gate` ✅ with no `gate.appId` + `runner "host"` warning, and `commit-signing` ✅.
 - [ ] **Step 7:** Runs on: the engineer's host
   `docker image rm codeo-701-proof` then `rm -rf /tmp/codeo-701-proof`
+
+### Task 6: Correct `CONTRIBUTING.md`
+
+**Files:**
+- Modify: `CONTRIBUTING.md` (the paragraph beginning "The version is pinned to 0.11.0"; the paragraph under `## The local merge queue here`)
+
+The second paragraph says the doctor `gate` row fails without the pinned `shellcheck`, omits
+`docker` and `openssl`, and says `default branch` requires 0 approvals. `scripts/doctor.sh` and
+`.github/rulesets/default-branch.json` say otherwise.
+
+- [ ] **Step 1: Gate row sentence.** Under `## The local merge queue here`, replace the sentence
+  that begins "The row fails when any of" with exactly:
+
+  > The row fails when any of `flock`, `setsid`, `git`, `gh` or `jq` is not on `PATH`; `openssl`, because `gate.appId` is set; `docker`, because the Linux suites run in the container runner, unless that checkout's `gate.linuxMode` is `required`; or `tar` when `macMode` is not `off`; or when `setsid` has no `--wait`. It does not look for `shellcheck`: the `shellcheck` suite runs inside the container.
+
+- [ ] **Step 2: Approvals clause.** In the same paragraph, replace "`default branch` requires 0
+  approvals and no code-owner review" with "`default branch` requires 1 approval and code-owner
+  review, which the admin role bypasses in `pull_request` mode".
+- [ ] **Step 3: Pin paragraph.** After the sentence ending "otherwise it prints a skip note and
+  passes." add exactly:
+
+  > The local gate's `shellcheck` suite runs `bash tools/shellcheck.sh` inside the dev container image with the `shellcheck` that image installs from the Ubuntu archive; the image's base is pinned by digest, and nothing in the gate compares that version with the pin.
+
+- [ ] **Step 4: Proof of done.**
+  `grep -c "or .shellcheck. is not on .PATH.\|is not the pinned version\|requires 0 approvals" CONTRIBUTING.md` — prints `0` (exit 1).
+  `grep -o "It does not look for .shellcheck.\|requires 1 approval and code-owner review\|nothing in the gate compares that version" CONTRIBUTING.md | wc -l` — prints `3`.
+  `bash tests/run.sh` — exit 0.
+- [ ] **Step 5:** Commit `CONTRIBUTING.md`.
 
 **After merge (not a task):** `codeo gate run <next PR#> --dry-run` shows the three suites passing in containers.
