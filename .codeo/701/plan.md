@@ -126,6 +126,15 @@ On spark.lan, the user is kbajpai, id -u prints 1000 (id -g is 1000), and docker
   `containers`, `shellcheck` and `tests` all exit 0, so the unmounted `.git` accounts for the
   failures. Not covered there: `--network=none` and the dropped capabilities.
 
+### Footprint
+
+```
+files:      .codeo/config.json, .github/rulesets/default-branch.json, tests/repo-config.test.sh, tests/rulesets.test.sh, docs/gate.md, changelog.d/701.md, docs/plans/701-gate-run-linux-suites-in-container.md, CONTRIBUTING.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 **Plan:** `docs/plans/701-gate-run-linux-suites-in-container.md` (scoped task plan, house form; no
@@ -144,15 +153,6 @@ separate reference doc). Approved by the engineer on 2026-12-27.
 - Pre-merge proof is a `docker run` with the gate's flags, since the gate reads `suites` from `main`.
 
 **Documentation:** `docs/gate.md` (the preflight prerequisite bullet and the exit code 4 row).
-
-### Footprint
-
-```
-files:      .codeo/config.json, .github/rulesets/default-branch.json, tests/repo-config.test.sh, tests/rulesets.test.sh, docs/gate.md, changelog.d/701.md, docs/plans/701-gate-run-linux-suites-in-container.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 
