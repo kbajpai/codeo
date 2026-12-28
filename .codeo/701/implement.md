@@ -10,7 +10,7 @@
 
 `origin/main` merged (pin now `v1.13.2`). Plan Task 1 steps 1-2 pass: at the pinned SHA `80baf5bf`,
 the old linked-worktree line is gone and `gate_suite_checkout` builds a self-contained repository
-with `origin/<base>` and `origin/HEAD` set. Step 3 is the engineer's (Q1); Tasks 2-5 wait for it.
+with `origin/<base>` and `origin/HEAD` set. Step 3 passed (Q1). Tasks 2-4 in progress; Task 5 is the engineer's.
 
 ## Questions
 
@@ -22,6 +22,8 @@ with `origin/<base>` and `origin/HEAD` set. Step 3 is the engineer's (Q1); Tasks
 (`spark.lan`, `ubuntu.lan`).
 
 **Answer:**
+On `linux`, `claude plugin list` shows `codeo@codeo` version `1.13.2`, enabled. `codeo serve hosts` shows
+1.13.2 on `local`, `spark`, `studio` and `ubuntu`.
 
 ## Notes
 
