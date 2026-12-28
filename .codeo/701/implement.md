@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Tasks 1-4 done. #708 is merged into `main` and this branch contains it. Every suite's `build` is
-`true`. Task 5 is to be run again (Q3).
+All five plan tasks are done. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -44,6 +43,10 @@ prints `PASS containers`, `PASS shellcheck`, `PASS tests`; `/codeo:doctor --run-
 `gate` ✅ with no `gate.appId` + `runner "host"` warning, and `commit-signing` ✅.
 
 **Answer:**
+On `spark` and on `linux`, in a fresh clone of the branch, `bash tests/gate-container-real.sh`
+printed `PASS containers`, `PASS shellcheck`, `PASS tests`. `/codeo:doctor --run-probes` (run once,
+pasted by the engineer): `gate` ✅ (`linuxMode required`, no `runner "host"` warning),
+`commit-signing` ✅.
 
 ## Notes
 
@@ -67,7 +70,29 @@ prints `PASS containers`, `PASS shellcheck`, `PASS tests`; `/codeo:doctor --run-
 
 ## Outcome
 
-_Pending — written at the hand-off._
+**Built**
+- `containers`, `shellcheck` and `tests` run with `"runner": "container"`; the `shellcheck` host
+  preflight is gone; `tests/repo-config.test.sh` pins both.
+- `.github/rulesets/default-branch.json` has the two `pull_request` parameters of the live ruleset.
+- `changelog.d/701.md`.
+
+**Documentation:** `docs/gate.md` (the preflight prerequisite, the exit code 4 row, "First run").
+
+**Build:** every suite's `build` is `true`; nothing to build.
+
+**Proof:** `tests/run.sh` and `tools/rulesets.sh check` passed on `cc36ec48`. After #708 was merged,
+`tests/gate-container-real.sh` passed all three suites on `spark` (aarch64) and `linux` (x86_64),
+and doctor passed `gate` and `commit-signing` (Q3).
+
+**Deviations from the plan**
+- The plan expected no other change to be needed: `tests` first failed under the gate's container
+  flags, fixed by #708 in its own pull request and merged in here.
+- `tests/gate-container-real.sh` replaced Task 5's clone-and-`docker run` steps.
+- Doctor was run once rather than on each host.
+- A third stale sentence in `docs/gate.md` was removed.
+
+**Plan gap:** `CONTRIBUTING.md` line 77 still names the pinned `shellcheck` in the `gate` doctor
+row's requirements (see `## Notes`).
 
 ## Log
 
@@ -75,3 +100,4 @@ _Pending — written at the hand-off._
 - 2026-12-28 — Tasks 1-4 done, Q2 raised (Task 5) · cost: codeo 1.13.2 · 12m · sonnet-5-6 385k in + 5.4M cached / 24k out ·  · time: model 8m35s · tools 0m19s · network 0m09s · engineer 3m02s · idle 0m00s · wall 12m05s · on linux-x86_64
 - 2026-12-28 — Task 5 failed on tests, waiting for #708 · cost: codeo 1.13.2 · 50m · sonnet-5-6 421k in + 7.8M cached / 33k out ·  · time: model 9m41s · tools 1m06s · network 1m02s · engineer 38m12s · idle 0m00s · wall 50m01s · on linux-x86_64
 - 2026-12-28 — merged main with #708, Q3 raised (Task 5 again) · cost: codeo 1.13.2 · 0m · sonnet-5-6 20k in + 597k cached / 2k out ·  · time: model 0m06s · tools 0m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m22s · on linux-x86_64
+- 2026-12-28 — Task 5 passed, implementation complete · cost: codeo 1.13.2 · 33m · sonnet-5-6 27k in + 1.8M cached / 6k out ·  · time: model 0m41s · tools 0m09s · network 0m07s · engineer 32m04s · idle 0m00s · wall 33m01s · on linux-x86_64
