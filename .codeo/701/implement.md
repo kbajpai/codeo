@@ -8,9 +8,9 @@
 
 ## Where this stands
 
-Tasks 1-4 done and reviewed (`0aa71c3c`, `4fff5374`, `cc36ec48`, `ed70262a`); `tests/run.sh` and
-`tools/rulesets.sh check` passed on `cc36ec48` (the later commit is one sentence of
-`docs/gate.md`). Every suite's `build` is `true`. Task 5 is the engineer's (Q2).
+Tasks 1-4 done and pushed. Task 5 ran on 2026-12-28 and its `tests` step fails on both hosts, for
+causes already filed as #708. Waiting for #708 to merge into `main`; then run `/codeo:implement`
+again (it merges `main`) and repeat Task 5. Not ready for `/codeo:qc`.
 
 ## Questions
 
@@ -33,8 +33,17 @@ On `linux`, `claude plugin list` shows `codeo@codeo` version `1.13.2`, enabled. 
 `gate.appId` + `runner "host"` warning, and `commit-signing` ✅.
 
 **Answer:**
+Engineer's run on `spark` (aarch64) and `linux` (x86_64): `containers` passes; `shellcheck` printed
+no findings (exit code not shown); `tests/run.sh` fails in `container-runtime`, `meta`,
+`pool-scheduling`, `ui` and `worktree-pool`. The doctor step was not run.
 
 ## Notes
+
+- Task 5 failure, reproduced in the issue container: with downloads blocked, `container-runtime`,
+  `pool-scheduling`, `ui` and `worktree-pool` fail (they download `codeo` helper scripts);
+  `meta.test.sh` fails with an empty `CLAUDE_CONFIG_DIR`. All five pass with a network and a
+  signed-in config. Both causes are #708, found during #704. No release is needed for #708: the
+  gate runs the tests from the tree under test.
 
 - Plan gap: `CONTRIBUTING.md` line 77 still says the `gate` doctor row for `kbajpai/codeo` fails
   without the pinned `shellcheck` on `PATH`. That is false now, and it omits `docker`. No plan task
@@ -53,3 +62,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-28 — Q1 raised · cost: codeo 1.13.2 · 0m · sonnet-5-6 195k in + 654k cached / 3k out ·  · time: model 0m23s · tools 0m03s · network 0m03s · engineer 0m00s · idle 0m00s · wall 0m29s · on linux-x86_64
 - 2026-12-28 — Tasks 1-4 done, Q2 raised (Task 5) · cost: codeo 1.13.2 · 12m · sonnet-5-6 385k in + 5.4M cached / 24k out ·  · time: model 8m35s · tools 0m19s · network 0m09s · engineer 3m02s · idle 0m00s · wall 12m05s · on linux-x86_64
+- 2026-12-28 — Task 5 failed on tests, waiting for #708 · cost: codeo 1.13.2 · 50m · sonnet-5-6 421k in + 7.8M cached / 33k out ·  · time: model 9m41s · tools 1m06s · network 1m02s · engineer 38m12s · idle 0m00s · wall 50m01s · on linux-x86_64
