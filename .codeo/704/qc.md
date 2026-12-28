@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Round 1. Build and all four suites pass here and the independent review is in; no blocking finding so
-far. No verdict yet: the real-Docker criterion needs output from a gatekeeper (Q1).
+Round 1 is complete: clear, with no blocking finding. Next step: `/codeo:close`.
 
 ## Questions
 
@@ -21,10 +20,16 @@ cannot be run here; this container has no Docker. The run at `546c9b31` printed 
 **Options:** run it at the branch head and paste the lines · accept the `546c9b31` run as the evidence.
 
 **Answer:**
+Ran it on spark at `59898dfa`: `PASS containers`, `PASS shellcheck`, `FAIL tests (gate exit 1)`;
+`failed: container-runtime.test.sh meta.test.sh pool-scheduling.test.sh ui.test.sh worktree-pool.test.sh`.
 
 ## Notes
 
-### Round 1 so far (graded at head `59898dfa`)
+None.
+
+## Outcome
+
+### Round 1 — 2026-12-28
 
 Graded base: 88e55c492f7dfc0461bd8212786ac07bbc4f31ae
 
@@ -51,7 +56,7 @@ The issue's criterion 8 was edited after init (engineer's decision): `tests/run.
 | 5 exit 4, label kept, suite named | met | `t_container_checkout_failure_is_infrastructure`, `t_container_checkout_that_cannot_be_removed_is_refused` |
 | 6 nothing left behind | met | `t_container_checkouts_are_removed` |
 | 7 test fails on the old `gate.sh` | met | reviewer ran the new cases against the base `gate.sh`: they fail |
-| 8 `shellcheck`, `containers` under the flags | not yet checkable — Q1 | |
+| 8 `shellcheck`, `containers` under the flags | met | the engineer's run on spark at `59898dfa` (Q1): `PASS containers`, `PASS shellcheck` |
 | 9 `docs/gate.md` | met | the paragraph on a container suite's checkout |
 
 Documentation: `docs/gate.md` and `changelog.d/704.md` match the behaviour, apart from F1 and F2.
@@ -73,10 +78,16 @@ Findings (independent review by Claude, plus the implement round's deferred mino
   hostile checkout content; the dangling-symlink check untested; the real-Docker script's shared image
   name and leftover directory; two over-broad sentences in `docs/gate.md`).
 
-## Outcome
+The same run's `tests` failures are the five files #708 lists; none is caused by the checkout
+(`codeo-command`, `devcontainer` and `sandbox`, which the first run also failed, pass).
 
-_Pending — written at the hand-off._
+The independent review rated F1 and F2 important. Both are graded non-blocking here: F1's cause is out
+of the issue's scope, and F2 is a changelog omission of a limit the plan accepted. The engineer was
+told and offered a send-back.
+
+**Verdict: clear — forward to `/codeo:close`.**
 
 ## Log
 
 - 2026-12-28 — Q1 raised · cost: codeo 1.13.1 · 11m · opus-5-6 123k in + 485k cached / 14k out · sonnet-5-6 217k in + 2.3M cached / 11k out · time: model 10m42s · tools 0m12s · network 0m06s · engineer 0m00s · idle 0m00s · wall 11m00s · on linux-aarch64
+- 2026-12-28 — round 1: clear · cost: codeo 1.13.1 · 12m · opus-5-6 123k in + 485k cached / 14k out · sonnet-5-6 229k in + 2.7M cached / 13k out · time: model 10m57s · tools 0m12s · network 0m16s · engineer 0m56s · idle 0m00s · wall 12m21s · on linux-aarch64
