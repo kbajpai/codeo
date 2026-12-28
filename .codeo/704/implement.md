@@ -9,8 +9,8 @@
 ## Where this stands
 
 Plan tasks 1-4 are built and reviewed; `containers` and `shellcheck` pass under real Docker. The
-engineer moved the `tests` part of the three-suites criterion to a new issue, not yet filed. Before
-`/codeo:qc`: that issue is filed and #704's criterion is edited to match.
+network-dependent and environment-dependent tests are filed as #708, and #704's criterion points
+there for `tests/run.sh`. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -45,6 +45,9 @@ None.
 
 - 2026-12-28 — engineer's decision ("Yes" to moving it): `tests/run.sh` under the gate's `docker run`
   flags moves out of #704's criterion to the new issue. So Task 5's `PASS tests` is not required here.
+
+- 2026-12-28 — filed as #708 (`priority: high`); #704's criterion edited to match. This supersedes the
+  "not yet filed" line above.
 
 ## Outcome
 
