@@ -24,7 +24,7 @@
       ],
       "build": "true",
       "test": "bash scripts/containers.sh --check",
-      "runner": "host",
+      "runner": "container",
       "parallel": false
     },
     {
@@ -41,10 +41,9 @@
         "examples/**",
         "install.sh"
       ],
-      "preflight": "bash tools/shellcheck.sh --check-host",
       "build": "true",
       "test": "bash tools/shellcheck.sh",
-      "runner": "host",
+      "runner": "container",
       "parallel": false
     },
     {
@@ -66,7 +65,7 @@
       ],
       "build": "true",
       "test": "bash tests/run.sh",
-      "runner": "host",
+      "runner": "container",
       "parallel": false
     },
     {
