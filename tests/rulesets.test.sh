@@ -382,7 +382,9 @@ rulesets_files_enforce_hardening_defaults() {
         and .[0].require_last_push_approval == true
         and .[0].required_review_thread_resolution == true
         and .[0].require_code_owner_review == true
-        and .[0].required_approving_review_count >= 1' "$db" >/dev/null \
+        and .[0].required_approving_review_count >= 1
+        and .[0].require_extra_approval_for_unattributed_changes == true
+        and .[0].allowed_merge_methods == ["merge", "squash", "rebase"]' "$db" >/dev/null \
         || fail "default-branch.json does not enable PR hardening defaults"
     jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters] | length == 1
         and .[0].strict_required_status_checks_policy == true' "$mc" >/dev/null \
