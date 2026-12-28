@@ -320,7 +320,10 @@ STUB
 echo "container_stub $*" >>"$PS_CTL/codeo_container.log"
 exit 0
 STUB
-    chmod +x "$chome/codeo-pool.sh" "$chome/codeo-container.sh"
+    for s in codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        printf '#!/bin/bash\nexit 0\n' >"$chome/$s"
+    done
+    chmod +x "$chome/codeo-pool.sh" "$chome/codeo-container.sh" "$chome/codeo-sandbox.sh" "$chome/codeo-host.sh" "$chome/codeo-track.sh"
 
     local out_i err_i rc_i=0
     out_i=$(CODEO_HOME="$chome" CODEO_SERVE_HOME="$scratch/serve_home" CODEO_NO_MAN_PAGE=1 \
@@ -411,7 +414,10 @@ STUB
 echo "container_stub $*" >>"$PS_CTL/codeo_container.log"
 exit 0
 STUB
-        chmod +x "$chome/codeo-pool.sh" "$chome/codeo-container.sh"
+        for s in codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+            printf '#!/bin/bash\nexit 0\n' >"$chome/$s"
+        done
+        chmod +x "$chome/codeo-pool.sh" "$chome/codeo-container.sh" "$chome/codeo-sandbox.sh" "$chome/codeo-host.sh" "$chome/codeo-track.sh"
 
         rc_i=0
         out_i=$(CODEO_HOME="$chome" CODEO_SERVE_HOME="$scratch/serve_home" CODEO_NO_MAN_PAGE=1 \

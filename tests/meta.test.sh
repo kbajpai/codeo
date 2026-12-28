@@ -22,7 +22,8 @@ mirror="$scratch/system"
 system_mirror "$mirror"
 mkdir -p "$scratch/home" "$scratch/work"
 export HOME="$scratch/home"
-unset CODEO_HOST_RECORD CODEO_SERVE_HOME CODEO_HOME CODEO_OS_RELEASE
+unset CODEO_HOST_RECORD CODEO_SERVE_HOME CODEO_HOME CODEO_OS_RELEASE \
+    CODEO_IMAGE_DOCKERFILE_SHA256 CODEO_IMAGE_REF CLAUDE_CONFIG_DIR GH_CONFIG_DIR
 # No case reads the real cgroup or OS release of the machine running it.
 mkdir -p "$scratch/cg-empty"
 export CODEO_CGROUP="$scratch/cg-empty"

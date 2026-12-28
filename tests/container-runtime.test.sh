@@ -55,9 +55,10 @@ setup_runtime_case() {
     mkdir -p "$cxdg_data/codeo"
     cp "$container_sh" "$cxdg_data/codeo/codeo-container.sh"
     chmod +x "$cxdg_data/codeo/codeo-container.sh"
+    printf '#!/bin/bash\nexit 0\n' >"$cxdg_data/codeo/codeo-sandbox.sh"
     printf '#!/bin/bash\nexit 0\n' >"$cxdg_data/codeo/codeo-host.sh"
     printf '#!/bin/bash\nexit 0\n' >"$cxdg_data/codeo/codeo-track.sh"
-    chmod +x "$cxdg_data/codeo/codeo-host.sh" "$cxdg_data/codeo/codeo-track.sh"
+    chmod +x "$cxdg_data/codeo/codeo-sandbox.sh" "$cxdg_data/codeo/codeo-host.sh" "$cxdg_data/codeo/codeo-track.sh"
 
     cat >"$cbin/gh" <<'STUB'
 #!/bin/bash
