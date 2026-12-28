@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #708 — issue
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 
 ## Where this stands
 
-Drafted; waiting for the engineer's approval and Q1.
+Filed as #708. No question is open.
 
 ## Questions
 
@@ -16,7 +16,7 @@ Drafted; waiting for the engineer's approval and Q1.
 `image_freshness_formats_status_and_shortens_sha` inherits `CODEO_IMAGE_*` and fails in a dev container that sets them. It is not one of the gate failures reported.
 Recommendation: include it; same file, same kind of fault.
 
-**Answer:**
+**Answer:** Yes, keep it (2026-12-28). Draft approved as shown: labels bug and priority: high, into the Backlog.
 
 ## Notes
 
