@@ -377,8 +377,18 @@ gate_active_suite_wt=
 gate_allow_pr_dockerfile=0
 gate_require_labeler=0
 
+# gate_remove_tree <dir>: removes a suite checkout or a linked worktree. A checkout is a repository of its
+# own, so rm does it; git is asked first only for a linked worktree (.git is a file), and never inside <dir>.
+gate_remove_tree() {
+    [[ -e $1 ]] || return 0
+    if [[ -f $1/.git ]]; then
+        git worktree remove --force "$1" > /dev/null 2>&1 9>&- || true
+    fi
+    rm -rf "$1" 2> /dev/null || { chmod -R u+rwX "$1" 2> /dev/null; rm -rf "$1"; } || true
+}
+
 # gate_container_teardown: stop/remove any active container-runner container, Compose sidecar stack,
-# and per-suite isolated worktree.
+# and per-suite isolated checkout.
 gate_container_teardown() {
     local cid nid
     if [[ -n ${gate_active_container:-} ]]; then
@@ -406,7 +416,7 @@ gate_container_teardown() {
         gate_active_compose_file=
     fi
     if [[ -n ${gate_active_suite_wt:-} ]]; then
-        git worktree remove --force "$gate_active_suite_wt" > /dev/null 2>&1 9>&- || rm -rf "$gate_active_suite_wt"
+        gate_remove_tree "$gate_active_suite_wt"
         gate_active_suite_wt=
     fi
 }
@@ -417,8 +427,7 @@ wt_cleanup() {
     [[ -n $gate_state ]] || return 0
     local d ref
     for d in "$gate_state"/main-* "$gate_state"/trial-*; do
-        [[ -e $d ]] || continue
-        git worktree remove --force "$d" > /dev/null 2>&1 || rm -rf "$d"
+        gate_remove_tree "$d"
     done
     rm -rf "${gate_state:?}"/macb-* "${gate_state:?}"/linuxb-* "${gate_state:?}"/compose-* # remote bundles and Compose temp files
     git worktree prune > /dev/null 2>&1 || true
@@ -1932,15 +1941,40 @@ gate_run_host_suite() {
         bash -c "$GATE_STEP_WRAPPER" _ "$build" "$test"
 }
 
+# gate_suite_checkout <dir>: a complete repository of its own at <dir>, shaped as gate-linux.sh shapes one:
+# TRIAL_SHA detached, origin/<base> at BASE_SHA, origin/HEAD on it. Fetched, never linked or cloned --local,
+# so <dir>/.git names nothing outside <dir>; FETCH_HEAD and the reflogs would name the source, so they go.
+# upload-pack refuses lazy fetches by default, which fails on a partial-clone gatekeeper; the source is the
+# gatekeeper's own repository, so letting it fetch its missing objects is safe.
+gate_suite_checkout() {
+    local dir=$1 fmt
+    # git init would adopt a leftover, and its config, which a container could have written
+    if [[ -e $dir || -L $dir ]]; then
+        echo "cannot remove the old checkout at $dir" >&2
+        return 1
+    fi
+    fmt=$(git rev-parse --show-object-format) &&
+        git update-ref refs/codeo-gate/base "$BASE_SHA" &&
+        git update-ref refs/codeo-gate/trial "$TRIAL_SHA" &&
+        git init -q --template= --object-format="$fmt" "$dir" 9>&- &&
+        mkdir -p "$dir/.git/info" &&
+        git -C "$dir" fetch -q --no-tags --update-shallow \
+            --upload-pack='GIT_NO_LAZY_FETCH=0 git-upload-pack' "${gate_state%/codeo/gate}" \
+            "+refs/codeo-gate/base:refs/remotes/origin/$PR_BASE_REF" refs/codeo-gate/trial 9>&- &&
+        git -C "$dir" symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$PR_BASE_REF" &&
+        git -C "$dir" -c core.hooksPath=/dev/null checkout -q --detach "$TRIAL_SHA" 9>&- &&
+        rm -rf "$dir/.git/logs" "$dir/.git/FETCH_HEAD"
+}
+
 # gate_run_container_suite <name> <build> <test> <trusted-cfg>: builds/reuses the project's dev container image
 # strictly from $main_wt/.devcontainer/Dockerfile by default (or $trial_wt only with --allow-pr-dockerfile),
 # prunes stale codeo-gate-<slug>:* images, starts optional per-gate Compose sidecars from committed base-branch
-# container.composeFile, mounts an isolated per-suite worktree at /workspaces/<repo> with dropped capabilities,
+# container.composeFile, mounts an isolated per-suite checkout at /workspaces/<repo> with dropped capabilities,
 # no-new-privileges, pids-limit, network isolation (when no Compose stack is used), and resource limits, and
 # always tears down afterwards.
 gate_run_container_suite() {
     local name=$1 build=$2 test=$3 tcfg=$4
-    local key key_low slug repo_name df df_wt img sha cmem ccpus cshm comp_rel cproj cname suite_wt old_img rc=0
+    local key key_low slug repo_name df df_wt img sha cmem ccpus cshm comp_rel cproj cname suite_wt old_img why rc=0
     local log=$gate_state/logs/$gate_pr_number/$name.log
     local -a drun_args=()
     if ! command -v docker > /dev/null 2>&1; then
@@ -2037,15 +2071,16 @@ gate_run_container_suite() {
         drun_args+=(--network=none)
     fi
 
-    # Isolate each container suite in its own worktree at TRIAL_SHA so suites cannot mutate each other's files.
+    # Isolate each container suite in its own checkout at TRIAL_SHA so suites cannot mutate each other's files.
+    # Named as active before it is prepared, so an interrupt part-way still removes it.
     suite_wt="$gate_state/trial-${gate_pr_number}-${key_low}"
-    rm -rf "$suite_wt"
-    if ! git worktree add -q --detach "$suite_wt" "$TRIAL_SHA" > /dev/null 2>&1 9>&-; then
+    gate_remove_tree "$suite_wt"
+    gate_active_suite_wt=$suite_wt
+    if ! why=$(gate_suite_checkout "$suite_wt" 2>&1 > /dev/null); then
         gate_container_teardown
-        echo "codeo gate: cannot create isolated worktree for container suite \"$name\"" >&2
+        sed 's/^/codeo gate: /' <<< "cannot prepare isolated checkout for container suite \"$name\": $why" >&2
         exit "$EX_INFRA"
     fi
-    gate_active_suite_wt=$suite_wt
 
     cname="codeo-gate-${gate_pr_number}-${key_low}-$$"
     gate_active_container=$cname
