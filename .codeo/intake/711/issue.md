@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #711 — issue
 
 | | |
 |---|---|
@@ -7,7 +7,7 @@
 
 ## Where this stands
 
-Drafted; waiting for the engineer's approval.
+Filed as #711. No question is open.
 
 ## Questions
 
