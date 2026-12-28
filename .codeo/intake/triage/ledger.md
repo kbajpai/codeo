@@ -1515,7 +1515,7 @@
 | `qc:676:H2` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
 | `implement:676:code-owner-test` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
 | `implement:676:checkout-vs-base-config` | Small doctor ruleset-review gaps | dismissed — little effect, the row still fails when it should | 2026-12-27 |
-| `implement:665:flaky-go-done-serve` | A Mac test failed once | deferred | 2026-12-27 |
+| `implement:665:flaky-go-done-serve` | A Mac test failed once | dismissed — single unreproduced flake; will file if it recurs | 2026-12-28 |
 | `implement:665:failing-tests` | Three test files failed on the base | already #680 | 2026-12-27 |
 | `implement:676:failing-tests` | Three test files failed on the base | already #680 | 2026-12-27 |
 | `qc:676:F3` | doctor requireApproval handling | dismissed — handled on main | 2026-12-27 |
@@ -1535,3 +1535,23 @@
 | `scan:687` | every item decided | scanned | 2026-12-27 |
 | `scan:689` | every item decided | scanned | 2026-12-27 |
 | `scan:699` | every item decided | scanned | 2026-12-27 |
+| `issue:708` | tests/run.sh fails under the gate container runner | ready | 2026-12-28 |
+| `issue:711` | Tests fail on the spark pool worker | ready | 2026-12-28 |
+| `issue:705` | Mac worker discards standard error | ready | 2026-12-28 |
+| `issue:706` | Out-of-date ruleset and doctor docs | backlog | 2026-12-28 |
+| `issue:707` | Pool spillover and gate host visibility | backlog | 2026-12-28 |
+| `qc:704:F1` | Dubious ownership when container user ID differs | filed #713 | 2026-12-28 |
+| `issue:713` | Dubious ownership when container user ID differs | backlog | 2026-12-28 |
+| `implement:704:real-docker-script` | Real-Docker check shares the gate image name | dismissed — engineer's pick: opt-in script, cost is a rebuild | 2026-12-28 |
+| `qc:704:F3` | Small gaps in the gate checkout handling | dismissed — engineer's pick: little effect | 2026-12-28 |
+| `qc:704:F4` | Small gaps in the gate checkout handling | dismissed — engineer's pick: little effect | 2026-12-28 |
+| `qc:704:F5` | Small gaps in the gate checkout handling | dismissed — engineer's pick: little effect | 2026-12-28 |
+| `qc:704:F6` | Small gaps in the gate checkout handling | dismissed — engineer's pick: little effect | 2026-12-28 |
+| `qc:704:F7` | Small gaps in the gate checkout handling | dismissed — engineer's pick: little effect | 2026-12-28 |
+| `implement:704:deferred-minors` | Small gaps in the gate checkout handling | dismissed — engineer's pick: little effect | 2026-12-28 |
+| `qc:704:F2` | Changelog omits the LFS limit | dismissed — confirmed handled: limit accepted and in docs/gate.md | 2026-12-28 |
+| `implement:704:lfs-limit` | Git LFS repositories stop with exit 4 | dismissed — confirmed handled: accepted in the plan | 2026-12-28 |
+| `implement:704:network-tests` | Tests download helper scripts | already #708 | 2026-12-28 |
+| `implement:704:meta-test` | meta.test.sh reads the caller environment | already #708 | 2026-12-28 |
+| `scan:665` | every item decided | scanned | 2026-12-28 |
+| `scan:704` | every item decided | scanned | 2026-12-28 |
