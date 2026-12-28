@@ -1,4 +1,4 @@
-# Issue draft — gate container suites and git ownership
+# Issue #713 — issue
 
 ## Questions
 
@@ -8,6 +8,7 @@
 **Options:** make `git` work (the draft) · document the limit only.
 
 **Answer:**
+make `git` work, as drafted (engineer: "Yes, go ahead")
 
 ### Q2 — Approve the draft below?
 
@@ -15,6 +16,7 @@ Title: `fix(gate): git fails with "dubious ownership" in a container suite when 
 Labels: `bug`, `priority: low` (your choice at triage). No Issue Type: the repository offers none. Backlog after filing.
 
 **Answer:**
+approved (engineer: "Yes, go ahead")
 
 ## Notes
 
