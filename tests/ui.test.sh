@@ -283,8 +283,10 @@ fi
 exit 0
 STUB
     chmod +x "$d/home/codeo-serve.sh"
-    printf '#!/usr/bin/env bash\nexit 0\n' >"$d/home/codeo-pool.sh"
-    chmod +x "$d/home/codeo-pool.sh"
+    for s in codeo-pool.sh codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        printf '#!/usr/bin/env bash\nexit 0\n' >"$d/home/$s"
+        chmod +x "$d/home/$s"
+    done
     cp "$repo/.devcontainer/codeo" "$d/codeo"
     chmod +x "$d/codeo"
 
