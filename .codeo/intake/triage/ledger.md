@@ -1555,3 +1555,17 @@
 | `implement:704:meta-test` | meta.test.sh reads the caller environment | already #708 | 2026-12-28 |
 | `scan:665` | every item decided | scanned | 2026-12-28 |
 | `scan:704` | every item decided | scanned | 2026-12-28 |
+| `qc:701:skills-gate-row-shellcheck` | Stale gate row and release checklist docs | filed #717 | 2026-12-29 |
+| `qc:701:release-checklist-approvals` | Stale gate row and release checklist docs | filed #717 | 2026-12-29 |
+| `qc:701:F2` | Gate no longer enforces the pinned shellcheck | filed #718 | 2026-12-29 |
+| `implement:701:unpinned-shellcheck` | Gate no longer enforces the pinned shellcheck | filed #718 | 2026-12-29 |
+| `issue:717` | Stale gate row and release checklist docs | backlog | 2026-12-29 |
+| `issue:718` | Gate no longer enforces the pinned shellcheck | backlog | 2026-12-29 |
+| `qc:701:F3` | Inexact CONTRIBUTING sentences | dismissed — engineer's pick: little effect | 2026-12-29 |
+| `qc:701:F4` | Inexact CONTRIBUTING sentences | dismissed — engineer's pick: little effect | 2026-12-29 |
+| `implement:701:wording-minors` | Inexact CONTRIBUTING sentences | dismissed — engineer's pick: little effect | 2026-12-29 |
+| `qc:708:reviewer-notes` | Reviewer notes on test helpers | dismissed — engineer's pick: no effect | 2026-12-29 |
+| `qc:701:ruleset-claims-sentence` | CONTRIBUTING ruleset-claims sentence | already #706 | 2026-12-29 |
+| `implement:701:contributing-gate-row` | CONTRIBUTING gate row named shellcheck | dismissed — confirmed handled: fixed in 1baa25dc | 2026-12-29 |
+| `scan:701` | every item decided | scanned | 2026-12-29 |
+| `scan:708` | every item decided | scanned | 2026-12-29 |
