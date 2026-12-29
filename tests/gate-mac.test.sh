@@ -538,6 +538,49 @@ SCRIPT
     rm -rf "$pkg1" "$pkg2" "$tmp_repo" "$cache_home" "$events" "$enter1" "$release1"
 }
 
+t_gate_mac_preserves_stderr_on_failure_and_subsequent_suites() {
+    local pkg=$scratch/pkg-stderr tmp_repo=$scratch/stderr-repo cache_home=$scratch/stderr-cache sha
+    local merr mrc
+    mac_world required
+    mkdir -p "$pkg" "$tmp_repo" "$cache_home"
+    cp "$plugin_root/scripts/gate-mac.sh" "$pkg/gate-mac.sh"
+    git -C "$tmp_repo" init -q -b main
+    printf 'ok\n' >"$tmp_repo/README"
+    git -C "$tmp_repo" add -A
+    git -C "$tmp_repo" commit -q -m init
+    sha=$(git -C "$tmp_repo" rev-parse HEAD)
+    git -C "$tmp_repo" update-ref refs/codeo-gate/trial "$sha"
+    git -C "$tmp_repo" bundle create -q "$pkg/repo.bundle" refs/codeo-gate/trial
+
+    # Case 1: single failing suite emits its own stderr, FAIL line, and preserves non-infra exit code (2).
+    printf 'only\x1ftrue\x1fecho "only-suite-err" >&2; exit 2\x1f\n' >"$pkg/suites.tsv"
+    mrc=0
+    merr=$(XDG_CACHE_HOME="$cache_home" PATH="$gate_path" sh "$pkg/gate-mac.sh" "$pkg" "$sha" "o-r" 2>&1 >/dev/null) || mrc=$?
+    assert_eq "single failing suite rc" 2 "$mrc"
+    assert_contains "single failing suite stderr" "only-suite-err" "$merr"
+    assert_contains "single failing suite FAIL line" "gate-mac: suite only FAIL (exit 2)" "$merr"
+
+    # Case 2: two suites — first passes, second writes to stderr and fails.
+    rm -rf "$pkg/repo"
+    printf 'first\x1ftrue\x1ftrue\x1f\nsecond\x1ftrue\x1fecho "second-suite-err" >&2; exit 4\x1f\n' >"$pkg/suites.tsv"
+    mrc=0
+    merr=$(XDG_CACHE_HOME="$cache_home" PATH="$gate_path" sh "$pkg/gate-mac.sh" "$pkg" "$sha" "o-r" 2>&1 >/dev/null) || mrc=$?
+    assert_eq "second failing suite rc" 4 "$mrc"
+    assert_contains "second failing suite stderr" "second-suite-err" "$merr"
+    assert_contains "second failing suite FAIL line" "gate-mac: suite second FAIL (exit 4)" "$merr"
+
+    # Case 3: mapped infra exit code (3) still maps to 1 while emitting FAIL line and stderr.
+    rm -rf "$pkg/repo"
+    printf 'first\x1ftrue\x1ftrue\x1f\nsecond\x1ftrue\x1fecho "mapped-suite-err" >&2; exit 3\x1f\n' >"$pkg/suites.tsv"
+    mrc=0
+    merr=$(XDG_CACHE_HOME="$cache_home" PATH="$gate_path" sh "$pkg/gate-mac.sh" "$pkg" "$sha" "o-r" 2>&1 >/dev/null) || mrc=$?
+    assert_eq "mapped failing suite rc" 1 "$mrc"
+    assert_contains "mapped failing suite stderr" "mapped-suite-err" "$merr"
+    assert_contains "mapped failing suite FAIL line" "gate-mac: suite second FAIL (exit 3)" "$merr"
+
+    rm -rf "$pkg" "$tmp_repo" "$cache_home"
+}
+
 cases=(
     t_mac_required_pass
     t_the_mac_pipeline_starts_with_setsid_wait
@@ -569,6 +612,7 @@ cases=(
     t_gate_mac_runs_standalone_with_the_stream_as_the_mac_gets_it
     t_gate_mac_sanitizes_suite_env
     t_gate_mac_serializes_concurrent_runs_with_flock
+    t_gate_mac_preserves_stderr_on_failure_and_subsequent_suites
 )
 for c in "${cases[@]}"; do
     case_desc=$c
