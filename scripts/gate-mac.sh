@@ -103,7 +103,7 @@ trap '\''if [[ -n "$pid" ]]; then
     kill -KILL -- "-$pid" 2> /dev/null
     wait "$pid" 2> /dev/null
 fi
-exec 8>&- 2> /dev/null || true
+exec 8>&- || true
 exit 143'\'' HUP INT TERM
 
 cache_base=${XDG_CACHE_HOME:-}
@@ -158,20 +158,20 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname sbuild stest scaches || [[ -n ${sname
     wait "$pid" || {
         echo "gate-mac: cannot lock $repo_slug/$sname" >&2
         pid=""
-        exec 8>&- 2> /dev/null || true
+        exec 8>&- || true
         exit 3
     }
     pid=""
     suite_cache="$cache_base/$sname"
     if [[ -n $scaches ]]; then
-        mkdir -p "$suite_cache" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache" >&2; exec 8>&- 2> /dev/null || true; exit 3; }
+        mkdir -p "$suite_cache" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache" >&2; exec 8>&- || true; exit 3; }
         old_ifs=$IFS
         IFS=,
         for cdir in $scaches; do
             IFS=$old_ifs
             [[ -n $cdir ]] || continue
-            valid_cache_rel "$cdir" || { echo "gate-mac: invalid cacheDir: $cdir" >&2; exec 8>&- 2> /dev/null || true; exit 3; }
-            mkdir -p "$suite_cache/$cdir" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache/$cdir" >&2; exec 8>&- 2> /dev/null || true; exit 3; }
+            valid_cache_rel "$cdir" || { echo "gate-mac: invalid cacheDir: $cdir" >&2; exec 8>&- || true; exit 3; }
+            mkdir -p "$suite_cache/$cdir" 2> /dev/null || { echo "gate-mac: cannot create cache dir $suite_cache/$cdir" >&2; exec 8>&- || true; exit 3; }
             # Symlink persistent cache into the fresh checkout only when absent, untracked, and no ancestor is a symlink.
             if ancestors_safe "$dir/repo" "$cdir" \
                 && [[ ! -e "$dir/repo/$cdir" && ! -L "$dir/repo/$cdir" ]] \
@@ -199,13 +199,13 @@ while IFS=$'\''\x1f'\'' read -r -u 3 sname sbuild stest scaches || [[ -n ${sname
         rc=$?
         pid=""
         if [[ $rc -ne 0 ]]; then
-            exec 8>&- 2> /dev/null || true
+            exec 8>&- || true
             echo "gate-mac: suite $sname FAIL (exit $rc)" >&2
             case $rc in 3 | 124 | 137 | 255) exit 1 ;; esac
             exit "$rc"
         fi
     done
-    exec 8>&- 2> /dev/null || true
+    exec 8>&- || true
     ran=$((ran + 1))
 done 3<"$dir/suites.tsv"
 
