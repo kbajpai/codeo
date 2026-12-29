@@ -1,4 +1,4 @@
-# Issue draft — unpinned shellcheck in the gate
+# Issue #718 — issue
 
 ## Questions
 
@@ -8,6 +8,7 @@ Title: `fix(gate): the shellcheck suite no longer enforces the pinned shellcheck
 Labels: `bug`, `priority: low`.
 
 **Answer:**
+approved, Backlog (engineer: "Approved")
 
 ## Draft
 
