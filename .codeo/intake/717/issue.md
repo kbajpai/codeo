@@ -1,4 +1,4 @@
-# Issue draft — stale gate row and release checklist docs
+# Issue #717 — issue
 
 ## Questions
 
@@ -8,6 +8,7 @@ Title: `docs: correct the doctor gate row and the release checklist's default-br
 Labels: `documentation`, `priority: low`.
 
 **Answer:**
+approved, Backlog (engineer: "Yes, go with it")
 
 ## Draft
 
