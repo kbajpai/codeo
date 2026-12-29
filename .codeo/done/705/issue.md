@@ -81,5 +81,5 @@ Filed #705 with `bug` and `priority: medium`, approved by the engineer.
 
 ## Log
 
-- 2026-12-27 — draft prepared for the review gate
-- 2026-12-27 — filed #705
+- 2026-12-27 — draft prepared for the review gate · cost: unavailable
+- 2026-12-27 — filed #705 · cost: unavailable
