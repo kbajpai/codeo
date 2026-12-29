@@ -264,7 +264,7 @@ if [[ ${1:-} == run ]]; then
         | {issue: $issue, state: $state, machine: {tag: $tag, label: $label},
            tags: ([$counted[].tag | select(. != "-")] | unique),
            steps: $steps,
-           total: withagy($all; ($counted | agg) + {clocked: ($counted | length), unclocked: ($all | length) - ($counted | length)})}
+           total: withagy($all; ($counted | agg) + {clocked: ($counted | length), unclocked: (($all | length) - ($counted | length))})}
           + (if ($models | length) > 0 then {models: $models} else {} end)
         ' <<<"$rows")
     json=${json//>/\\u003e}
