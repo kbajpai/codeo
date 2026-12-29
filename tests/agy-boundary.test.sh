@@ -884,7 +884,7 @@ case_stage_copied_without_following_links() {
 hard.txt
 input
 link-dir
-link-file" "$(ls -A "$scr")"
+link-file" "$(LC_ALL=C ls -A "$scr")"
     [[ -L $scr/link-file && -L $scr/link-dir ]] || assert_eq links-stay-links yes no
     assert_eq link-target "$outside/secret" "$(readlink "$scr/link-file")"
     assert_eq link-dir-target "$outside/dir" "$(readlink "$scr/link-dir")"

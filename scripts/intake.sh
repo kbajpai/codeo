@@ -322,13 +322,13 @@ tip() {
     local here there path own
     here=$(git rev-parse -q --verify "refs/heads/$branch" || true)
     there=$(git rev-parse -q --verify "refs/remotes/origin/$branch" || true)
-    if [[ -z $here || -z $there ]]; then echo "${here:-$there}"; return; fi
-    if git merge-base --is-ancestor "$there" "$here"; then echo "$here"; return; fi
-    if git merge-base --is-ancestor "$here" "$there"; then echo "$there"; return; fi
+    if [[ -z $here || -z $there ]]; then echo "${here:-$there}"; return 0; fi
+    if git merge-base --is-ancestor "$there" "$here"; then echo "$here"; return 0; fi
+    if git merge-base --is-ancestor "$here" "$there"; then echo "$there"; return 0; fi
     if (($# == 0)); then
         echo "intake: local $branch has diverged from origin's; reading origin's" >&2
         echo "$there"
-        return
+        return 0
     fi
     while IFS= read -r path; do
         own=
@@ -1040,8 +1040,8 @@ own_wait_lapsed() {
     now=$(date -u +%s)
     while read -r end n _; do
         [[ $n == "$2" ]] || continue
-        ((end <= now))
-        return
+        ((end <= now)) && return 0
+        return 1
     done < <(queue_rows "$1")
     return 1
 }

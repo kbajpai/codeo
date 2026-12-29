@@ -60,7 +60,7 @@ stage_writes_the_sources_and_the_page_list() {
     dir="$scratch/stage1"
     run_wiki stage "$dir" --fresh
     assert_eq exit 0 "$rc"
-    assert_eq files $'pages.md\nsource-docs-alpha.md\nsource-docs-beta.md\nsource-readme.md\nsource-skill-bar.md\nsource-skill-foo.md' "$(ls "$dir")"
+    assert_eq files $'pages.md\nsource-docs-alpha.md\nsource-docs-beta.md\nsource-readme.md\nsource-skill-bar.md\nsource-skill-foo.md' "$(LC_ALL=C ls "$dir")"
     assert_eq readme "# The project" "$(cat "$dir/source-readme.md")"
     assert_eq skill $'name: foo\ndescription: Does the foo thing.' "$(cat "$dir/source-skill-foo.md")"
     assert_eq left-out "left out: docs/dossier.md — carries a dossier header" "$out"
@@ -127,13 +127,13 @@ stage_copies_the_wiki_clone_pages() {
     dir="$scratch/stage4"
     run_wiki stage "$dir" "$clone"
     assert_eq exit 0 "$rc"
-    assert_eq current $'current-Home.md\ncurrent-Old-page.md' "$(cd "$dir" && ls current-*)"
+    assert_eq current $'current-Home.md\ncurrent-Old-page.md' "$(cd "$dir" && LC_ALL=C ls current-*)"
     assert_eq content "# Home page" "$(cat "$dir/current-Home.md")"
     dir="$scratch/stage5"
     run_wiki stage --fresh "$dir" "$clone"
     assert_eq fresh-exit 0 "$rc"
     assert_eq fresh "" "$(cd "$dir" && ls current-* 2> /dev/null || true)"
-    assert_eq clone-untouched $'Home.md\nOld-page.md\nnotes.txt\nsub' "$(ls "$clone")"
+    assert_eq clone-untouched $'Home.md\nOld-page.md\nnotes.txt\nsub' "$(LC_ALL=C ls "$clone")"
 }
 
 stage_usage_errors() {
@@ -891,7 +891,7 @@ stage_skips_a_nested_skill_file() {
     run_wiki stage "$dir" --fresh
     assert_eq exit 0 "$rc"
     assert_eq left-out "yes" "$([[ "$out" == *"left out: skills/a/b/SKILL.md — "* ]] && echo yes || echo no)"
-    assert_eq no-nested-source "$(printf 'pages.md\nsource-docs-alpha.md\nsource-docs-beta.md\nsource-readme.md\nsource-skill-bar.md\nsource-skill-foo.md')" "$(ls "$dir")"
+    assert_eq no-nested-source "$(printf 'pages.md\nsource-docs-alpha.md\nsource-docs-beta.md\nsource-readme.md\nsource-skill-bar.md\nsource-skill-foo.md')" "$(LC_ALL=C ls "$dir")"
 }
 
 stage_reads_a_folded_description() {
