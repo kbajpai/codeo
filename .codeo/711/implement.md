@@ -21,7 +21,7 @@ None.
 ## Outcome
 
 - **What was built:**
-  - `scripts/clock.sh`: parenthesized the `$rows` array concatenation on line 396 for jq 1.7 operator-precedence compatibility.
+  - `scripts/clock.sh`: parenthesized the `$rows` array concatenation on line 396 and `unclocked: (($all | length) - ($counted | length))` on line 267 for jq 1.7 compatibility.
   - `scripts/intake.sh`: changed bare `return` in `tip()` to `return 0` (and explicit `return 0`/`return 1` in `own_wait_lapsed()`) so Bash 5.2 `EXIT`-trap cleanup does not return the interrupting signal's exit code (`143`/`130`).
   - `scripts/gate.sh`: changed `gate_prog_spin_stop()` to stop the spinner with `kill -KILL` and remove its per-PID `gate.run.tmp.*` file after `wait` (and `gate_cleanup()` to sweep `"$gate_run_file".tmp.*`), preventing Bash 5.2's `initialize_subshell()` dropped-`SIGTERM` deadlock.
   - `tests/wiki.test.sh` and `tests/agy-boundary.test.sh`: pinned `LC_ALL=C` on sorted multi-entry `ls` assertions so GNU coreutils `en_US.UTF-8` collation does not reorder output.
