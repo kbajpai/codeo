@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 289
+# codeo-template: 290
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1335,7 +1335,7 @@ DESCRIPTION
   pull request against a fresh trial merge with the configured base branch on origin on this machine (optionally offloading Linux suites to a fast Linux worker or pool worker and macOS suites to a Mac over ssh in parallel)
   and merges it with gh pr merge --squash, one pull request at a time. run takes one PR, next takes the
   oldest queued one, watch loops next (re-reading its settings on each cycle), queue and unqueue add or remove gate.queueLabel via the GitHub REST API, and
-  status prints the effective settings (with sources), the lock holder and the queue. Pass --project <codename>
+  status prints the effective settings (with sources), the lock holder (including active Linux/macOS execution hosts when busy) and the queue. Pass --project <codename>
   to run against a registered project's recorded checkout path (useful for systemd template units such as
   codeo-gate@<codename>.timer). A project that did not come from the current directory is run from its recorded
   checkout (exit 2 when that is missing; with --project and none recorded, run it from that checkout's root). Merging needs
@@ -1353,7 +1353,7 @@ OPTIONS
   --once           with watch: run one cycle
   queue            check PR eligibility and add gate.queueLabel via REST (takes <PR#>, or the current branch's PR)
   unqueue          remove gate.queueLabel from a pull request via REST (takes <PR#>, or the current branch's PR)
-  status           print the effective settings, the lock holder and the queue
+  status           print the effective settings, the lock holder (with active execution hosts) and the queue
   settings         print the effective gate.* settings, one key=value per line
   --sources        with settings: end each line in (env), (user), (repo) or (default), where the value comes from
   config set|unset|get|show  write your own settings for this repository (mode: github or local; macHost;
@@ -1542,8 +1542,8 @@ DESCRIPTION
   words are accepted from the command line: the service answers requests from the home container only.
   The pool is more hosts that start issue containers too. add enrols a host over your own ssh login (no prompt: the
   login must work with BatchMode), and the home container's starts then pick the least-loaded healthy matching worker
-  by priority tier (defaulting local to the fallback tier behind workers unless marked --active or given a lower priority
-  number, spilling over to local with a notice when all matching primary workers are unreachable or above threshold);
+  by priority tier (rotating equally loaded same-priority workers via a persisted cursor, defaulting local to the fallback tier behind workers unless marked --active or given a lower priority
+  number, spilling over to local with a notice on stderr when all matching primary workers are unreachable or above threshold);
   the host needs codeo installed and codeo update run on it. add sends your GitHub login; authorize records it when the host has none and refuses when the host
   records another. add also registers the projects this controller knows on the new host, and warns when it
   cannot. set updates scheduling options (capabilities, priority, max-containers, max-load, active/fallback tier) on a
@@ -6619,10 +6619,11 @@ go_branches() {
 # its numbered lines, the start script's re-run line, a warning, a plugins.sh failure message but not its success lines;
 # never a BuildKit "#<n> " progress line), and nothing else. Keep in step with cap_notices in codeo-container.sh.
 go_notices() {
-    awk '
+    awk -v host="${2:-}" '
         /what is left to do, in this order:/ { blk = 1; print; next }
         /^#[0-9]+ / { blk = 0; next }
         /: TODO — / || /warning:/ || /WARNING/ { print; next }
+        /^(home-launch|pool): spilling over to local/ { if (host == "" || host == "local") print; next }
         /^devcontainer-start: to re-run this script: / { print; next }
         /^plugins: / && !/^plugins: (installed |superpowers, codeo )/ { print; next }
         blk && /^  [0-9]+\. / { print; next }
@@ -7130,7 +7131,7 @@ cmd_go() {
     go_step_tag=""
     go_spin_label=""
     if [[ -n "$go_cap_file" ]]; then
-        verbose_on || go_notices "$go_cap_file" >&2
+        verbose_on || go_notices "$go_cap_file" "$go_host" >&2
         rm -f "$go_cap_file" "$prog_label_file"
         go_cap_file="" prog_label_file=""
     fi
@@ -7790,9 +7791,12 @@ on a fallback controller \(em the default whenever workers exist, unless
 opted out with \fBcodeo serve set local \-\-active\fR or priority 10 or
 less) prefers matching primary workers ordered by priority (lower first;
 workers default to 10) and live load (normalized 1\-minute CPU load plus
-running container count), skipping unreachable or dual\-boot offline
-workers quickly and spilling over to \fBlocal\fR (fallback tier, default
-priority 100 when workers exist) with a notice only when no matching
+running container count), rotating equally loaded, same\-priority workers
+via a persisted round\-robin cursor (\fBpool\-pick.cursor\fR in the serve
+home for \fBcodeo\-pool.sh pick\fR), skipping unreachable or dual\-boot
+offline workers quickly, and spilling over to \fBlocal\fR (fallback tier,
+default priority 100 when workers exist) with a notice on stderr (shown
+by \fBcodeo go\fR even without \fB\-\-verbose\fR) only when no matching
 primary worker is available under its configured \fBmax_containers\fR
 and \fBmax_load\fR thresholds.
 Passing \fB\-\-host\fR \fIname\fR (including \fBlocal\fR) always targets
@@ -7896,7 +7900,9 @@ and adds \fBgate.queueLabel\fR via the GitHub REST API
 Removes \fBgate.queueLabel\fR via REST.
 .TP
 \fBstatus\fR
-Prints the effective settings, who holds the lock and what is queued.
+Prints the effective settings, who holds the lock (including the active
+Linux and macOS execution hosts and any controller fallback reason while
+tests run), and what is queued.
 .TP
 \fBsettings\fR
 Prints the effective \fBgate.*\fR settings, one key=value per line.

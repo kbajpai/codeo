@@ -663,6 +663,144 @@ STUB
     assert_lacks "stripped raw ESC byte from stderr" $'\x1b' "$err"
 }
 
+t_status_progress_and_proof_show_active_hosts_failover_and_fallback() {
+    case_desc="gate status, live progress, and proof comment report active Linux/Mac hosts across failover and controller fallback"
+    # Part A: remote Linux pool failover (spark -> ubuntu) in parallel with macHost (studio).
+    gate_setup '{"mode":"local","linuxHost":"pool","linuxMode":"required","macHost":"studio","macMode":"required"}'
+    install_host_ssh_stub
+    local st sp_ready="$scratch/sp.ready" sp_go="$scratch/sp.go" ub_ready="$scratch/ub.ready" ub_go="$scratch/ub.go"
+    st="$work/.git/codeo/gate"
+    rm -f "$sp_ready" "$sp_go" "$ub_ready" "$ub_go"
+
+    # Pause spark before failing it with exit 255 so we can observe status on spark first, then failover to ubuntu.
+    cat >"$stubs/ssh" <<SSHSTUB
+#!/usr/bin/env bash
+here=\$(cd "\$(dirname "\$0")" && pwd)
+printf '%s\n' "\$*" >>"\$here/ssh.log"
+target="" cmd="" found_dd=0
+for a in "\$@"; do
+    if ((found_dd == 1)); then target=\$a; found_dd=2
+    elif ((found_dd == 2)); then cmd=\$a; break
+    elif [[ \$a == -- ]]; then found_dd=1; fi
+done
+if [[ \$target == eng@spark.lan ]]; then
+    : >"$sp_ready"
+    for _ in \$(seq 200); do [[ -e "$sp_go" ]] && break; read -r -t 0.1 _ <> <(:) || true; done
+    echo "Connection refused" >&2
+    exit 255
+fi
+mkdir -p "\$here/remote/home" "\$here/remote/tmp"
+export HOME=\$here/remote/home TMPDIR=\$here/remote/tmp
+fifo=\$here/ssh-stdin.\$\$
+mkfifo "\$fifo"
+exec 3<&0
+cat <&3 >"\$fifo" &
+catpid=\$!
+trap 'kill "\$catpid" 2>/dev/null; rm -f "\$fifo"' EXIT
+trap 'exit 143' INT TERM
+sh -c "\$cmd" <"\$fifo" &
+rpid=\$!
+wait "\$rpid"
+SSHSTUB
+    chmod +x "$stubs/ssh"
+
+    local suites
+    suites=$(jq -cn --arg r "$ub_ready" --arg g "$ub_go" '[
+        {"name":"unit","paths":["**"],"build":"true","test":("bash -c '\''echo \"[1/2] alpha.test.sh ok (1s)\"; : >" + $r + "; for _ in $(seq 200); do [[ -e " + $g + " ]] && break; read -r -t 0.1 _ <> <(:) || true; done; echo \"[2/2] beta.test.sh ok (1s)\"'\''"),"runner":"host","parallel":false},
+        {"name":"mac","paths":["**"],"build":"true","test":("bash -c '\''for _ in $(seq 200); do [[ -e " + $g + " ]] && break; read -r -t 0.1 _ <> <(:) || true; done; echo mac ok'\''"),"runner":"macos","parallel":false}
+    ]')
+    gate_config '{"mode":"local","linuxHost":"pool","linuxMode":"required","macHost":"studio","macMode":"required"}' "$suites"
+    git -C "$work" commit -qam "host visibility suites"
+    git -C "$work" push -q origin main
+    gate_pr 7
+
+    local chome="$scratch/pool_vis"
+    mkdir -p "$chome"
+    cat >"$chome/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+if [[ "$1" == pick && "$*" == *"--linux-worker"* && "$*" == *"--format target"* && "$*" == *"--all"* ]]; then
+    printf 'spark\teng@spark.lan\t22\n'
+    printf 'ubuntu\teng@ubuntu.lan\t22\n'
+    exit 0
+fi
+exit 2
+STUB
+    chmod +x "$chome/codeo-pool.sh"
+
+    local run_err="$scratch/vis-a.err"
+    (cd "$work" && PATH="$gate_path" CODEO_HOME="$chome" CODEO_GATE_HEARTBEAT=1 bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>"$run_err") &
+    local rpid=$!
+    for _ in $(seq 150); do
+        [[ -e "$sp_ready" ]] && grep -q '^linux_host=spark (eng@spark.lan)$' "$st/gate.run" 2>/dev/null && break
+        sleep 0.1
+    done
+    gate_run status
+    assert_eq "status on spark rc" 0 "$rc"
+    assert_contains "status shows active linux host spark" "codeo gate: active linux host: spark (eng@spark.lan)" "$out"
+    assert_contains "status shows active mac host studio" "codeo gate: active mac host: studio" "$out"
+
+    # Release spark to fail with exit 255 -> gate fails over to ubuntu.
+    : >"$sp_go"
+    for _ in $(seq 150); do
+        [[ -e "$ub_ready" ]] && grep -q '^linux_host=ubuntu (eng@ubuntu.lan)$' "$st/gate.run" 2>/dev/null && grep -q '^phase=linux (1/2)' "$st/gate.run" 2>/dev/null && break
+        sleep 0.1
+    done
+    # Wait long enough for at least one non-TTY heartbeat on ubuntu showing counts + on <host>.
+    sleep 1.2
+    gate_run status
+    : >"$ub_go"
+    local wrc=0
+    wait "$rpid" || wrc=$?
+    assert_eq "failover run rc" 0 "$wrc"
+    assert_eq "status on ubuntu rc" 0 "$rc"
+    assert_contains "status updated to active linux host ubuntu" "codeo gate: active linux host: ubuntu (eng@ubuntu.lan)" "$out"
+    assert_contains "status keeps active mac host studio" "codeo gate: active mac host: studio" "$out"
+    assert_contains "live progress keeps on <host> alongside counts" "1/2 (0 failed) · last: alpha.test.sh on ubuntu (eng@ubuntu.lan)" "$(cat "$run_err")"
+    local proof_a
+    proof_a=$(gh_comments 7)
+    assert_contains "proof names linux host ubuntu" '- linux host: `ubuntu (eng@ubuntu.lan)`' "$proof_a"
+    assert_contains "proof names mac host studio" '- mac host: `studio`' "$proof_a"
+
+    # Part B: linuxMode=optional fallback to local with fallback reason in status, progress, and proof.
+    gate_setup '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"optional","macHost":"studio","macMode":"required"}'
+    install_host_ssh_stub
+    st="$work/.git/codeo/gate"
+    local fb_ready="$scratch/fb.ready" fb_go="$scratch/fb.go"
+    rm -f "$fb_ready" "$fb_go"
+    echo 255 >"$stubs/exit_eng_i9.lan"
+    echo "Connection timed out" >"$stubs/err_eng_i9.lan"
+    suites=$(jq -cn --arg r "$fb_ready" --arg g "$fb_go" '[
+        {"name":"unit","paths":["**"],"build":"true","test":("bash -c '\''echo \"[1/2] local.test.sh ok (1s)\"; : >" + $r + "; for _ in $(seq 200); do [[ -e " + $g + " ]] && break; read -r -t 0.1 _ <> <(:) || true; done; echo \"[2/2] done.test.sh ok (1s)\"'\''"),"runner":"host","parallel":false},
+        {"name":"mac","paths":["**"],"build":"true","test":("bash -c '\''for _ in $(seq 200); do [[ -e " + $g + " ]] && break; read -r -t 0.1 _ <> <(:) || true; done; echo mac ok'\''"),"runner":"macos","parallel":false}
+    ]')
+    gate_config '{"mode":"local","linuxHost":"eng@i9.lan","linuxMode":"optional","macHost":"studio","macMode":"required"}' "$suites"
+    git -C "$work" commit -qam "fallback visibility suites"
+    git -C "$work" push -q origin main
+    gate_pr 8
+
+    local fb_err="$scratch/vis-b.err"
+    (cd "$work" && PATH="$gate_path" CODEO_GATE_HEARTBEAT=1 bash "$plugin_root/scripts/gate.sh" run 8 >/dev/null 2>"$fb_err") &
+    rpid=$!
+    for _ in $(seq 150); do
+        [[ -e "$fb_ready" ]] && grep -q '^linux_host=local$' "$st/gate.run" 2>/dev/null && grep -q '^phase=unit (1/2)' "$st/gate.run" 2>/dev/null && break
+        sleep 0.1
+    done
+    sleep 1.2
+    gate_run status
+    : >"$fb_go"
+    wrc=0
+    wait "$rpid" || wrc=$?
+    assert_eq "fallback run rc" 0 "$wrc"
+    assert_eq "fallback status rc" 0 "$rc"
+    assert_contains "status shows local with fallback reason" "codeo gate: active linux host: local (fallback: eng@i9.lan unavailable (exit 255): Connection timed out)" "$out"
+    assert_contains "status shows active mac host during fallback" "codeo gate: active mac host: studio" "$out"
+    assert_contains "live progress shows on local (fallback) with counts" "1/2 (0 failed) · last: local.test.sh on local (fallback)" "$(cat "$fb_err")"
+    local proof_b
+    proof_b=$(gh_comments 8)
+    assert_contains "proof notes local controller fallback" '- linux host: `local` (controller fallback: `eng@i9.lan unavailable (exit 255): Connection timed out`)' "$proof_b"
+    assert_contains "proof names mac host studio on fallback" '- mac host: `studio`' "$proof_b"
+}
+
 for fn in \
     t_remote_linux_runs_in_parallel_with_mac_and_sanitizes_env \
     t_optional_mode_falls_back_locally_when_worker_is_offline \
@@ -680,7 +818,8 @@ for fn in \
     t_pool_does_not_failover_on_pr_suite_failure \
     t_pool_backward_compat_when_pool_script_lacks_all_flag \
     t_optional_explicit_host_surfaces_error_reason_and_log_tail \
-    t_fail_reason_ignores_ok_markers_and_sanitizes_control_chars; do
+    t_fail_reason_ignores_ok_markers_and_sanitizes_control_chars \
+    t_status_progress_and_proof_show_active_hosts_failover_and_fallback; do
     "$fn"
 done
 

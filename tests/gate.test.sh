@@ -2415,7 +2415,7 @@ echo "[2/2] second.test.sh ok (1s)"
 exit 0'
     CODEO_GATE_HEARTBEAT=1 gate_run run 7
     assert_eq "rc" 0 "$rc"
-    assert_contains "heartbeat prints counts" "1/2 (0 failed)" "$err"
+    assert_contains "heartbeat prints counts and host" "1/2 (0 failed) · last: first.test.sh on local" "$err"
     assert_eq "no ANSI on non-tty" 0 "$(printf '%s' "$err" | grep -c $'\033' || true)"
     assert_eq "no CR on non-tty" 0 "$(printf '%s' "$err" | grep -c $'\r' || true)"
 
@@ -2475,6 +2475,11 @@ exit 0"
     wait "$rpid" || true
     assert_eq "active status rc" 0 "$rc"
     assert_contains "active status shows phase and counts" "busy: PR #7, phase: tests (1/4), pid " "$out"
+    assert_contains "active status shows local linux host" "codeo gate: active linux host: local" "$out"
+    assert_lacks "active local status has no fallback" "fallback:" "$out"
+    assert_lacks "active local status has no mac host" "active mac host:" "$out"
+    assert_contains "local proof names linux host local" '- linux host: `local`' "$(gh_comments 7)"
+    assert_lacks "local proof has no fallback" "controller fallback:" "$(gh_comments 7)"
 }
 
 t_next_status_and_busy_report_picked_pr_across_phases() {
