@@ -1285,6 +1285,10 @@ cat >"$work/tests/run.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 [[ "${CODEO_TEST_PROGRESS:-}" == 1 ]] || { echo "missing CODEO_TEST_PROGRESS=1"; exit 1; }
+# Verify default SIGINT is preserved (not SIG_IGN from background launch; #729).
+int_rc=0
+bash -c 'kill -INT $$' || int_rc=$?
+((int_rc != 0)) || { echo "SIGINT was ignored in dry-run test suite"; exit 1; }
 echo "[1/2] alpha.test.sh ok (1s)"
 sleep 1
 echo "[2/2] beta.test.sh ok (1s)"

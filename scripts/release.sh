@@ -39,7 +39,6 @@ rel_pub_wt=""
 rel_pin_wt=""
 rel_repo_root=""
 _rel_watch_pid=""
-_rel_child_pid=""
 _rel_step_t=0
 rel_dry_test_watch_stop() {
     if [[ -n $_rel_watch_pid ]]; then
@@ -59,11 +58,6 @@ rel_dry_test_watch_stop() {
 }
 rel_cleanup() {
     rel_dry_test_watch_stop
-    if [[ -n $_rel_child_pid ]]; then
-        _codeo_kill_tree TERM "$_rel_child_pid"
-        wait "$_rel_child_pid" >/dev/null 2>&1 || true
-        _rel_child_pid=""
-    fi
     ui_cleanup
     if [[ -n $rel_pub_wt && -n $rel_repo_root ]]; then
         git -C "$rel_repo_root" worktree remove --force "$rel_pub_wt" >/dev/null 2>&1 || true
@@ -281,9 +275,10 @@ rel_gate_watch_start() {
 }
 
 # rel_run_gate_cmd <dir> <log_file> <tag> <base_msg> <cmd...>: runs a gate command capturing clean output
-# into <log_file>. On TTY (CODEO_PROGRESS != 0), runs in background (tracked in _rel_child_pid for signal
-# cleanup) with a live elapsed + latest-progress spinner; off-TTY streams via tee; under CODEO_PROGRESS=0
-# stays silent and prints <log_file> only on non-zero exit. Returns the gate command's exit status.
+# into <log_file>. On TTY (CODEO_PROGRESS != 0), runs the gate in the foreground (preserving default
+# SIGINT/SIGQUIT) while the progress watcher animates live elapsed + latest-progress in the background;
+# off-TTY streams via tee; under CODEO_PROGRESS=0 stays silent and prints <log_file> only on non-zero
+# exit. Returns the gate command's exit status.
 rel_run_gate_cmd() {
     local dir=$1 glog=$2 tag=$3 base_msg=$4 rc=0
     shift 4
@@ -296,11 +291,8 @@ rel_run_gate_cmd() {
     fi
     if ui_is_tty; then
         ui_spin_stop
-        (cd "$dir" && "$@") >"$glog" 2>&1 &
-        _rel_child_pid=$!
         rel_gate_watch_start "$glog" "$tag" "$base_msg" "$((SECONDS - _rel_step_t))"
-        wait "$_rel_child_pid" || rc=$?
-        _rel_child_pid=""
+        (cd "$dir" && "$@") >"$glog" 2>&1 || rc=$?
         rel_dry_test_watch_stop
         ((rc == 0)) || cat "$glog" >&2
         return "$rc"
@@ -1597,15 +1589,12 @@ main() {
                 ((dry_rc == 0)) || cat "$test_log" >&2
             elif ui_is_tty; then
                 ui_spin_stop
-                if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
-                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash -c "$CODEO_RELEASE_TEST_CMD") >"$test_log" 2>&1 &
-                else
-                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash "$wt/tests/run.sh") >"$test_log" 2>&1 &
-                fi
-                _rel_child_pid=$!
                 rel_dry_test_watch_start "$test_log" "[5/$tot] gate" "$((SECONDS - _rel_step_t))"
-                wait "$_rel_child_pid" || dry_rc=$?
-                _rel_child_pid=""
+                if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
+                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash -c "$CODEO_RELEASE_TEST_CMD") >"$test_log" 2>&1 || dry_rc=$?
+                else
+                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash "$wt/tests/run.sh") >"$test_log" 2>&1 || dry_rc=$?
+                fi
                 rel_dry_test_watch_stop
                 cat "$test_log" >>"$gate_log"
                 IFS=$'\t' read -r test_done test_tot _ <<<"$(rel_parse_test_progress "$test_log")"

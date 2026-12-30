@@ -41,9 +41,9 @@ out=$(bash "$runner" 2>&1) || rc=$?
 printf '#!/usr/bin/env bash\n[[ -z ${CODEO_GOLDEN_DIR+set} ]] || { echo "golden dir leaked"; exit 1; }\n' > "$scratch/tests/gamma.test.sh"
 out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN_DIR must be unset for the tests: $out"
 
-# Every other CODEO_* variable is dropped too; the runner's own CODEO_TEST_JOBS stays.
-printf '#!/usr/bin/env bash\nleak=$(compgen -e | grep "^CODEO_" | grep -v "^CODEO_TEST_JOBS$" || true)\n[[ -z $leak ]] || { echo "leaked: $leak"; exit 1; }\n' > "$scratch/tests/delta.test.sh"
-out=$(CODEO_SBX=true CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_TEST_JOBS=1 bash "$runner" delta 2>&1) || fail "host CODEO_* variables must not reach the tests: $out"
+# Every other CODEO_* and ANTIGRAVITY_* variable is dropped too; the runner's own CODEO_TEST_JOBS stays.
+printf '#!/usr/bin/env bash\nleak=$(compgen -e | grep -E "^(CODEO_|ANTIGRAVITY_)" | grep -v "^CODEO_TEST_JOBS$" || true)\n[[ -z $leak ]] || { echo "leaked: $leak"; exit 1; }\n' > "$scratch/tests/delta.test.sh"
+out=$(CODEO_SBX=true CODEO_GATE_MAC_HOST=nowhere.invalid ANTIGRAVITY_AGENT=1 ANTIGRAVITY_CONVERSATION_ID=c1 CODEO_TEST_JOBS=1 bash "$runner" delta 2>&1) || fail "host CODEO_*/ANTIGRAVITY_* variables must not reach the tests: $out"
 
 # Caller git config and repo-override variables never reach the tests; GIT_CONFIG_GLOBAL=/dev/null,
 # GIT_CONFIG_NOSYSTEM=1, GIT_SSH_COMMAND=false and GIT_TERMINAL_PROMPT=0 are set (#624, #725).
