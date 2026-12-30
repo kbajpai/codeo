@@ -45,18 +45,22 @@ out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN
 printf '#!/usr/bin/env bash\nleak=$(compgen -e | grep "^CODEO_" | grep -v "^CODEO_TEST_JOBS$" || true)\n[[ -z $leak ]] || { echo "leaked: $leak"; exit 1; }\n' > "$scratch/tests/delta.test.sh"
 out=$(CODEO_SBX=true CODEO_GATE_MAC_HOST=nowhere.invalid CODEO_TEST_JOBS=1 bash "$runner" delta 2>&1) || fail "host CODEO_* variables must not reach the tests: $out"
 
-# Caller git config and repo-override variables never reach the tests; GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1 are set (#624).
+# Caller git config and repo-override variables never reach the tests; GIT_CONFIG_GLOBAL=/dev/null,
+# GIT_CONFIG_NOSYSTEM=1, GIT_SSH_COMMAND=false and GIT_TERMINAL_PROMPT=0 are set (#624, #725).
 cat > "$scratch/tests/gitiso.test.sh" <<'GITISO'
 #!/usr/bin/env bash
 [[ "${GIT_CONFIG_GLOBAL:-}" == /dev/null ]] || { echo "GIT_CONFIG_GLOBAL=${GIT_CONFIG_GLOBAL:-unset}"; exit 1; }
 [[ "${GIT_CONFIG_NOSYSTEM:-}" == 1 ]] || { echo "GIT_CONFIG_NOSYSTEM=${GIT_CONFIG_NOSYSTEM:-unset}"; exit 1; }
-for v in GIT_CONFIG GIT_CONFIG_SYSTEM GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_DIR GIT_WORK_TREE GIT_AUTHOR_NAME; do
+[[ "${GIT_SSH_COMMAND:-}" == false ]] || { echo "GIT_SSH_COMMAND=${GIT_SSH_COMMAND:-unset}"; exit 1; }
+[[ "${GIT_TERMINAL_PROMPT:-}" == 0 ]] || { echo "GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT:-unset}"; exit 1; }
+for v in GIT_CONFIG GIT_CONFIG_SYSTEM GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_DIR GIT_WORK_TREE GIT_AUTHOR_NAME GIT_SSH; do
     [[ -z ${!v+set} ]] || { echo "leaked $v"; exit 1; }
 done
 GITISO
 out=$(GIT_CONFIG=/tmp/x GIT_CONFIG_GLOBAL=/tmp/x GIT_CONFIG_SYSTEM=/tmp/x GIT_CONFIG_NOSYSTEM=0 \
     GIT_CONFIG_PARAMETERS="'core.autocrlf=true'" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=Wrong \
-    GIT_DIR=/tmp/x GIT_WORK_TREE=/tmp/x GIT_AUTHOR_NAME=Wrong bash "$runner" gitiso 2>&1) \
+    GIT_DIR=/tmp/x GIT_WORK_TREE=/tmp/x GIT_AUTHOR_NAME=Wrong GIT_SSH=/tmp/badssh GIT_SSH_COMMAND=ssh \
+    bash "$runner" gitiso 2>&1) \
     || fail "caller git config variables must not reach the tests: $out"
 rm -f "$scratch/tests/gitiso.test.sh"
 
@@ -275,5 +279,59 @@ out=$(CODEO_TEST_PROGRESS=1 bash "$runner" alpha beta 2>&1) || rc=$?
 out=$(bash "$runner" alpha prog_ok 2>&1) || fail "default run should exit 0: $out"
 [[ "$out" != *"[1/2]"* && "$out" != *"[2/2]"* ]] || fail "without CODEO_TEST_PROGRESS no progress line should print: $out"
 rm -f "$scratch/tests/prog_ok.test.sh"
+
+# CODEO_TEST_TIMEOUT: per-file timeout kills hung tests (and their child processes), names them with a timeout
+# diagnostic, exits non-zero, never leaks into test files, rejects invalid values (exit 2), and works without
+# timeout/gtimeout on PATH (#725).
+printf '#!/usr/bin/env bash\n[[ -z ${CODEO_TEST_TIMEOUT+set} ]] || { echo "CODEO_TEST_TIMEOUT leaked"; exit 1; }\necho ok\n' > "$scratch/tests/tmo_ok.test.sh"
+out=$(CODEO_TEST_TIMEOUT=30 bash "$runner" tmo_ok 2>&1) || fail "CODEO_TEST_TIMEOUT must not leak into passing tests: $out"
+rm -f "$scratch/tests/tmo_ok.test.sh"
+
+for bad_tmo in 0 -5 abc; do
+    rc=0
+    err=$(CODEO_TEST_TIMEOUT="$bad_tmo" bash "$runner" alpha 2>&1 >/dev/null) || rc=$?
+    [[ "$rc" -eq 2 ]] || fail "CODEO_TEST_TIMEOUT='$bad_tmo' should exit 2, got $rc"
+    [[ "$err" == *"CODEO_TEST_TIMEOUT"* ]] || fail "CODEO_TEST_TIMEOUT='$bad_tmo' should name the variable, got '$err'"
+done
+
+# shellcheck disable=SC1091  # the fixture is not followed without -x
+source "$repo_root/tests/fixtures/sleep-ledger.sh"
+tmo_sleep_bin="$scratch/tmo-sleep-bin"
+tmo_ledger="$scratch/tmo-sleep.ledger"
+sleep_ledger_install "$tmo_sleep_bin" "$tmo_ledger"
+cat > "$scratch/tests/hang.test.sh" <<'HANG'
+#!/usr/bin/env bash
+echo "about to hang"
+sleep 60 &
+wait
+HANG
+t0=$(date +%s)
+rc=0
+out=$(PATH="$tmo_sleep_bin:$PATH" CODEO_TEST_TIMEOUT=2 CODEO_TEST_PROGRESS=1 bash "$runner" hang 2>&1) || rc=$?
+elapsed=$(( $(date +%s) - t0 ))
+[[ "$rc" -ne 0 ]] || fail "timed-out test should exit non-zero"
+(( elapsed < 15 )) || fail "timed-out test took ${elapsed}s (expected near 2s): $out"
+[[ "$out" == *"=== FAIL: hang.test.sh"* ]] || fail "timed-out test should appear under FAIL header: $out"
+[[ "$out" == *"timed out after 2s"* ]] || fail "timed-out test should print timeout diagnostic: $out"
+[[ "$out" == *"failed: hang.test.sh"* ]] || fail "timed-out test should appear in failed summary: $out"
+[[ "$out" =~ \[1/1\]\ hang\.test\.sh\ FAIL\ \([0-9]+s\) ]] || fail "timed-out test should keep FAIL progress format: $out"
+sleep 1
+left=$(sleep_ledger_left "$tmo_ledger")
+[[ "$left" -eq 0 ]] || fail "timed-out test left $left sleep process(es) behind"
+
+# Same timeout behavior without timeout or gtimeout on PATH (pure-bash watchdog fallback).
+: > "$tmo_ledger"
+nobin_tmo=$(path_without "$scratch/no-timeouts-run" timeout gtimeout)
+t0=$(date +%s)
+rc=0
+out=$(PATH="$tmo_sleep_bin:$nobin_tmo" CODEO_TEST_TIMEOUT=2 bash "$runner" hang 2>&1) || rc=$?
+elapsed=$(( $(date +%s) - t0 ))
+[[ "$rc" -ne 0 ]] || fail "timed-out test without timeout binary should exit non-zero"
+(( elapsed < 15 )) || fail "timed-out test without timeout binary took ${elapsed}s: $out"
+[[ "$out" == *"timed out after 2s"* ]] || fail "timed-out test without timeout binary missing diagnostic: $out"
+sleep 1
+left=$(sleep_ledger_left "$tmo_ledger")
+[[ "$left" -eq 0 ]] || fail "timed-out test without timeout binary left $left sleep process(es) behind"
+rm -f "$scratch/tests/hang.test.sh"
 
 echo "all cases passed"
