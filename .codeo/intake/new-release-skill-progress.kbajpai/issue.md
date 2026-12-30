@@ -19,6 +19,7 @@ Request, in the engineer's words: "codeo:release does not shows progress; can we
 **Options:** the skill only (recommended) · the host terminal only · both.
 
 **Answer:**
+`codeo release` on a host terminal. "It has been stuck for more that 15 minutes".
 
 ### Q2 — What should count as fixed in the skill?
 
@@ -26,6 +27,7 @@ Request, in the engineer's words: "codeo:release does not shows progress; can we
 **Options:** the engineer sees each step start and finish, with elapsed time, while the release is still running, including the gate step (recommended) · the step lines only need to be in the output at the end.
 
 **Answer:**
+Each step's start and finish seen live, with elapsed time, including the gate.
 
 ### Q3 — Only `/codeo:release`, or every skill that runs a slow script?
 
@@ -33,8 +35,19 @@ Request, in the engineer's words: "codeo:release does not shows progress; can we
 **Options:** `/codeo:release` only, others as a follow-up (recommended) · all skills with slow scripts.
 
 **Answer:**
+The release flow only; other skills as a follow-up.
+
+### Q4 — What did the stuck run last show, and what was it running?
+
+**Why it matters:** decides whether the issue is only missing progress or also a hang with a cause to fix.
+**Options:** paste the last lines of the terminal, the process list and the step logs.
+
+**Answer:**
 
 ## Notes
+
+- 2026-12-30T02:21Z, read from GitHub during the stuck run: no open release PR and no `release/*` or `chore/pin-sha-*` branch on origin; latest release v1.13.2. So that run had not pushed, and the gate had not started.
+- `release.sh` sends the output of pins (`pins.log`), docs check (`docs.log`) and prepare (`prepare.log`) to files under `${TMPDIR:-/tmp}/codeo-release-run.*`, so a slow or blocked command there shows nothing of its own.
 
 Evidence, at main abf0ea5e:
 
@@ -53,3 +66,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-30 — Q1-Q3 raised · cost: codeo 1.13.2 · 1m · opus-5-6 123k in + 497k cached / 5k out
+- 2026-12-30 — Q1-Q3 answered, Q4 raised · cost: codeo 1.13.2 · 8m · opus-5-6 124k in + 639k cached / 5k out · sonnet-5-6 139k in + 466k cached / 4k out
