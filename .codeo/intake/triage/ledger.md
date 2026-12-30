@@ -1597,3 +1597,16 @@
 | `issue:733` | Filed 2026-12-30 from triage | ready | 2026-12-30 |
 | `issue:734` | Filed 2026-12-30 from triage | ready | 2026-12-30 |
 | `issue:735` | Filed 2026-12-30 from triage | ready | 2026-12-30 |
+| `qc:734:git-env-local-config` | tests/git-env.test.sh control fails when repo-local .git/config sets user.name | filed #739 | 2026-12-30 |
+| `qc:734:release-runner-hash-collision` | tests/release-runner.test.sh flakes on 901 substring in generated commit hashes | filed #739 | 2026-12-30 |
+| `implement:735:plugin-sha-required-docs` | docs/troubleshooting.md, docs/skills.md, and doctor.sh comment still describe plugin.sha as optional | filed #740 | 2026-12-30 |
+| `implement:735:doctor-row-inventory` | docs/skills.md doctor row inventory and check counts omit nine checks | filed #740 | 2026-12-30 |
+| `implement:735:troubleshooting-warning-cases` | docs/troubleshooting.md and docs/skills.md omit warning cases for image, host-service, git-identity, and commit-signing | filed #740 | 2026-12-30 |
+| `qc:735:F1` | docs/skills.md ruleset warning entry omits gate-mode scope on two conditions | filed #740 | 2026-12-30 |
+| `qc:735:F2` | CONTRIBUTING.md SSH guard exceptions omit unsetting GIT_SSH_COMMAND alone | dismissed — minor wording note | 2026-12-30 |
+| `qc:734:F1` | Empty exported GIT_SSH_COMMAND with core.sshCommand set | dismissed — matches plain git behavior | 2026-12-30 |
+| `implement:734:git-ssh-and-core-sshcommand-test` | No dedicated test for GIT_SSH combined with core.sshCommand | dismissed — minor test-coverage note | 2026-12-30 |
+| `issue:739` | Filed 2026-12-30 from triage (Q1-Q2) | ready | 2026-12-30 |
+| `issue:740` | Filed 2026-12-30 from triage (Q3-Q6) | ready | 2026-12-30 |
+| `scan:734` | every item decided | scanned | 2026-12-30 |
+| `scan:735` | every item decided | scanned | 2026-12-30 |
