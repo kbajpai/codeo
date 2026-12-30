@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is graded: back to `/codeo:implement` for F1, a test-only fix.
+Round 2 is clear. Next: `/codeo:close`. The `mac` suite has not run; the merge gate runs it.
 
 ## Questions
 
@@ -89,7 +89,56 @@ plan). Its verdict was "with fixes"; it found no Critical defect in `lib/ui.sh`.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-30
+
+Graded base: 8443b60dcc5d6e584153c216af8453a624e1eb38
+
+**Scope.** `sync-main.sh --abort-on-conflict`: the branch already contains `origin/main`.
+`overlap.sh` and `overlap.sh --outside`: nothing. `scope.sh origin/main HEAD`:
+`suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`.
+
+**Build.** Each suite's `build` command is `true`; all four exited 0.
+
+**Suites.**
+
+| Suite | Command | Result |
+|---|---|---|
+| containers | `bash scripts/containers.sh --check` | rc=0, 22 `containers: ok` lines |
+| shellcheck | `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | rc=0, no output |
+| tests | `bash tests/run.sh` | rc=0, `all cases passed` |
+| mac | `bash tests/mac-check.sh` | **not run**: its runner is `macos` and this is a Linux container. `gate.macMode` is `required`, so the merge gate runs it |
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A test with a spinner that ignores `SIGTERM` shows `ui_spin_stop` returning, and fails on today's `lib/ui.sh` | met | `t_ui_spin_stop_returns_when_term_is_dropped`: passes on the branch; against `origin/main`'s `lib/ui.sh` it reports `ui_spin_stop did not return` in both modes |
+| After `ui_spin_stop`, the spinner and its `sleep` child are gone | met | the same case. With the child kill removed it reports `sleep-tick: process 4067769 survived ui_spin_stop` |
+| The existing test suites pass | not yet checkable — `mac` runs at the merge gate | the three Linux suites above passed |
+
+**Documentation.** `docs/gate.md:267` and `docs/review-engine.md:346` describe the spinner's look and
+cursor restore, which are unchanged. No page describes the stop signal or the tick.
+`changelog.d/733.md` matches the code, apart from F2's case.
+
+**Review** (independent reviewer on `opus`, given the criteria and the diff without `.codeo/` or the
+plan): ready to merge, no Critical or Important finding.
+
+**Findings.**
+
+- F1 (blocking in round 1) — fixed by `db12e3fe`.
+- F3 and F4 (round 1) — fixed by `db12e3fe`.
+- **F2 — non-blocking — `/codeo:plan`'s.** Carried from round 1: without `pgrep`, on the sleep tick,
+  one `sleep` outlives the stop by up to one tick. The plan accepts it.
+- **F5 — non-blocking — `/codeo:implement`'s.** `tests/ui.test.sh:370`: if the spinner draws no frame,
+  the `grep … | wc -l` assignment exits the file under `set -euo pipefail` before the `fail` line. It
+  cannot pass falsely; only the message and the later cases are lost.
+
+**Not run.** Real Bash 3.2, macOS/BSD and a real Bash 5.2 signal loss.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-30 — Q1 raised (overlap with #735) · cost: codeo 1.14.0 · 0m · opus-5-6 242k in + 279k cached / 2k out · time: model 0m06s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m24s · on linux-x86_64
 - 2026-12-30 — round 1: back to implement (F1) · cost: codeo 1.14.0 · 13m · opus-5-6 324k in + 1.2M cached / 15k out · sonnet-5-6 49k in + 2.2M cached / 11k out · time: model 7m30s · tools 0m30s · network 0m13s · engineer 4m34s · idle 0m00s · wall 12m47s · on linux-x86_64
+- 2026-12-30 — round 2: clear · cost: codeo 1.14.0 · 11m · opus-5-6 414k in + 1.2M cached / 14k out · sonnet-5-6 33k in + 1M cached / 3k out · time: model 10m44s · tools 0m30s · network 0m04s · engineer 0m00s · idle 0m00s · wall 11m18s · on linux-x86_64
