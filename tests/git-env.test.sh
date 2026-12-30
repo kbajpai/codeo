@@ -65,27 +65,34 @@ CFG
 
 t_helper_scrubs_caller_git_config_env() {
     local d="$scratch/helper"
+    rm -rf "$d"
     mkdir -p "$d"
     make_hostile_configs "$d"
+    local ceiling
+    ceiling=$(cd "$scratch" && pwd -P)
 
     # Negative control: without tests/git-env.sh, hostile GIT_CONFIG_GLOBAL / COUNT / PARAMETERS leak into git.
+    # Run from $d with GIT_CEILING_DIRECTORIES so repo-local .git/config in the caller's cwd cannot shadow GIT_CONFIG_GLOBAL.
     local ctrl_global ctrl_count ctrl_param
     ctrl_global=$(
-        env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS \
+        cd "$d" && GIT_CEILING_DIRECTORIES="$ceiling" \
+            env -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS \
             GIT_CONFIG_GLOBAL="$d/hostile-global.gitconfig" GIT_CONFIG_NOSYSTEM=1 \
             git config --get user.name 2>/dev/null || true
     )
     [[ "$ctrl_global" == "Hostile Global" ]] || fail "control failed: hostile GIT_CONFIG_GLOBAL did not take effect (got '$ctrl_global')"
 
     ctrl_count=$(
-        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        cd "$d" && GIT_CEILING_DIRECTORIES="$ceiling" \
+            GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
             GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0="Count Hostile" \
             git config --get user.name 2>/dev/null || true
     )
     [[ "$ctrl_count" == "Count Hostile" ]] || fail "control failed: GIT_CONFIG_COUNT did not take effect (got '$ctrl_count')"
 
     ctrl_param=$(
-        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        cd "$d" && GIT_CEILING_DIRECTORIES="$ceiling" \
+            GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
             GIT_CONFIG_PARAMETERS="'init.defaultBranch=param-branch'" \
             git config --get init.defaultBranch 2>/dev/null || true
     )
@@ -286,8 +293,26 @@ t_mac_check_and_gnu_free_cover_git_env() {
     grep -Eq '^macos_tests=\(.*([[:space:]]|\()git-env([[:space:]]|\))' "$repo/tests/gnu-free.test.sh" || fail "tests/gnu-free.test.sh macos_tests does not include git-env"
 }
 
+t_helper_passes_from_repo_with_local_config() {
+    local d="$scratch/local-cfg-repo"
+    mkdir -p "$d/repo" "$d/sub-scratch"
+    git init -q -b main "$d/repo"
+    git -C "$d/repo" config --local user.name "Local Repo User"
+    git -C "$d/repo" config --local init.defaultBranch "local-repo-branch"
+
+    local before=$failures out rc=0
+    out=$(
+        cd "$d/repo"
+        scratch="$d/sub-scratch"
+        t_helper_scrubs_caller_git_config_env
+        exit $((failures - before))
+    ) 2>&1 || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "t_helper_scrubs_caller_git_config_env failed when run inside a repo with local config (rc=$rc): $out"
+}
+
 cases=(
     t_helper_scrubs_caller_git_config_env
+    t_helper_passes_from_repo_with_local_config
     t_home_gitconfig_ignored_unless_opted_in
     t_run_sh_isolates_caller_git_config_env
     t_every_test_file_sources_git_env
