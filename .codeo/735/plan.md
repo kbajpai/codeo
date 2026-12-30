@@ -58,6 +58,15 @@ proceed and coordinate ("go with both").
 - Follow-up issue to file: the `## doctor` row inventory and check counts in `docs/skills.md` are out of date; the paragraph does not describe `commit-signing`, `secret-scanning`, `team-config`, `team-org-2fa`, `team-members`, `team-token-scopes`, `team-codeowners`, `qc-config` or `home-guard`. The engineer asked for it to be filed separately (Q1). `/codeo:issue` refuses in this checkout (role `issue:735`), so it is filed from a home checkout.
 - Follow-up issue to file: `docs/troubleshooting.md` (**plugin-allow.**) and `docs/skills.md` (`## doctor`) treat `plugin.sha` as optional ("when set", "counts as unset", "remove the key"), while `scripts/doctor.sh` fails `plugin-allow` with `plugin.sha is required when plugin.ref is set`.
 
+### Footprint
+
+```
+files:      CONTRIBUTING.md, docs/skills.md, docs/troubleshooting.md, changelog.d/**, docs/plans/735-doctor-warning-rows.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #734 — docs/troubleshooting.md (Q3); beside #733 — glob:changelog.d/** (Q4); beside #734 — glob:changelog.d/** (Q4)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
