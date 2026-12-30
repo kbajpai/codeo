@@ -240,14 +240,15 @@ case "\$1" in
                 *) shift ;;
             esac
         done
+        real_src=\$(cd "\$src" && pwd -P)
         mapped=()
         for kv in "\${env_args[@]}"; do
             k=\${kv%%=*}; v=\${kv#*=}
-            if [[ -n \$dst && \$v == "\$dst" ]]; then v=\$src; fi
+            if [[ -n \$dst && \$v == "\$dst" ]]; then v=\$real_src; fi
             mapped+=("\$k=\$v")
         done
-        cd "\$src" && env -i PATH="\$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-            GIT_CEILING_DIRECTORIES="\${src%/*}" GIT_TEST_ASSUME_DIFFERENT_OWNER=1 \
+        cd "\$real_src" && env -i PATH="\$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+            GIT_CEILING_DIRECTORIES="\${real_src%/*}" GIT_TEST_ASSUME_DIFFERENT_OWNER=1 \
             "\${mapped[@]}" git status --porcelain
         exit \$?
         ;;
