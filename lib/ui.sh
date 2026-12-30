@@ -163,7 +163,7 @@ ui_spin_start() {
             # read fails at once, and the loop would spin without it.
             rr=0
             if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
-                read -r -t "$tick" _ <> <(:) 2>/dev/null || rr=$?
+                read -r -t "$tick" _ 2>/dev/null <> <(:) || rr=$?
             fi
             if ((rr <= 128)); then
                 command -v sleep >/dev/null 2>&1 || exit 0

@@ -326,6 +326,19 @@ DRV
     ((frames >= 2 && frames < 30)) || fail "expected 2..29 spinner frames in 0.5 s, got $frames"
 }
 
+t_ui_spin_tick_refused_open_is_silent() {
+    local line err
+    # Linux cannot be made to refuse <> <(:), so run the source line with an unopenable path in its place.
+    line=$(grep -E '^[[:space:]]*read -r -t "\$tick"' "$repo/lib/ui.sh" || true)
+    [[ "$line" == *'<(:)'* ]] || {
+        fail "tick read line not found in lib/ui.sh"
+        return 0
+    }
+    line=${line/'<(:)'/"$scratch/no-such-dir/fifo"}
+    err=$("$bash_abs" -c "tick=1; rr=0; $line; ((rr > 0 && rr <= 128))" 2>&1) || fail "refused open was not reported in rr"
+    [[ -z "$err" ]] || fail "refused open wrote to stderr: $err"
+}
+
 t_ui_nontty_clean_and_progress_flags() {
     local d="$scratch/nontty"
     mkdir -p "$d"
@@ -649,6 +662,7 @@ cases=(
     t_ui_tty_signals_restore_cursor_and_reap_spinner
     t_ui_spin_stop_returns_when_term_is_dropped
     t_ui_spin_tick_waits_when_read_cannot
+    t_ui_spin_tick_refused_open_is_silent
     t_ui_nontty_clean_and_progress_flags
     t_codeo_serve_live_progress_and_stdout_exit
     t_codeo_container_step_counter_and_summary
