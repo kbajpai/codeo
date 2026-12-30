@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 built: both plan tasks committed. Next: `/codeo:qc`.
+Round 2: `main` with #735 merged in and the docs conflict resolved. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -45,6 +45,16 @@ Built both tasks of `docs/plans/2026-12-30-734-doctor-plugin-allow-core-sshcomma
 
 **Review notes, not acted on (both minor).** The new troubleshooting sentence is slightly broad: a failed lookup against a local-path or `file://` origin is a ❌, not ⚠️, and 20 seconds is the default limit. `GIT_SSH` together with `core.sshCommand` has no test of its own.
 
+### Round 2 — 2026-12-30
+(after qc.md Q1: sequenced after #735, which merged as PR #736)
+
+Merged `origin/main` (`29754f8a`). One conflict, `docs/troubleshooting.md`, in the one-line **plugin-allow** paragraph: kept #735's text (the two `cannot verify` rows and the `<default-branch>` wording) and added this branch's SSH-command sentences. Dropped this branch's closing sentence about the ⚠️ row, which #735 now covers precisely; the 20-second limit reads "by default". That also settles the round 1 note that the sentence was too broad.
+
+**Also changed on main, re-checked.** `CONTRIBUTING.md` and `docs/skills.md` merged cleanly; this branch changes neither.
+
+**Checks on the merged tree.** `tests/doctor-3.test.sh` and `tests/links.test.sh` pass. Every suite's `build` command is `true`. No shared environment, so nothing was deployed. The full suites are `/codeo:qc`'s.
+
 ## Log
 
 - 2026-12-30 — built tasks 1-2 (90687ed2, 513e384a) · cost: codeo 1.14.0 · 29m · sonnet-5-6 328k in + 5.5M cached / 30k out · time: model 27m46s · tools 0m09s · network 0m03s · engineer 1m10s · idle 0m00s · wall 29m08s · on linux-aarch64
+- 2026-12-30 — round 2: merged main, resolved docs/troubleshooting.md · cost: codeo 1.14.0 · 4m · sonnet-5-6 34k in + 1.6M cached / 4k out · time: model 0m29s · tools 3m20s · network 0m08s · engineer 0m00s · idle 0m00s · wall 3m57s · on linux-aarch64
