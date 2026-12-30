@@ -6,10 +6,11 @@ exactly these steps.
 For routine `vX.Y.Z` releases of this repository, run `/codeo:release` (in a host home-checkout session) or `codeo release` (from the host shell). Both share `scripts/release.sh` and automate the full pipeline without requiring a GitHub release issue: inspecting `changelog.d/` and recommending a version bump, refreshing docs and man pages (via `/codeo:docs` in the skill, or `tools/man-embed.sh --check` and `scripts/containers.sh --check` in the CLI, skippable with `--skip-docs`), refreshing image pins (`--skip-pins` skips), running `tools/release.sh prepare`, opening the `release/vX.Y.Z` PR, validating it with `codeo gate run <PR> --no-merge`, pausing once for explicit interactive engineer approval after displaying the full summary (PR URL, gate results, release notes, and `SHA256SUMS`), and then merging (with status-check propagation retry), running `tools/release.sh publish --verified-tree` from the merged commit, verifying the tag/release/raw assets, automatically opening, gating (`codeo gate run <PR> --no-merge`), and merging the follow-up `chore/pin-sha-vX.Y.Z` PR (via `tools/release.sh pin-sha`) under that same single approval so `plugin.sha` on `main` equals the tag's commit without bypassing the gate or branch rules, cleaning up, and handing off the GitHub Wiki refresh (when `wiki.publish` is `true` and `--skip-docs` was not passed: `codeo release` prints to run `/codeo:docs wiki`, and `/codeo:release` runs it). If the post-publish pin PR fails to open, pass the gate, or merge, `codeo release` exits non-zero without reporting completion and names `codeo release vX.Y.Z` to finish; re-running it resumes and merges the pin PR without republishing. In non-TTY agent sessions (`/codeo:release`), `--prepare-only` runs through gate validation and prints the full summary before handing off the interactive `codeo release <vX.Y.Z>` approval step to the engineer's host terminal. Inside a dev container, both refuse to publish and print the release preview (`--preview`) along with the host `codeo release` command. Pass `--dry-run` to run prepare and local gate checks without pushing, merging, or publishing.
 
 Rulesets come after the first push: a pull-request rule on the default branch would otherwise block
-the very push that creates it. The default-branch ruleset lets a repository admin (role id 5) bypass
-it in `pull_request` mode only, in both gate modes, so the owner's own change still goes through a pull request. Under `gate.mode`
-`github` it also requires an approving review, and with one collaborator the owner cannot approve their own pull request, so every
-merge by the owner is a recorded bypass of the review rule. `main-checks` and `codeo-gate` have no bypass actor. The
+the very push that creates it. The default-branch ruleset requires an approving review and
+code-owner review, and lets a repository admin (role id 5) bypass it in `pull_request` mode only,
+in both gate modes, so the owner's own change still goes through a pull request; with one
+collaborator the owner cannot approve their own pull request, so every merge by the owner is a
+recorded bypass of the review rule. `main-checks` and `codeo-gate` have no bypass actor. The
 issue-branch and tag rulesets let the admin bypass them always, so they constrain other people and
 accidents, not the owner.
 
@@ -39,9 +40,9 @@ row.
    git push -u origin main
    ```
 
-4. Apply the rulesets. `.github/CODEOWNERS` must be on `main` first, because under `gate.mode`
-   `github` the default-branch ruleset requires code-owner review and a path no file owns is not
-   reviewed. The five rulesets are the JSON files under `.github/rulesets/`; the script creates each
+4. Apply the rulesets. `.github/CODEOWNERS` must be on `main` first, because the default-branch
+   ruleset requires code-owner review and a path no file owns is not reviewed. The five rulesets are
+   the JSON files under `.github/rulesets/`; the script creates each
    one that is missing and updates each one that exists. `apply` and `check` follow the committed
    `gate.mode` of the `.codeo/config.json` in the checkout they run from, never a person's own
    setting, so run them from an up-to-date `main`. `apply` stops at the first failed write.
@@ -53,14 +54,10 @@ row.
    `local`; where they already exist, leave them as they are.
 
    ```bash
-   for f in issue-branches release-tags; do
+   for f in default-branch issue-branches release-tags; do
      gh api -X POST repos/kbajpai/codeo/rulesets --input ".github/rulesets/$f.json"
    done
    jq '.enforcement = "disabled"' .github/rulesets/main-checks.json |
-     gh api -X POST repos/kbajpai/codeo/rulesets --input -
-   jq '(.rules[] | select(.type == "pull_request") | .parameters) |=
-       (.required_approving_review_count = 0 | .require_code_owner_review = false)' \
-     .github/rulesets/default-branch.json |
      gh api -X POST repos/kbajpai/codeo/rulesets --input -
    ```
 
@@ -71,8 +68,8 @@ row.
    ```
 
    - `default branch: PR only, no force-push, no delete` (`default-branch.json`): a pull request with
-     an approving review and code-owner review (under `local`, 0 approvals and no code-owner review),
-     no force-push, no deletion; the admin role bypasses it in `pull_request` mode only.
+     an approving review and code-owner review, no force-push, no deletion; the admin role bypasses
+     it in `pull_request` mode only.
    - `main-checks` (`main-checks.json`): the default branch requires `tests` and `qc-verdict` from
      GitHub Actions, no force-push, no deletion; nobody bypasses it. Active under `github`, disabled
      under `local`.
