@@ -158,6 +158,77 @@ SSH
     grep -qF '| plugin-allow | ⚠️ | cannot verify, default branch lookup on origin timed out |' <<<"$out" || fail "expected timed-out unverified row without timeout binary: $out"
 }
 
+doctor_plugin_allow_lookup_runs_core_sshcommand() {
+    local pty_run="" t0 elapsed nobin saved=$PATH
+    # shellcheck source=portable-helpers.sh
+    source "$plugin_root/tests/portable-helpers.sh"
+    if command -v script >/dev/null 2>&1; then
+        pty_run="$work/pty-run-cs.sh"
+        make_pty_run "$pty_run" "$(command -v bash)"
+    fi
+    rm -rf "$work/cs-bin"; mkdir -p "$work/cs-bin"
+    rm -f "$work/cs-plain.log" "$work/cs-cfg.log" "$work/cs-env.log"
+    # A plain `ssh` first on PATH: doctor's own default would run this one, never the real ssh.
+    printf '#!/usr/bin/env bash\necho ran >>"%s"\nexit 255\n' "$work/cs-plain.log" >"$work/cs-bin/ssh"
+    printf '#!/usr/bin/env bash\necho ran >>"%s"\nexit 255\n' "$work/cs-cfg.log" >"$work/cs-cfg-ssh.sh"
+    printf '#!/usr/bin/env bash\necho ran >>"%s"\nexit 255\n' "$work/cs-env.log" >"$work/cs-env-ssh.sh"
+    cat >"$work/cs-hang-ssh.sh" <<'SSH'
+#!/usr/bin/env bash
+read -r _ </dev/tty || true
+sleep 30
+SSH
+    chmod +x "$work/cs-bin/ssh" "$work/cs-cfg-ssh.sh" "$work/cs-env-ssh.sh" "$work/cs-hang-ssh.sh"
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    git remote add origin git@example.invalid:acme/widgets.git
+    origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' sync_origin
+
+    # 1. core.sshCommand set, neither variable set: the configured command runs, plain ssh does not.
+    git config core.sshCommand "'$work/cs-cfg-ssh.sh'"
+    rc=0
+    out=$(PATH="$work/cs-bin:$PATH" env -u GIT_SSH -u GIT_SSH_COMMAND bash "$script" --markdown 2>&1) || rc=$?
+    [[ -s $work/cs-cfg.log ]] || fail "core.sshCommand was not run for the lookup: $out"
+    [[ ! -e $work/cs-plain.log ]] || fail "plain ssh ran although core.sshCommand is set: $out"
+    [[ $rc -eq 0 ]] || fail "unanswered lookup should not fail doctor (rc=$rc): $out"
+    grep -qF '| plugin-allow | ⚠️ | cannot verify, origin did not answer default branch lookup |' <<<"$out" || fail "expected unanswered unverified row: $out"
+
+    # 2. GIT_SSH_COMMAND exported as well: git's precedence stands, doctor adds nothing.
+    rm -f "$work/cs-cfg.log"
+    rc=0
+    out=$(PATH="$work/cs-bin:$PATH" env -u GIT_SSH GIT_SSH_COMMAND="'$work/cs-env-ssh.sh'" bash "$script" --markdown 2>&1) || rc=$?
+    [[ -s $work/cs-env.log ]] || fail "GIT_SSH_COMMAND was not run: $out"
+    [[ ! -e $work/cs-cfg.log && ! -e $work/cs-plain.log ]] || fail "another ssh ran beside GIT_SSH_COMMAND: $out"
+
+    # 3. A configured command that reads the terminal and hangs: ended at the limit, reported unverified.
+    git config core.sshCommand "'$work/cs-hang-ssh.sh'"
+    t0=$(date +%s)
+    rc=0
+    if [[ -n $pty_run ]]; then
+        "$pty_run" "$work/cs-pty-hang.out" "env -u GIT_SSH -u GIT_SSH_COMMAND PATH='$work/cs-bin:$PATH' CODEO_DOCTOR_LSREMOTE_TIMEOUT=2 CODEO_PROGRESS=0 bash '$script' --markdown" >/dev/null 2>&1 || rc=$?
+        out=$(tr -d '\r' <"$work/cs-pty-hang.out")
+    else
+        out=$(PATH="$work/cs-bin:$PATH" env -u GIT_SSH -u GIT_SSH_COMMAND CODEO_DOCTOR_LSREMOTE_TIMEOUT=2 bash "$script" --markdown 2>&1) || rc=$?
+    fi
+    elapsed=$(( $(date +%s) - t0 ))
+    (( elapsed < 15 )) || fail "hanging core.sshCommand took ${elapsed}s (expected timeout near 2s): $out"
+    [[ $rc -eq 0 ]] || fail "timed-out lookup should not fail doctor (rc=$rc): $out"
+    grep -qF '| plugin-allow | ⚠️ | cannot verify, default branch lookup on origin timed out |' <<<"$out" || fail "expected timed-out unverified row: $out"
+
+    # 4. The same without timeout/gtimeout on PATH: codeo_run_bounded still ends it.
+    nobin=$(path_without "$work/no-timeouts-cs-hang" timeout gtimeout)
+    t0=$(date +%s)
+    rc=0
+    out=$(PATH="$work/cs-bin:$nobin" env -u GIT_SSH -u GIT_SSH_COMMAND CODEO_DOCTOR_LSREMOTE_TIMEOUT=2 bash "$script" --markdown 2>&1) || rc=$?
+    elapsed=$(( $(date +%s) - t0 ))
+    PATH=$saved
+    git config --unset core.sshCommand
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    (( elapsed < 15 )) || fail "hanging core.sshCommand without a timeout binary took ${elapsed}s: $out"
+    [[ $rc -eq 0 ]] || fail "timed-out lookup without a timeout binary should not fail doctor (rc=$rc): $out"
+    grep -qF '| plugin-allow | ⚠️ | cannot verify, default branch lookup on origin timed out |' <<<"$out" || fail "expected timed-out unverified row without a timeout binary: $out"
+    [[ ! -e $work/cs-plain.log ]] || fail "plain ssh ran in a hang case: $out"
+}
+
 doctor_plugin_allow_fails_a_malformed_plugin_sha() {
     local s
     for s in short AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; do
@@ -1482,6 +1553,7 @@ cases=(
     doctor_bounds_prefer_timeout
     doctor_plugin_allow_fails_when_origin_cannot_say
     doctor_plugin_allow_unverified_when_ssh_prompts_or_hangs
+    doctor_plugin_allow_lookup_runs_core_sshcommand
     doctor_plugin_allow_fails_a_malformed_plugin_sha
     doctor_plugin_allow_gives_the_verdicts_in_the_shared_table
     doctor_markdown_prints_one_row_per_check
