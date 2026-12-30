@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Q1-Q5 are answered. The draft is at `.codeo/745/plan-draft.md` (not committed) and waits for the engineer's approval; then it is written under `docs/plans/`, the footprint is checked and the outcome written.
+Approved and written at `docs/plans/2026-12-30-update-pool-workers-745.md`, unstaged for the engineer to commit. No overlap and no lock. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -84,6 +84,20 @@ Assumed unless you object, each recorded as a decision in the plan:
 - No wiki module is configured, so no wiki page is named.
 - 2026-12-30 — engineer accepted every assumption above. Added: the remote command puts `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` on the worker's `PATH`, so a macOS worker (`studio.lan`) finds `codeo`, Homebrew bash 4.3+ and `flock` under non-interactive SSH.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-30-update-pool-workers-745.md` (an executable plan, four tasks, one pull request; no separate reference doc). Approved by the engineer, 2026-12-30.
+
+Decisions:
+- The controller runs each worker's own `codeo update --version <tag>` over the engineer's SSH login, one at a time (Q1, Q2). Rejected: pushing files with `scp`; parallel runs.
+- A failed CLI update on the controller stops before any worker; a failed plugin sync does not (Q2).
+- `--check` runs each worker's own `--check`; a failure (1) beats would-change (100) (Q3, Q4). Plain `--check` sends the latest release tag; only `--host <worker>` without `--version` sends the installed version.
+- One line per worker and a summary (Q5).
+- The remote `PATH` adds `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; `codeo serve env` is read too.
+- `CODEO_UPDATE_REMOTE=1` stops recursion; `--host <worker>` refuses under `CODEO_RAW_URL`.
+
+Documentation the plan changes: `codeo.1`, `codeo help update`, `docs/updating.md`, `.devcontainer/README.md`, `changelog.d/745.md`. Intake left nothing open.
+
 ### Footprint
 
 ```
@@ -93,10 +107,7 @@ exclusive: none
 sequenced: none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 - 2026-12-30 — Q1-Q5 raised · cost: codeo 1.14.1 · 2m · fable-5-2 96k in + 632k cached / 9k out · time: model 1m30s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
 - 2026-12-30 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 151k in + 1.2M cached / 23k out · time: model 4m06s · tools 0m06s · network 0m03s · engineer 1m33s · idle 0m00s · wall 5m48s · on linux-x86_64
+- 2026-12-30 — planned: docs/plans/2026-12-30-update-pool-workers-745.md · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 165k in + 1.7M cached / 25k out · time: model 4m26s · tools 0m08s · network 0m07s · engineer 1m47s · idle 0m00s · wall 6m28s · on linux-x86_64
