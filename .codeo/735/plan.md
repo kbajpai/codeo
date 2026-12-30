@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered. The draft plan (`.codeo/735/plan-draft.md`, not committed) awaits the engineer's approval.
+Plan approved and saved at `docs/plans/735-doctor-warning-rows.md`, not committed. Ready for `/codeo:implement` once it is reviewed and committed.
 
 ## Questions
 
@@ -49,6 +49,14 @@ proceed and coordinate ("go with both").
 **Answer:**
 proceed and coordinate ("go with both").
 
+### Q5 — Do the Q3 and Q4 answers cover #734's `glob:docs/troubleshooting.md` and `glob:changelog.d/734.md`?
+
+**Why it matters:** `overlap.sh` prints these two spellings for #734 (`fix/734-fix-doctor-plugin-allow-lookup`, assignee `kbajpai`). They are the overlaps of Q3 and Q4.
+**Options:** proceed and coordinate, as in Q3 and Q4 · decide again.
+
+**Answer:**
+proceed and coordinate. Carried over by the plan step from the engineer's answer to Q3 and Q4 ("go with both"); not asked again.
+
 ## Notes
 
 - `docs/skills.md` already says `plugin-allow` is ⚠️ when `origin`'s default branch lookup timed out or did not answer; only `docs/troubleshooting.md` lacks it (`scripts/doctor.sh:571`, `:575`).
@@ -58,21 +66,27 @@ proceed and coordinate ("go with both").
 - Follow-up issue to file: the `## doctor` row inventory and check counts in `docs/skills.md` are out of date; the paragraph does not describe `commit-signing`, `secret-scanning`, `team-config`, `team-org-2fa`, `team-members`, `team-token-scopes`, `team-codeowners`, `qc-config` or `home-guard`. The engineer asked for it to be filed separately (Q1). `/codeo:issue` refuses in this checkout (role `issue:735`), so it is filed from a home checkout.
 - Follow-up issue to file: `docs/troubleshooting.md` (**plugin-allow.**) and `docs/skills.md` (`## doctor`) treat `plugin.sha` as optional ("when set", "counts as unset", "remove the key"), while `scripts/doctor.sh` fails `plugin-allow` with `plugin.sha is required when plugin.ref is set`.
 
+## Outcome
+
+- **Plan file:** `docs/plans/735-doctor-warning-rows.md`
+- **Shape:** scoped, executable plan under `docs/plans/`, two tasks. Approved by the engineer.
+- **Decisions:** add to the ⚠️ list only, pointing to `docs/troubleshooting.md` (Q1); complete the existing reasons for `ruleset-review`, `ruleset-bypass`, `host-service`, `image` and `git-identity` (Q2); proceed beside #733 and #734 (Q3-Q5).
+- **Rejected:** correcting the `## doctor` row inventory and counts in this change; waiting for #734.
+- **Documentation pages that change:** `docs/skills.md`, `docs/troubleshooting.md`, `CONTRIBUTING.md`; changelog fragment `changelog.d/735.md`. No wiki pages, no diagrams.
+- **To file later:** the two follow-ups under `## Notes`; no issue number exists for either.
+
 ### Footprint
 
 ```
 files:      CONTRIBUTING.md, docs/skills.md, docs/troubleshooting.md, changelog.d/**, docs/plans/735-doctor-warning-rows.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #734 — docs/troubleshooting.md (Q3); beside #733 — glob:changelog.d/** (Q4); beside #734 — glob:changelog.d/** (Q4)
+sequenced:  beside #734 — docs/troubleshooting.md (Q3); beside #733 — glob:changelog.d/** (Q4); beside #734 — glob:changelog.d/** (Q4, Q5)
 ```
-
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-30 — Q1-Q2 raised · cost: codeo 1.14.0 · 1m · fable-5-2 91k in + 933k cached / 7k out · time: model 1m07s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m11s · on macos-arm64
 - 2026-12-30 — Q3-Q4 raised; `/codeo:issue` refused by the role check, nothing filed · cost: codeo 1.14.0 · 19m · fable-5-2 97k in + 1.3M cached / 9k out · sonnet-5-6 143k in + 820k cached / 11k out · time: model 2m36s · tools 0m10s · network 0m22s · engineer 16m20s · idle 0m00s · wall 19m28s · on macos-arm64
 - 2026-12-30 — Q3-Q4 answered, draft presented for approval · cost: codeo 1.14.0 · 28m · fable-5-2 97k in + 1.3M cached / 9k out · sonnet-5-6 151k in + 1.3M cached / 16k out · time: model 3m04s · tools 0m10s · network 0m08s · engineer 25m07s · idle 0m00s · wall 28m29s · on macos-arm64
+- 2026-12-30 — planned: docs/plans/735-doctor-warning-rows.md · cost: codeo 1.14.0 · 29m · fable-5-2 97k in + 1.3M cached / 9k out · sonnet-5-6 154k in + 1.8M cached / 18k out · time: model 3m21s · tools 0m19s · network 0m15s · engineer 25m16s · idle 0m00s · wall 29m11s · on macos-arm64
