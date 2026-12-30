@@ -1,4 +1,4 @@
-# Issue Draft — new-docs-doctor-inventory-plugin-sha-warnings.kbajpai
+# Issue #740 — issue
 
 | | |
 |---|---|
@@ -99,8 +99,9 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — awaiting engineer approval at review gate._
+Filed as #740 (https://github.com/kbajpai/codeo/issues/740).
 
 ## Log
 
 - 2026-12-30 — drafted bundled docs issue from triage Q3–Q6; awaiting review gate approval
+- 2026-12-30 — filed as #740 (https://github.com/kbajpai/codeo/issues/740)
