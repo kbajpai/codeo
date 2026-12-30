@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 (gate failure): no code change so far. Waiting on Q2.
+Round 3 (gate failure): no code change. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -48,6 +48,7 @@ branch (through `/codeo:plan`) · hold #733 until the test is fixed under its ow
 **Suggested:** no code change. A repeat is unlikely, and the test fix belongs in its own issue.
 
 **Answer:**
+Go as recommended: no code change.
 
 ## Notes
 
@@ -104,9 +105,24 @@ beside #733.
 
 **Not run.** Real Bash 3.2, macOS/BSD, and the no-`pgrep` path on a system without it.
 
+### Round 3 — 2026-12-30
+(send-back from close.md round 2)
+
+**Built.** Nothing: the `mac` gate failure is not caused by this change (Q2, answered "no code
+change"). The evidence is under Q2.
+
+**Base.** `sync-main.sh`: the branch already contains `origin/main`. `overlap.sh`: nothing.
+
+**Documentation.** No page changes.
+
+**Build.** Each suite's `build` command is `true`; exit codes: containers=0 shellcheck=0 tests=0 mac=0.
+
+**Not run.** The failing case on macOS.
+
 ## Log
 
 - 2026-12-30 — Q1 raised · cost: codeo 1.14.0 · 0m · sonnet-5-6 19k in + 628k cached / 3k out · time: model 0m07s · tools 0m03s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m24s · on linux-x86_64
 - 2026-12-30 — built both plan tasks · cost: codeo 1.14.0 · 30m · sonnet-5-6 451k in + 11.1M cached / 59k out · time: model 29m35s · tools 0m09s · network 0m14s · engineer 0m10s · idle 0m00s · wall 30m08s · on linux-x86_64
 - 2026-12-30 — round 2: fixed qc F1, F3, F4 · cost: codeo 1.14.0 · 5m · sonnet-5-6 133k in + 2.6M cached / 14k out · time: model 5m10s · tools 0m03s · network 0m03s · engineer 0m00s · idle 0m00s · wall 5m16s · on linux-x86_64
 - 2026-12-30 — round 3 (close.md round 2): Q2 raised, no code change · cost: codeo 1.14.0 · 1m · sonnet-5-6 26k in + 1.5M cached / 6k out · time: model 0m45s · tools 0m36s · network 0m03s · engineer 0m00s · idle 0m00s · wall 1m24s · on linux-x86_64
+- 2026-12-30 — round 3: Q2 answered, no code change · cost: codeo 1.14.0 · 3m · sonnet-5-6 28k in + 2M cached / 8k out · time: model 0m57s · tools 0m36s · network 0m17s · engineer 1m09s · idle 0m00s · wall 2m59s · on linux-x86_64
