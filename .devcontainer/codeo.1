@@ -1,4 +1,4 @@
-.\" codeo-template: 139
+.\" codeo-template: 140
 .TH CODEO 1 "2026-12-28" "codeo 1.13.2" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -568,9 +568,12 @@ on a fallback controller \(em the default whenever workers exist, unless
 opted out with \fBcodeo serve set local \-\-active\fR or priority 10 or
 less) prefers matching primary workers ordered by priority (lower first;
 workers default to 10) and live load (normalized 1\-minute CPU load plus
-running container count), skipping unreachable or dual\-boot offline
-workers quickly and spilling over to \fBlocal\fR (fallback tier, default
-priority 100 when workers exist) with a notice only when no matching
+running container count), rotating equally loaded, same\-priority workers
+via a persisted round\-robin cursor (\fBpool\-pick.cursor\fR in the serve
+home for \fBcodeo\-pool.sh pick\fR), skipping unreachable or dual\-boot
+offline workers quickly, and spilling over to \fBlocal\fR (fallback tier,
+default priority 100 when workers exist) with a notice on stderr (shown
+by \fBcodeo go\fR even without \fB\-\-verbose\fR) only when no matching
 primary worker is available under its configured \fBmax_containers\fR
 and \fBmax_load\fR thresholds.
 Passing \fB\-\-host\fR \fIname\fR (including \fBlocal\fR) always targets
@@ -674,7 +677,9 @@ and adds \fBgate.queueLabel\fR via the GitHub REST API
 Removes \fBgate.queueLabel\fR via REST.
 .TP
 \fBstatus\fR
-Prints the effective settings, who holds the lock and what is queued.
+Prints the effective settings, who holds the lock (including the active
+Linux and macOS execution hosts and any controller fallback reason while
+tests run), and what is queued.
 .TP
 \fBsettings\fR
 Prints the effective \fBgate.*\fR settings, one key=value per line.

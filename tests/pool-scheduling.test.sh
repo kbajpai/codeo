@@ -469,6 +469,52 @@ CONF
     [[ "$rc" -eq 0 && "$out" == "$want_names" ]] || fail "--all name mismatch: rc=$rc out=[$out] want=[$want_names] err=$err"
 }
 
+t_pick_rotates_equal_load_workers_and_preserves_load_precedence() {
+    reset_env
+    cat >"$scratch/serve_home/pool.conf" <<'CONF'
+spark eng 10.0.0.2 22 caps=linux,docker priority=10 max_containers=4 max_load=0.85
+ubuntu eng 10.0.0.5 2222 caps=linux,docker priority=10 max_containers=4 max_load=0.85
+CONF
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/arm64\ncodeo=1.13.0\ncores=16\nload1=1.60\nload_norm=0.10\n' >"$PS_CTL/out_10.0.0.2_info"
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.13.0\ncores=16\nload1=1.60\nload_norm=0.10\n' >"$PS_CTL/out_10.0.0.5_info"
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/amd64\ncodeo=1.13.0\ncores=8\nload1=0.40\nload_norm=0.05\n' >"$PS_CTL/out_host.docker.internal_info"
+
+    # Single-host pick rotates across equally loaded, same-priority workers.
+    run_pool pick
+    [[ "$rc" -eq 0 && "$out" == "spark" ]] || fail "pick 1: want spark, got rc=$rc out=$out err=$err"
+    run_pool pick
+    [[ "$rc" -eq 0 && "$out" == "ubuntu" ]] || fail "pick 2: want ubuntu, got rc=$rc out=$out err=$err"
+    run_pool pick
+    [[ "$rc" -eq 0 && "$out" == "spark" ]] || fail "pick 3: want spark, got rc=$rc out=$out err=$err"
+
+    # Explicit --host bypasses rotation and does not alter cursor (next pick still moves to ubuntu).
+    run_pool pick --host spark
+    [[ "$rc" -eq 0 && "$out" == "spark" ]] || fail "--host spark: rc=$rc out=$out err=$err"
+    run_pool pick
+    [[ "$rc" -eq 0 && "$out" == "ubuntu" ]] || fail "pick after --host: want ubuntu, got rc=$rc out=$out err=$err"
+
+    # --linux-worker --all rotates the first-selected worker across consecutive calls.
+    rm -f "$scratch/serve_home/pool-pick.cursor"
+    run_pool pick --linux-worker --all
+    [[ "$rc" -eq 0 && "$out" == $'spark\nubuntu' ]] || fail "--all 1: want spark/ubuntu, got rc=$rc out=[$out] err=$err"
+    run_pool pick --linux-worker --all
+    [[ "$rc" -eq 0 && "$out" == $'ubuntu\nspark' ]] || fail "--all 2: want ubuntu/spark, got rc=$rc out=[$out] err=$err"
+    run_pool pick --linux-worker --format target --all
+    local want_t
+    want_t=$(printf 'spark\teng@10.0.0.2\t22\nubuntu\teng@10.0.0.5\t2222')
+    [[ "$rc" -eq 0 && "$out" == "$want_t" ]] || fail "--all target 3: got rc=$rc out=[$out] want=[$want_t]"
+
+    # Differing load scores always prefer the least-loaded worker regardless of cursor.
+    printf 'serve: info\ndocker=ok\nrunning=0\nstopped=0\nplatform=linux/arm64\ncodeo=1.13.0\ncores=16\nload1=1.60\nload_norm=0.10\n' >"$PS_CTL/out_10.0.0.2_info"
+    printf 'serve: info\ndocker=ok\nrunning=1\nstopped=0\nplatform=linux/amd64\ncodeo=1.13.0\ncores=16\nload1=8.00\nload_norm=0.50\n' >"$PS_CTL/out_10.0.0.5_info"
+    run_pool pick
+    [[ "$rc" -eq 0 && "$out" == "spark" ]] || fail "loaded pick 1: want spark, got rc=$rc out=$out"
+    run_pool pick
+    [[ "$rc" -eq 0 && "$out" == "spark" ]] || fail "loaded pick 2: want spark even after cursor=spark, got rc=$rc out=$out"
+    run_pool pick --linux-worker --all
+    [[ "$rc" -eq 0 && "$out" == $'spark\nubuntu' ]] || fail "loaded --all: want spark/ubuntu, got rc=$rc out=[$out]"
+}
+
 cases=(
     t_serve_info_reports_live_load_metrics_on_linux
     t_pick_prefers_least_loaded_primary_worker_over_controller_fallback
@@ -479,6 +525,7 @@ cases=(
     t_codeo_issue_auto_dispatches_when_controller_marked_fallback
     t_codeo_issue_and_serve_hosts_agree_on_controller_role
     t_pick_all_returns_ranked_healthy_linux_workers
+    t_pick_rotates_equal_load_workers_and_preserves_load_precedence
 )
 
 for current in "${cases[@]}"; do

@@ -7,7 +7,7 @@
 #   gate.sh watch [--interval <s>] [--once]    loop next
 #   gate.sh queue [<PR#>]                      validate PR eligibility and add the queue label via REST
 #   gate.sh unqueue [<PR#>]                    remove the queue label from a PR via REST
-#   gate.sh status                             print the effective settings, the lock holder and the queue
+#   gate.sh status                             print the effective settings, the lock holder (with active execution hosts) and the queue
 #   gate.sh settings                           print the effective gate.* settings, one key=value per line
 #   gate.sh config set <key> <value> | unset <key> | show   change or print this user's own settings for this repository
 #                                              (user file codeo/gate.json under XDG_CONFIG_HOME when it is an absolute path,
@@ -460,14 +460,44 @@ gate_run_pid=
 gate_run_pr=
 gate_run_started=
 gate_run_t0=0
+GATE_LINUX_HOST_ACTIVE=
+GATE_LINUX_FALLBACK_REASON=
+GATE_MAC_HOST_ACTIVE=
+GATE_LINUX_EXEC_HOST=
+GATE_LINUX_EXEC_FALLBACK=
+GATE_MAC_EXEC_HOST=
 
-# gate_run_write <phase>: atomically replace gate.run with pid, pr, started, and current phase so readers
-# (codeo gate status) never see a partial file. Works regardless of CODEO_PROGRESS.
+# gate_inline_code <text>: sanitize <text> for safe single-line inline code spans in PR comments
+# (redacts credentials, collapses whitespace/control chars, replaces backticks, caps at 200 chars).
+gate_inline_code() {
+    local s
+    s=$(printf '%s' "${1:-}" | LC_ALL=C tr '\r\n\t' '   ' | LC_ALL=C tr -d '\000-\037\177' | redact_text | tr '`' "'")
+    s=$(printf '%s' "$s" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//')
+    printf '%s' "${s:0:200}"
+}
+
+# gate_run_write <phase>: atomically replace gate.run with pid, pr, started, current phase, and any active
+# Linux/macOS execution hosts (plus fallback reason) so readers (codeo gate status) never see a partial file.
+# Works regardless of CODEO_PROGRESS.
 gate_run_write() {
-    local phase=${1:-} tmp
+    local phase=${1:-} tmp lhost="" lfall="" mhost=""
     [[ -n ${gate_run_file:-} && -n ${gate_run_started:-} ]] || return 0
+    if [[ -n ${GATE_LINUX_HOST_ACTIVE:-} ]]; then
+        lhost=$(printf '%s' "$GATE_LINUX_HOST_ACTIVE" | LC_ALL=C tr '\r\n\t' '   ' | LC_ALL=C tr -d '\000-\037\177')
+    fi
+    if [[ -n ${GATE_LINUX_FALLBACK_REASON:-} ]]; then
+        lfall=$(printf '%s' "$GATE_LINUX_FALLBACK_REASON" | LC_ALL=C tr '\r\n\t' '   ' | LC_ALL=C tr -d '\000-\037\177' | redact_text)
+    fi
+    if [[ -n ${GATE_MAC_HOST_ACTIVE:-} ]]; then
+        mhost=$(printf '%s' "$GATE_MAC_HOST_ACTIVE" | LC_ALL=C tr '\r\n\t' '   ' | LC_ALL=C tr -d '\000-\037\177')
+    fi
     tmp="$gate_run_file.tmp.${gate_run_pid:-$$}.${BASHPID:-$$}"
-    if printf 'pid=%s\npr=%s\nstarted=%s\nphase=%s\n' "${gate_run_pid:-$$}" "${gate_run_pr:-}" "$gate_run_started" "$phase" > "$tmp" 2> /dev/null; then
+    if {
+        printf 'pid=%s\npr=%s\nstarted=%s\nphase=%s\n' "${gate_run_pid:-$$}" "${gate_run_pr:-}" "$gate_run_started" "$phase"
+        [[ -z $lhost ]] || printf 'linux_host=%s\n' "$lhost"
+        [[ -z $lfall ]] || printf 'linux_fallback=%s\n' "$lfall"
+        [[ -z $mhost ]] || printf 'mac_host=%s\n' "$mhost"
+    } > "$tmp" 2> /dev/null; then
         mv -f "$tmp" "$gate_run_file" 2> /dev/null || rm -f "$tmp"
     else
         rm -f "$tmp"
@@ -553,12 +583,12 @@ gate_prog_notice() {
     fi
 }
 
-# gate_prog_spin_start <phase> <base_msg> [<linux_log>] [<mac_log>] [<mac_host>]:
+# gate_prog_spin_start <phase> <base_msg> [<linux_log>] [<mac_log>] [<mac_host>] [<linux_host>]:
 # Background watcher for an active phase: updates gate.run with live test/Mac counts (even when
 # CODEO_PROGRESS=0), draws live progress on a TTY, emits early-failure and Mac-finished notices, and
 # prints plain periodic heartbeats on non-TTY stderr (every CODEO_GATE_HEARTBEAT seconds, default 30).
 gate_prog_spin_start() {
-    local phase=$1 base_msg=$2 llog=${3:-} mlog=${4:-} mhost=${5:-}
+    local phase=$1 base_msg=$2 llog=${3:-} mlog=${4:-} mhost=${5:-} lhost=${6:-}
     gate_prog_spin_stop
     # When CODEO_PROGRESS=0 and there are no progress logs to follow, no watcher is needed.
     if [[ ${CODEO_PROGRESS:-} == 0 && -z $llog && -z $mlog ]]; then
@@ -599,6 +629,7 @@ gate_prog_spin_start() {
                 if ((l_tot > 0)); then
                     line="$l_done/$l_tot ($l_fail failed)"
                     [[ -z $l_last ]] || line+=" · last: $l_last"
+                    [[ -z $lhost ]] || line+=" on $lhost"
                     rphase="$phase ($l_done/$l_tot)"
                 else
                     line=$base_msg
@@ -686,17 +717,17 @@ gate_prog_spin_start() {
     gate_prog_spin_pid=$!
 }
 
-# gate_prog_start <phase> <msg> [<linux_log>] [<mac_log>] [<mac_host>]: announce a phase on stderr, update
+# gate_prog_start <phase> <msg> [<linux_log>] [<mac_log>] [<mac_host>] [<linux_host>]: announce a phase on stderr, update
 # gate.run, and start the live progress/heartbeat watcher.
 gate_prog_start() {
-    local phase=$1 msg=$2 llog=${3:-} mlog=${4:-} mhost=${5:-}
+    local phase=$1 msg=$2 llog=${3:-} mlog=${4:-} mhost=${5:-} lhost=${6:-}
     gate_run_write "$phase"
     if [[ ${CODEO_PROGRESS:-} != 0 ]]; then
         if ! gate_prog_is_tty; then
             printf 'codeo gate: %-16s %s\n' "$phase" "$msg" >&2 2> /dev/null || true
         fi
     fi
-    gate_prog_spin_start "$phase" "$msg" "$llog" "$mlog" "$mhost"
+    gate_prog_spin_start "$phase" "$msg" "$llog" "$mlog" "$mhost" "$lhost"
 }
 
 # gate_prog_settle <pass|fail|skip> <phase> <detail> <secs>: settle a completed phase on stderr.
@@ -777,6 +808,7 @@ gate_lock_take() {
     gate_run_pr=$pr
     gate_run_started=$(date +%s)
     gate_run_t0=$SECONDS
+    GATE_LINUX_HOST_ACTIVE= GATE_LINUX_FALLBACK_REASON= GATE_MAC_HOST_ACTIVE=
     wt_cleanup # sweep what a crashed run left
     gate_run_write "$phase"
     return 0
@@ -1246,7 +1278,7 @@ trial_merge() {
 # command's status. The child never inherits the lock fd. The command starts with default INT and QUIT (a
 # background job of a non-interactive shell starts with both ignored).
 gate_exec() {
-    local name=$1 dir=$2 key log start rc=0 secs msg llog="" mlog="" mhost="" status_desc=""
+    local name=$1 dir=$2 key log start rc=0 secs msg llog="" mlog="" mhost="" lhost="" status_desc=""
     shift 2
     key=$(gate_key "$name")
     log=$gate_state/logs/$gate_pr_number/$name.log
@@ -1256,8 +1288,14 @@ gate_exec() {
     status_desc="running $name"
     if [[ $name != qc-verdict && $name != review ]]; then
         llog=$log
+        if [[ -n ${GATE_LINUX_FALLBACK_REASON:-} ]]; then
+            lhost="local (fallback)"
+        else
+            lhost="local"
+        fi
+        msg="running on $lhost..."
         if [[ $MAC_STATE == running ]]; then
-            msg="running $name... [mac: running on $g_mac_host]"
+            msg="running $name on $lhost... [mac: running on $g_mac_host]"
             mlog=$gate_state/logs/$gate_pr_number/mac.log
             mhost=$g_mac_host
             status_desc="running $name + mac ($g_mac_host)"
@@ -1266,7 +1304,7 @@ gate_exec() {
         status_desc="running agy review"
     fi
     gate_status_phase "$status_desc"
-    gate_prog_start "$name" "$msg" "$llog" "$mlog" "$mhost"
+    gate_prog_start "$name" "$msg" "$llog" "$mlog" "$mhost" "$lhost"
     (cd "$dir" && trap - INT QUIT && exec setsid --wait "$@") > "$log" 2>&1 9>&- &
     gate_child=$!
     wait "$gate_child" || rc=$?
@@ -1370,6 +1408,7 @@ mac_start() {
     [[ $g_mac_mode != off && -n ${gate_mac_suites_tsv:-} ]] || return 0
     local dir=$gate_state/macb-$gate_pr_number log=$gate_state/logs/$gate_pr_number/mac.log tmo slug
     mac_start_ts=$(date +%s)
+    GATE_MAC_EXEC_HOST=$g_mac_host
     rm -rf "$dir"
     mkdir -p "$dir" "${log%/*}"
     cp "$gate_script_dir/gate-mac.sh" "$dir/gate-mac.sh" || true
@@ -1395,6 +1434,7 @@ mac_start() {
         > "$log" 2>&1 9>&- &
     gate_mac_child=$!
     MAC_STATE=running
+    GATE_MAC_HOST_ACTIVE=$g_mac_host
 }
 
 # mac_cancel: ends a running Mac job (the Linux suite already failed) and records it as skipped.
@@ -1404,6 +1444,7 @@ mac_cancel() {
     wait "$gate_mac_child" > /dev/null 2>&1 || true
     gate_mac_child=
     MAC_STATE=none MAC_KIND=
+    GATE_MAC_HOST_ACTIVE= GATE_MAC_EXEC_HOST=
     # shellcheck disable=SC2034  # read through gate_res
     RES_mac=skip SECS_mac=0
 }
@@ -1425,6 +1466,7 @@ mac_wait() {
         rc=3
     fi
     MAC_STATE=none
+    GATE_MAC_HOST_ACTIVE=
     MAC_RC=$rc
     case $rc in
         0) MAC_KIND=pass ;;
@@ -1658,6 +1700,7 @@ gate_run_linux_remote() {
 
     if ! gate_resolve_linux_candidates; then
         if [[ $g_linux_mode == optional ]]; then
+            GATE_LINUX_FALLBACK_REASON="$g_linux_host unavailable ($LINUX_RESOLVE_ERR)"
             echo "codeo gate: linux worker ($g_linux_host) unavailable ($LINUX_RESOLVE_ERR); falling back to local execution" >&2
             return 10
         fi
@@ -1679,6 +1722,7 @@ gate_run_linux_remote() {
         [[ ! -f $dir/gate-linux.sh || ! -s $dir/suites.tsv || ! -f $dir/trusted-config.json ]]; then
         echo "codeo gate: could not make the bundle for the linux worker" >> "$log"
         if [[ $g_linux_mode == optional ]]; then
+            GATE_LINUX_FALLBACK_REASON="$LINUX_RESOLVED_LABEL bundle creation failed"
             echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) bundle creation failed; falling back to local execution" >&2
             gate_log_tail "$log" 10
             return 10
@@ -1731,8 +1775,12 @@ gate_run_linux_remote() {
             mhost=$g_mac_host
             status_desc+=" + mac ($g_mac_host)"
         fi
+        GATE_LINUX_HOST_ACTIVE=$LINUX_RESOLVED_LABEL
+        GATE_LINUX_FALLBACK_REASON=
+        GATE_LINUX_EXEC_HOST=$LINUX_RESOLVED_LABEL
+        GATE_LINUX_EXEC_FALLBACK=
         gate_status_phase "$status_desc"
-        gate_prog_start linux "$msg" "$log" "$mlog" "$mhost"
+        gate_prog_start linux "$msg" "$log" "$mlog" "$mhost" "$LINUX_RESOLVED_LABEL"
         start_ts=$(date +%s)
         (cd "$dir" && unset CODEO_GATE_APP_KEY_FILE && trap - INT QUIT && exec setsid --wait bash -c "$GATE_LINUX_PIPELINE" _ "$dir" \
             "$LINUX_RESOLVED_HOST" "$LINUX_RESOLVED_PORT" \
@@ -1777,6 +1825,7 @@ gate_run_linux_remote() {
                 fi
             done
             gate_prog_settle pass linux "pass on $LINUX_RESOLVED_LABEL" "$secs"
+            GATE_LINUX_HOST_ACTIVE=
             return 0
         fi
 
@@ -1795,9 +1844,12 @@ gate_run_linux_remote() {
                     continue
                 fi
                 if [[ $g_linux_mode == optional ]]; then
+                    GATE_LINUX_HOST_ACTIVE=
                     if ((total > 1)); then
+                        GATE_LINUX_FALLBACK_REASON="all Linux pool workers unavailable (last: $LINUX_RESOLVED_LABEL, exit $rc${reason:+: $reason})"
                         echo "codeo gate: all Linux pool workers unavailable (last: $LINUX_RESOLVED_LABEL, exit $rc${reason:+: $reason}); falling back to local execution" >&2
                     else
+                        GATE_LINUX_FALLBACK_REASON="$LINUX_RESOLVED_LABEL unavailable (exit $rc)${reason:+: $reason}"
                         echo "codeo gate: linux worker ($LINUX_RESOLVED_LABEL) unavailable (exit $rc)${reason:+: $reason}; falling back to local execution" >&2
                     fi
                     gate_log_tail "$log" 10
@@ -2021,6 +2073,7 @@ gate_run_container_suite() {
     fi
     sha=$(gate_hash_context "$df_wt" "$df")
     img="codeo-gate-${slug}:${sha}"
+    gate_run_write "$name"
     if ! docker image inspect "$img" > /dev/null 2>&1 9>&- < /dev/null; then
         if ! gate_run_bg "$df_wt" "$log" docker build -f "$df" -t "$img" "$(dirname "$df")"; then
             printf -v "RES_$key" fail
@@ -2285,6 +2338,9 @@ run_gates() {
     if ((run_local_suites == 1)); then
         if ((${#matched_local[@]} > 0)); then
             last_local_idx=${matched_local[$((${#matched_local[@]} - 1))]}
+            GATE_LINUX_HOST_ACTIVE=local
+            GATE_LINUX_EXEC_HOST=local
+            GATE_LINUX_EXEC_FALLBACK=$GATE_LINUX_FALLBACK_REASON
         fi
         for idx in "${matched_local[@]}"; do
             sname=${s_names[$idx]}
@@ -2313,6 +2369,8 @@ run_gates() {
                 mac_cancel
             fi
         done
+        GATE_LINUX_HOST_ACTIVE=
+        GATE_LINUX_FALLBACK_REASON=
 
         if [[ -n $failed ]]; then
             FAIL_TEXT="gate $failed failed"
@@ -2643,6 +2701,16 @@ proof_comment() {
         head+="- review rule: bypassed with --admin (solo repository: $GATE_BYPASS_USER is the only user with push access)"$'\n'
     fi
     [[ -z ${TRIAL_SHA:-} ]] || head+="- trial merge: \`$TRIAL_SHA\`"$'\n'
+    if [[ -n ${GATE_LINUX_EXEC_HOST:-} ]]; then
+        if [[ -n ${GATE_LINUX_EXEC_FALLBACK:-} ]]; then
+            head+="- linux host: \`$(gate_inline_code "$GATE_LINUX_EXEC_HOST")\` (controller fallback: \`$(gate_inline_code "$GATE_LINUX_EXEC_FALLBACK")\`)"$'\n'
+        else
+            head+="- linux host: \`$(gate_inline_code "$GATE_LINUX_EXEC_HOST")\`"$'\n'
+        fi
+    fi
+    if [[ -n ${GATE_MAC_EXEC_HOST:-} ]]; then
+        head+="- mac host: \`$(gate_inline_code "$GATE_MAC_EXEC_HOST")\`"$'\n'
+    fi
     head+="- wall time: $((SECONDS - RUN_START))s"
     table=$(gate_results_table)
     [[ -z $table ]] || head+=$'\n\n'"$table"
@@ -2659,6 +2727,8 @@ run_pr() {
         [[ -n $n ]] && unset "$n"
     done < <(compgen -v RES_ SECS_ || true)
     FAIL_TEXT= TRIAL_SHA= REVIEW_MD= MAC_STATE=none MAC_KIND= MAC_RC=0 gate_mac_suites_tsv= gate_mac_suite_names=
+    GATE_LINUX_HOST_ACTIVE= GATE_LINUX_FALLBACK_REASON= GATE_MAC_HOST_ACTIVE=
+    GATE_LINUX_EXEC_HOST= GATE_LINUX_EXEC_FALLBACK= GATE_MAC_EXEC_HOST=
     # shellcheck disable=SC2034  # gate_status_last is part of the status state, set by gate_status
     gate_status_sha= gate_status_last= GATE_STATUS_ERR= gate_status_owed=
     pr_load "$pr"
@@ -3094,8 +3164,11 @@ cmd_status() {
         pid=$(sed -n 's/^pid=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         hpr=$(sed -n 's/^pr=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         since=$(sed -n 's/^started=//p' "$state/gate.run" 2> /dev/null | head -n 1)
-        local phase holder=""
+        local phase holder="" lhost lfall mhost
         phase=$(sed -n 's/^phase=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        lhost=$(sed -n 's/^linux_host=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        lfall=$(sed -n 's/^linux_fallback=//p' "$state/gate.run" 2> /dev/null | head -n 1)
+        mhost=$(sed -n 's/^mac_host=//p' "$state/gate.run" 2> /dev/null | head -n 1)
         if [[ $since =~ ^[0-9]+$ ]]; then
             since=$(gate_when "$since")
         else
@@ -3108,6 +3181,16 @@ cmd_status() {
             echo "codeo gate: lock: busy: ${holder}phase: $phase, pid ${pid:-?}, since $since"
         else
             echo "codeo gate: lock: busy: ${holder}pid ${pid:-?}, since $since"
+        fi
+        if [[ -n $lhost ]]; then
+            if [[ -n $lfall ]]; then
+                echo "codeo gate: active linux host: $lhost (fallback: $lfall)"
+            else
+                echo "codeo gate: active linux host: $lhost"
+            fi
+        fi
+        if [[ -n $mhost ]]; then
+            echo "codeo gate: active mac host: $mhost"
         fi
     else
         echo "codeo gate: lock: free"

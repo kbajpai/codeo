@@ -465,7 +465,9 @@ fi
 [[ ! -e "$d/hl_err" ]] || cat "$d/hl_err" >&2
 [[ ! -e "$d/hl_lock" ]] || echo 36 >"$d/security_status"
 if [[ -e "$d/hl_rc" ]]; then exit "$(cat "$d/hl_rc")"; fi
-echo "home-launch: started on ${HL_HOST:-pool2}"
+hl_host=${HL_HOST:-pool2}
+[[ ! -e "$d/hl_host" ]] || hl_host=$(cat "$d/hl_host")
+echo "home-launch: started on $hl_host"
 exit 0
 STUB
     cat >"$cm_dir/plug/scripts/config.sh" <<'STUB'
@@ -1683,6 +1685,43 @@ t_go_quiet_fallback_hides_plumbing() {
     [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "stdout: $cm_out"
 }
 
+t_go_quiet_surfaces_spillover_on_local_and_silent_on_primary() {
+    go_setup "$current-hl"
+    {
+        go_noise_lines
+        echo 'home-launch: spilling over to local (primary workers unavailable: spark down, ubuntu 4/4 containers)'
+    } >"$cm_dir/hl_err"
+    echo local >"$cm_dir/hl_host"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "hl spillover exit $cm_status, err: $cm_err"
+    grep -qxF 'home-launch: spilling over to local (primary workers unavailable: spark down, ubuntu 4/4 containers)' "$cm_dir/err" ||
+        fail "home-launch spillover missing on stderr: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "hl stdout: $cm_out"
+
+    # Host-side fallback (codeo issue / codeo-pool.sh) spilling over to local also surfaces on stderr.
+    go_setup "$current-pool"
+    echo 3 >"$cm_dir/hl_rc"
+    printf '%s\n' 'codeo-container: building image' \
+        'pool: spilling over to local (primary workers unavailable: spark load 0.92>=0.85)' >"$cm_dir/stderr_text"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "pool spillover exit $cm_status, err: $cm_err"
+    grep -qxF 'pool: spilling over to local (primary workers unavailable: spark load 0.92>=0.85)' "$cm_dir/err" ||
+        fail "pool spillover missing on stderr: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "pool stdout: $cm_out"
+
+    # When a primary worker is chosen, no spillover notice is printed.
+    go_setup "$current-primary"
+    {
+        go_noise_lines
+        echo 'home-launch: spilling over to local (should not appear for primary)'
+    } >"$cm_dir/hl_err"
+    echo spark >"$cm_dir/hl_host"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "primary exit $cm_status, err: $cm_err"
+    [[ "$cm_err" != *"spilling over to local"* ]] || fail "unexpected spillover on primary pick: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: spark' ]] || fail "primary stdout: $cm_out"
+}
+
 t_go_quiet_failure_shows_the_capture() {
     go_setup "$current"
     echo 1 >"$cm_dir/hl_rc"
@@ -2269,6 +2308,7 @@ cases=(
     t_go_quiet_hides_buildkit_warning_lines
     t_go_quiet_shows_plugins_failure_lines_only
     t_go_quiet_fallback_hides_plumbing
+    t_go_quiet_surfaces_spillover_on_local_and_silent_on_primary
     t_go_quiet_failure_shows_the_capture
     t_go_quiet_fallback_failure_keeps_the_exit_code
     t_go_codeo_verbose_env_streams
