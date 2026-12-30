@@ -1,4 +1,4 @@
-# Implement — #725
+# Issue #725 — implement
 
 | | |
 |---|---|
