@@ -225,6 +225,80 @@ t_pool_update_without_ssh_fails() {
     expect_new_controller
 }
 
+installed=$(sed -n 's/^CODEO_VERSION=//p' "$script")
+
+t_host_worker_gets_the_controllers_version_and_nothing_else_changes() {
+    pool_setup "$current"
+    cm_run update --host w1
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(cat "$cm_dir/ver_10.0.0.2")" == "$installed" ]] || fail "w1"
+    [[ "$(cat "$cm_dir/ver_10.0.0.3")" == 1.0.10 ]] || fail "w2 changed"
+    cmp -s "$script" "$cm_dir/inst/codeo" || fail "the controller changed"
+    ! grep -q '^curl ' "$cm_dir/calls" || fail "something was downloaded"
+    ! grep -q 'workers updated' <<<"$cm_out" || fail "a summary was printed: $cm_out"
+}
+
+t_host_worker_takes_version() {
+    pool_setup "$current"
+    cm_run update --host w2 --version v1.0.13
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(worker_versions)" == "1.0.10 1.0.13" ]] || fail "versions: $(worker_versions)"
+}
+
+t_host_worker_failure_exits_1() {
+    pool_setup "$current"
+    touch "$cm_dir/down_10.0.0.2"
+    cm_run update --host w1
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    grep -qxF 'w1: failed: could not connect' <<<"$cm_err" || fail "w1 line: $cm_err"
+}
+
+t_host_local_updates_only_this_machine() {
+    pool_setup "$current"
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    expect_new_controller
+    expect_no_worker_update
+    grep -qF 'codeo: pool worker(s) behind v1.0.14: w1 (v1.0.10), w2 (v1.0.10); run codeo update to update them' <<<"$cm_out" || fail "hint: $cm_out"
+}
+
+# expect_refusal <message>: status 1 with the message, the controller unchanged and nothing sent over ssh.
+expect_refusal() {
+    [[ "$cm_status" -eq 1 ]] || fail "$1: exit $cm_status, want 1: $cm_err"
+    grep -qxF "codeo: $1" <<<"$cm_err" || fail "want '$1', got: $cm_err"
+    cmp -s "$script" "$cm_dir/inst/codeo" || fail "$1: the controller changed"
+    [[ ! -e "$cm_dir/ssh_calls" ]] || fail "$1: ssh ran: $(cat "$cm_dir/ssh_calls")"
+    ! grep -q '^curl ' "$cm_dir/calls" 2>/dev/null || fail "$1: something was downloaded"
+}
+
+t_host_refusals_change_nothing() {
+    pool_setup "$current"
+    cm_run update --host nope
+    expect_refusal '--host nope: no such host in pool.conf; nothing changed'
+    printf 'name=w9\n' >"$cm_home/serve.conf"
+    cm_run update --host w1
+    expect_refusal '--host w1: only a pool controller can update another host; nothing changed'
+    rm "$cm_home/serve.conf"
+    cm_run update --host w1
+    expect_refusal '--host w1: only a pool controller can update another host; nothing changed'
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    CODEO_RAW_URL=https://mirror.example.test/codeo cm_run update --host w1
+    expect_refusal '--host w1: CODEO_RAW_URL is set and is not used for workers; nothing changed'
+    printf 'w1 eng -bad 22\n' >"$cm_home/pool.conf"
+    cm_run update --host w1
+    expect_refusal '--host w1: no such host in pool.conf; nothing changed'
+}
+
+t_host_usage_errors() {
+    pool_setup "$current"
+    cm_run update --host
+    [[ "$cm_status" -eq 2 ]] || fail "--host: exit $cm_status, want 2"
+    grep -qF -- '--host needs a pool host name' <<<"$cm_err" || fail "--host: $cm_err"
+    cm_run update --host 'Bad Name'
+    [[ "$cm_status" -eq 2 ]] || fail "bad name: exit $cm_status, want 2"
+    grep -qF "bad host name 'Bad Name'" <<<"$cm_err" || fail "bad name: $cm_err"
+}
+
 cases=(
     t_pool_update_brings_both_workers_to_the_release
     t_pool_update_says_a_current_worker_is_current
@@ -240,6 +314,12 @@ cases=(
     t_pool_update_limits_each_worker_update
     t_pool_update_with_raw_url_leaves_workers_alone
     t_pool_update_without_ssh_fails
+    t_host_worker_gets_the_controllers_version_and_nothing_else_changes
+    t_host_worker_takes_version
+    t_host_worker_failure_exits_1
+    t_host_local_updates_only_this_machine
+    t_host_refusals_change_nothing
+    t_host_usage_errors
 )
 for current in "${cases[@]}"; do
     "$current"

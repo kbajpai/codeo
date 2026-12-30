@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 293
+# codeo-template: 295
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -2189,7 +2189,7 @@ NAME
   codeo update - update codeo and its scripts
 
 SYNOPSIS
-  codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check] [--cli-only]
+  codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check] [--cli-only] [--host <name>]
 
 DESCRIPTION
   Download codeo and its seven helper scripts (including codeo-worktree.sh), check each is a non-empty script, and only then move them into
@@ -2247,6 +2247,7 @@ OPTIONS
                       is missing or differs), plus host plugin and home checkout status, write nothing
                       and install nothing; the same option under two names
   --cli-only          skip the host plugin sync (home checkouts are still fast-forwarded)
+  --host <name>       update only that machine: local is this one, or a worker in pool.conf (controller only)
   -h, --help          print this help and exit
   --                  end of options; an argument after it that begins with - is a usage error
 
@@ -5276,12 +5277,16 @@ upd_man_note() {
     if [[ -n "$upd_check" ]]; then upd_note "$1; the man page would not be updated"; else upd_note "$1; the man page was not updated"; fi
 }
 
-# upd_version upd_quiet upd_color upd_check upd_cli_only: the options of codeo update (set by upd_parse_args).
+# upd_version upd_quiet upd_color upd_check upd_cli_only upd_host: the options of codeo update (set by
+# upd_parse_args).
 upd_version=""
 upd_quiet=""
 upd_color=auto
 upd_check=""
 upd_cli_only=""
+upd_host=""
+# upd_host_entry: the pool.conf entry of the worker --host names, else "" (set by upd_host_check).
+upd_host_entry=""
 # UPD_WORKER_LIMIT: the seconds one command on a pool worker may take.
 readonly UPD_WORKER_LIMIT=300
 # upd_worker_state (set by upd_worker), upd_workers_failed and upd_workers_would (set by upd_workers).
@@ -5297,11 +5302,12 @@ upd_mode() {
 upd_tag=""
 upd_base=""
 
-# upd_parse_args <args...>: set upd_version (vX.Y.Z or empty), upd_quiet, upd_color, upd_check and upd_cli_only
-# from the arguments of codeo update; anything else is a usage error, before anything is fetched. --dry-run and
-# --check are synonyms. CODEO_RAW_URL names the whole source, so --version with it is a usage error.
+# upd_parse_args <args...>: set upd_version (vX.Y.Z or empty), upd_quiet, upd_color, upd_check, upd_cli_only and
+# upd_host (empty, local or a worker's name) from the arguments of codeo update; anything else is a usage error,
+# before anything is fetched. --dry-run and --check are synonyms. CODEO_RAW_URL names the whole source, so
+# --version with it is a usage error.
 upd_parse_args() {
-    upd_version="" upd_quiet="" upd_color=auto upd_check="" upd_cli_only=""
+    upd_version="" upd_quiet="" upd_color=auto upd_check="" upd_cli_only="" upd_host=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --version)
@@ -5314,6 +5320,12 @@ upd_parse_args() {
             --color=auto | --color=always | --color=never) upd_color=${1#--color=} ;;
             --dry-run | --check) upd_check=1 ;;
             --cli-only) upd_cli_only=1 ;;
+            --host)
+                [[ $# -ge 2 ]] || short_usage "--host needs a pool host name"
+                serve_valid_name "$2" || short_usage "bad host name '$2'"
+                upd_host=$2
+                shift
+                ;;
             *) short_usage ;;
         esac
         shift
@@ -5322,6 +5334,22 @@ upd_parse_args() {
         short_usage "--version cannot be used with CODEO_RAW_URL, which already names the source"
     [[ -z "$upd_version" || "$(upd_mode)" == releases ]] ||
         short_usage "this project does not publish codeo releases; --version is for codeo's own command"
+}
+
+# upd_host_check: for --host <worker>, set upd_host_entry to its pool.conf entry, or die before anything is fetched
+# or sent: only a controller updates another host, and only one that pool.conf lists. Nothing for local or no --host.
+upd_host_check() {
+    upd_host_entry=""
+    [[ -n "$upd_host" && "$upd_host" != local ]] || return 0
+    local name rest
+    [[ "$(serve_role)" == controller ]] ||
+        die "--host $upd_host: only a pool controller can update another host; nothing changed"
+    while read -r name rest; do
+        [[ "$name" != "$upd_host" ]] || { upd_host_entry="$name $rest"; break; }
+    done <<<"$(upd_pool_entries)"
+    [[ -n "$upd_host_entry" ]] || die "--host $upd_host: no such host in pool.conf; nothing changed"
+    [[ -z "${CODEO_RAW_URL:-}" ]] ||
+        die "--host $upd_host: CODEO_RAW_URL is set and is not used for workers; nothing changed"
 }
 
 # upd_git <args...>: git against the network, never prompting, never reading from stdin, giving up after 20 s
@@ -5924,12 +5952,31 @@ upd_exit_status() {
     [[ "$1" -ne "$UPD_AVAILABLE" && "$upd_workers_would" -eq 0 ]] || return "$UPD_AVAILABLE"
 }
 
+# upd_host_run: codeo update --host <worker>: run only upd_host_entry's own update, to --version's release, else
+# this host's version. This host downloads nothing and looks up no release.
+upd_host_run() {
+    local rc=0
+    command -v ssh >/dev/null 2>&1 || die "ssh is not installed; pool workers were not updated"
+    upd_color_resolve
+    trap upd_cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap '' PIPE
+    upd_tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-host.XXXXXX") ||
+        die "could not create a temporary directory in ${TMPDIR:-/tmp}"
+    upd_workers_failed=0
+    upd_workers_would=0
+    upd_workers "${upd_version:-v$CODEO_VERSION}" "$upd_host_entry"
+    upd_exit_status 0 || rc=$?
+    return "$rc"
+}
+
 # upd_drift_summary <new-version>: what follows this host's own update. A running home container whose image
 # Dockerfile hash mismatches gets a hint (not under -q). On a pool controller the workers in pool.conf are updated
-# to upd_tag (under -q too); on an unconfigured host with a pool.conf, workers running a different codeo version
-# get a hint (not under -q) and an unreachable one a non-fatal note.
+# to upd_tag (under -q too); on an unconfigured host with a pool.conf, and on a controller under --host local,
+# workers running a different codeo version get a hint (not under -q) and an unreachable one a non-fatal note.
 upd_drift_summary() {
-    local want=${1#v} fresh role entries wname wuser waddr wport wout wver
+    local want=${1#v} fresh role entries wname wuser waddr wport wout wver advice="run codeo update on each"
     local -a behind=()
     if [[ -z "$upd_quiet" && -n "$upd_home_c" ]]; then
         fresh=$(docker exec "$upd_home_c" bash "/workspaces/$proj_codename-home/.devcontainer/scripts/image-check.sh" 2>/dev/null </dev/null) || fresh=""
@@ -5938,7 +5985,7 @@ upd_drift_summary() {
         fi
     fi
     role=$(serve_role)
-    if [[ "$role" == controller ]]; then
+    if [[ "$role" == controller && "$upd_host" != local ]]; then
         [[ -z "${CODEO_UPDATE_REMOTE:-}" ]] || return 0
         entries=$(upd_pool_entries)
         [[ -n "$entries" ]] || return 0
@@ -5952,11 +5999,12 @@ upd_drift_summary() {
         else
             upd_workers "$upd_tag" "$entries"
         fi
-    elif [[ "$role" == unconfigured && -z "$upd_quiet" ]] && command -v ssh >/dev/null 2>&1; then
+    elif [[ ( "$role" == unconfigured || "$role" == controller ) && -z "$upd_quiet" ]] && command -v ssh >/dev/null 2>&1; then
+        [[ "$role" != controller ]] || advice="run codeo update to update them"
         entries=$(upd_pool_entries)
         [[ -n "$entries" ]] || return 0
         while read -r wname wuser waddr wport; do
-            if wout=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" 'codeo --version' 2>/dev/null </dev/null); then
+            if wout=$(upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "" 2>/dev/null); then
                 wout=${wout%%$'\n'*}
                 wver=${wout#codeo }
                 wver=${wver#v}
@@ -5968,7 +6016,7 @@ upd_drift_summary() {
             fi
         done <<<"$entries"
         if ((${#behind[@]} > 0)); then
-            upd_say "codeo: pool worker(s) behind v$want: $(upd_join "${behind[@]}"); run codeo update on each"
+            upd_say "codeo: pool worker(s) behind v$want: $(upd_join "${behind[@]}"); $advice"
         fi
     fi
     return 0
@@ -6326,6 +6374,11 @@ cmd_update() {
     proj_base_branch=@BASE_BRANCH@
     upd_codename=$proj_builtin_codename
     upd_parse_args "$@"
+    upd_host_check
+    if [[ -n "$upd_host_entry" ]]; then
+        upd_host_run
+        return
+    fi
     # Before upd_plugin_line and the home sync; a set CODEO_HOST_MODE is left to upd_plugin_root, as in cmd_gate.
     [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve "" ${upd_quiet:+--quiet}
     local dir self self_dir f name new_ver rc fnum=0

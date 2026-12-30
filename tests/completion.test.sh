@@ -220,7 +220,7 @@ done:--container --runtime --sandbox --worktree
 default:
 engine:
 project:--base --codename --repo --unset
-update:--cli-only --color=always --color=auto --color=never --check --dry-run --quiet -q --version
+update:--cli-only --color=always --color=auto --color=never --check --dry-run --host --quiet -q --version
 serve:--active --caps --fallback --max-containers --max-load --plain --priority
 gate:--dry-run --interval --no-merge --once --project --sources
 release:--date --dry-run --prepare-only --preview --project --skip-docs --skip-pins
