@@ -1278,6 +1278,229 @@ assert_eq "unset appId release rc" 0 "$rc"
 [[ ! -e "$logdir/app-mint-count" ]] || fail "minted token when gate.appId unset"
 assert_contains "operator token used" "TOKEN=ghp_rel_operator" "$(cat "$logdir/status-tokens.log")"
 
+# --- Case 29 (#726): TTY release --dry-run shows start, live elapsed time, test counts, and finish for every step ---
+case_name="tty_release_shows_start_live_elapsed_and_finish_for_every_step"
+make_fixture c726_tty 1.9.0 "- Fixed progress bug (#726)." false
+cat >"$work/tests/run.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${CODEO_TEST_PROGRESS:-}" == 1 ]] || { echo "missing CODEO_TEST_PROGRESS=1"; exit 1; }
+echo "[1/2] alpha.test.sh ok (1s)"
+sleep 1
+echo "[2/2] beta.test.sh ok (1s)"
+echo "all cases passed"
+EOF
+chmod +x "$work/tests/run.sh"
+git -C "$work" add tests/run.sh
+git -C "$work" commit -qm "progress test stub"
+git -C "$work" push -q origin main
+# shellcheck source=portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
+if command -v script >/dev/null 2>&1; then
+    pty_rel="$fx/pty-run.sh"
+    make_pty_run "$pty_rel" "$(command -v bash)"
+    cat >"$fx/run-tty.sh" <<TTYSH
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$work"
+unset CODEO_PROGRESS NO_COLOR
+export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export PATH="$stubbin:\$PATH"
+export STUB_LOGDIR="$logdir" STUB_ORIGIN="$origin"
+export CODEO_DOCKERENV="$fx/no-dockerenv" CODEO_CONTAINERENV="$fx/no-containerenv" CODEO_SANDBOX_MARK="$fx/no-sandbox"
+export CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh"
+export CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh"
+export CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh"
+exec bash "$runner" v1.9.1 --dry-run --date 2026-12-29
+TTYSH
+    chmod +x "$fx/run-tty.sh"
+    rc=0
+    "$pty_rel" "$fx/tty.out" "$fx/run-tty.sh" </dev/null >/dev/null 2>&1 || rc=$?
+    tty_text=$(tr -d '\r' <"$fx/tty.out")
+    assert_eq "tty dry-run rc" 0 "$rc"
+    for step in '[1/6] preflight' '[2/6] version' '[3/6] pins & docs' '[4/6] prepare' '[5/6] gate' '[6/6] dry-run'; do
+        assert_contains "tty step $step" "$step" "$tty_text"
+    done
+    assert_contains "tty check mark" "✓" "$tty_text"
+    assert_contains "tty live test count 1/2" "1/2" "$tty_text"
+    assert_contains "tty live test count 2/2" "2/2" "$tty_text"
+    [[ "$tty_text" =~ \([0-9]+s\) ]] || fail "tty transcript missing elapsed seconds: $tty_text"
+    assert_contains "tty Done summary" "Done in " "$tty_text"
+    assert_contains "tty stdout summary" "=== Release Summary: v1.9.1 ===" "$tty_text"
+fi
+
+# --- Case 30 (#726): off-TTY release --dry-run prints step lines and live test file counts without ANSI/CR ---
+case_name="dry_run_non_tty_streams_test_file_counts_and_step_lines"
+make_fixture c726_nontty 1.9.0 "- Fixed progress bug (#726)." false
+cat >"$work/tests/run.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "${CODEO_TEST_PROGRESS:-}" == 1 ]] || { echo "missing CODEO_TEST_PROGRESS=1"; exit 1; }
+echo "[1/2] alpha.test.sh ok (1s)"
+echo "[2/2] beta.test.sh ok (1s)"
+echo "all cases passed"
+EOF
+chmod +x "$work/tests/run.sh"
+git -C "$work" add tests/run.sh
+git -C "$work" commit -qm "progress test stub"
+git -C "$work" push -q origin main
+rc=0
+out=$(
+    cd "$work" && \
+    unset CODEO_PROGRESS NO_COLOR && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
+    CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
+    CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
+    bash "$runner" v1.9.1 --dry-run --date 2026-12-29 </dev/null 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "non-tty dry-run rc" 0 "$rc"
+for step in '[1/6] preflight' '[2/6] version' '[3/6] pins & docs' '[4/6] prepare' '[5/6] gate' '[6/6] dry-run'; do
+    assert_contains "non-tty step $step" "$step" "$err"
+done
+assert_contains "non-tty test 1/2" "[1/2] alpha.test.sh ok (1s)" "$err"
+assert_contains "non-tty test 2/2" "[2/2] beta.test.sh ok (1s)" "$err"
+! LC_ALL=C grep -q $'\033' "$fx/err" || fail "non-tty emitted ANSI escapes: $(cat -v "$fx/err")"
+! LC_ALL=C grep -q $'\r' "$fx/err" || fail "non-tty emitted CR: $(cat -v "$fx/err")"
+assert_contains "non-tty stdout preserved" "=== Release Summary: v1.9.1 ===" "$out"
+assert_not_contains "non-tty stdout clean of step lines" "[1/6] preflight" "$out"
+
+# --- Case 31 (#726): live gate streams step lines and gate progress while the gate is still running ---
+case_name="live_gate_streams_progress_while_still_running"
+make_fixture c726_live_gate 1.9.0 "- Added feature (#726)." false
+cat >"$stubbin/slow-gate.sh" <<GATEEOF
+#!/usr/bin/env bash
+set -euo pipefail
+echo "codeo gate: tests            1/2 (0 failed) · last: alpha.test.sh (1s)" >&2
+: >"$fx/gate-started"
+waited=0
+while [[ ! -e "$fx/gate-release" && \$waited -lt 150 ]]; do
+    read -r -t 0.1 _ <> <(:) 2>/dev/null || sleep 1
+    waited=\$((waited + 1))
+done
+echo "codeo gate: tests            2/2 (0 failed) · last: beta.test.sh (2s)" >&2
+echo "gate: ok"
+GATEEOF
+chmod +x "$stubbin/slow-gate.sh"
+(
+    cd "$work" && \
+    unset CODEO_PROGRESS NO_COLOR && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
+    CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
+    CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
+    CODEO_RELEASE_GATE_CMD="$stubbin/slow-gate.sh" \
+    bash "$runner" v1.10.0 --prepare-only --date 2026-12-29 </dev/null >"$fx/out" 2>"$fx/err"
+) &
+live_pid=$!
+waited=0
+while [[ ! -e "$fx/gate-started" && $waited -lt 150 ]]; do
+    read -r -t 0.1 _ <> <(:) 2>/dev/null || sleep 1
+    waited=$((waited + 1))
+done
+[[ -e "$fx/gate-started" ]] || fail "slow-gate never started"
+# Wait briefly for tee to flush the live progress line while slow-gate is still blocked.
+waited=0
+while ! grep -qF "codeo gate: tests            1/2" "$fx/err" 2>/dev/null && ((waited < 50)); do
+    read -r -t 0.1 _ <> <(:) 2>/dev/null || sleep 1
+    waited=$((waited + 1))
+done
+kill -0 "$live_pid" 2>/dev/null || fail "release exited before gate-release was touched"
+mid_err=$(cat "$fx/err")
+assert_contains "mid-run shows step 1" "[1/6] preflight" "$mid_err"
+assert_contains "mid-run shows step 4" "[4/6] prepare" "$mid_err"
+assert_contains "mid-run shows step 5 start" "[5/6] gate" "$mid_err"
+assert_contains "mid-run shows live gate progress" "codeo gate: tests            1/2 (0 failed)" "$mid_err"
+: >"$fx/gate-release"
+rc=0
+wait "$live_pid" || rc=$?
+err=$(cat "$fx/err")
+out=$(cat "$fx/out")
+assert_eq "live gate prepare-only rc" 0 "$rc"
+assert_contains "post-run shows step 6" "[6/6] hand-off" "$err"
+assert_contains "post-run stdout summary" "prepare-only complete for v1.10.0" "$out"
+
+# --- Case 32 (#726): CODEO_PROGRESS=0 suppresses all progress on both --dry-run and live gate ---
+case_name="codeo_progress_zero_prints_no_progress_on_dry_run_and_live_gate"
+make_fixture c726_quiet_dry 1.9.0 "- Fixed bug (#726)." false
+cat >"$work/tests/run.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${CODEO_TEST_PROGRESS:-}" == 1 ]]; then
+    echo "[1/2] alpha.test.sh ok (1s)"
+fi
+echo "all cases passed"
+EOF
+chmod +x "$work/tests/run.sh"
+git -C "$work" add tests/run.sh
+git -C "$work" commit -qm "quiet dry test stub"
+git -C "$work" push -q origin main
+rc=0
+out=$(
+    cd "$work" && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_PROGRESS=0 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
+    CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
+    CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
+    bash "$runner" v1.9.1 --dry-run --date 2026-12-29 </dev/null 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "quiet dry-run rc" 0 "$rc"
+assert_not_contains "quiet dry-run no step 1" "[1/6]" "$err"
+assert_not_contains "quiet dry-run no step 5" "[5/6]" "$err"
+assert_not_contains "quiet dry-run no dry-run gate banner" "dry-run gate:" "$err"
+assert_not_contains "quiet dry-run no test progress" "[1/2]" "$err"
+assert_not_contains "quiet dry-run no Done summary" "Done in " "$err"
+assert_contains "quiet dry-run stdout preserved" "=== Release Summary: v1.9.1 ===" "$out"
+
+make_fixture c726_quiet_live 1.9.0 "- Added feature (#726)." false
+cat >"$stubbin/noisy-gate.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "codeo gate: tests            1/2 (0 failed) (1s)" >&2
+echo "gate: ok"
+EOF
+chmod +x "$stubbin/noisy-gate.sh"
+rc=0
+out=$(
+    cd "$work" && \
+    PATH="$stubbin:$PATH" \
+    STUB_LOGDIR="$logdir" \
+    STUB_ORIGIN="$origin" \
+    CODEO_PROGRESS=0 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
+    CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
+    CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
+    CODEO_RELEASE_GATE_CMD="$stubbin/noisy-gate.sh" \
+    bash "$runner" v1.10.0 --prepare-only --date 2026-12-29 </dev/null 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "quiet live rc" 0 "$rc"
+assert_not_contains "quiet live no step 1" "[1/6]" "$err"
+assert_not_contains "quiet live no step 5" "[5/6]" "$err"
+assert_not_contains "quiet live no gate progress" "codeo gate: tests" "$err"
+assert_not_contains "quiet live no Done summary" "Done in " "$err"
+assert_contains "quiet live stdout preserved" "prepare-only complete for v1.10.0" "$out"
+
 if ((failures > 0)); then
     exit 1
 fi

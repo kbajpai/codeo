@@ -38,7 +38,26 @@ rel_tmp=""
 rel_pub_wt=""
 rel_pin_wt=""
 rel_repo_root=""
+_rel_watch_pid=""
+_rel_step_t=0
+rel_dry_test_watch_stop() {
+    if [[ -n $_rel_watch_pid ]]; then
+        kill -KILL "$_rel_watch_pid" >/dev/null 2>&1 || true
+        wait "$_rel_watch_pid" >/dev/null 2>&1 || true
+        _rel_watch_pid=""
+        if ui_is_tty; then
+            if ui_use_color; then
+                ui_cursor_show
+                printf '\r\033[K' >&2 2>/dev/null || true
+            else
+                printf '\r%96s\r' '' >&2 2>/dev/null || true
+            fi
+        fi
+    fi
+    ui_cursor_show
+}
 rel_cleanup() {
+    rel_dry_test_watch_stop
     ui_cleanup
     if [[ -n $rel_pub_wt && -n $rel_repo_root ]]; then
         git -C "$rel_repo_root" worktree remove --force "$rel_pub_wt" >/dev/null 2>&1 || true
@@ -55,9 +74,144 @@ trap 'rel_cleanup' EXIT
 trap 'rel_cleanup; exit 130' INT
 trap 'rel_cleanup; exit 143' TERM
 
+rel_progress_enabled() {
+    [[ ${CODEO_PROGRESS:-} != 0 ]]
+}
+
+rel_step_start() {
+    _rel_step_t=$SECONDS
+    ui_step_start "$1" "$2" 1
+}
+
+rel_step_done() {
+    ui_step_done "$1" "$2" 1
+}
+
+rel_step_fail() {
+    ui_step_fail "$1" "$2" 1
+}
+
+# rel_step_handoff <tag> <msg>: before running a child command that streams its own progress to stderr,
+# stop the transient TTY spinner and print a lasting start line on TTY so the step start stays visible.
+rel_step_handoff() {
+    local tag=$1 msg=$2
+    ui_spin_stop
+    rel_progress_enabled || return 0
+    if ui_is_tty; then
+        printf '  %s  %s\n' "$tag" "$msg" >&2 2>/dev/null || true
+    fi
+}
+
+# rel_substep_status <tag> <msg> <offset>: show a sub-step while running inside a step (TTY live spinner
+# with elapsed offset, or plain stderr line off-TTY when progress is enabled; silent when CODEO_PROGRESS=0).
+rel_substep_status() {
+    local tag=$1 msg=$2 offset=${3:-0}
+    ui_spin_stop
+    rel_progress_enabled || return 0
+    if ui_is_tty; then
+        ui_spin_start "$tag  $msg" "$offset"
+    else
+        printf '  %s  %s\n' "$tag" "$msg" >&2 2>/dev/null || true
+    fi
+}
+
+# rel_parse_test_progress <log>: prints "done<TAB>total<TAB>failed<TAB>last<TAB>first_fail" from tests/run.sh
+# CODEO_TEST_PROGRESS=1 lines ("[k/N] <name> (ok|FAIL) (<secs>s)").
+rel_parse_test_progress() {
+    local f=$1
+    if [[ ! -r $f ]]; then
+        printf '0\t0\t0\t\t\n'
+        return 0
+    fi
+    awk '
+        /^\[[0-9]+\/[0-9]+\] [^ ]+ (ok|FAIL) \(/ {
+            s = $1
+            gsub(/^\[|\]$/, "", s)
+            split(s, a, "/")
+            d = a[1] + 0
+            t = a[2] + 0
+            if (d > done) done = d
+            if (t > total) total = t
+            last = $2
+            if ($3 == "FAIL") {
+                failed++
+                if (first_fail == "") first_fail = $2
+            }
+        }
+        END { printf "%d\t%d\t%d\t%s\t%s\n", done + 0, total + 0, failed + 0, last, first_fail }
+    ' "$f" 2>/dev/null || printf '0\t0\t0\t\t\n'
+}
+
+# rel_dry_test_watch_start <test_log> <tag> <elapsed_offset>: TTY live spinner showing completed/total test
+# file counts and elapsed time while dry-run tests run. Only runs when stderr is a progress-enabled TTY.
+rel_dry_test_watch_start() {
+    local tlog=$1 tag=$2 offset=${3:-0}
+    rel_dry_test_watch_stop
+    ui_is_tty || return 0
+    local tick use_utf8=0 use_color=0
+    tick=$(ui_tick_interval)
+    ui_is_utf8 && use_utf8=1
+    ui_use_color && use_color=1
+    ui_cursor_hide
+    (
+        sp=""
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local i=0 start_s=$SECONDS elapsed ef f line
+        local d=0 t=0 fl=0 last="" ff="" fail_noted=0
+        while :; do
+            elapsed=$((offset + SECONDS - start_s))
+            ef=$(ui_fmt_secs "$elapsed")
+            IFS=$'\t' read -r d t fl last ff <<<"$(rel_parse_test_progress "$tlog")"
+            if ((fl > 0 && fail_noted == 0)); then
+                fail_noted=1
+                ui_notice warn "$tag  first failure: $ff ($d/$t, $ef)"
+            fi
+            if ((t > 0)); then
+                line="tests $d/$t ($fl failed)"
+                [[ -z $last ]] || line+=" · last: $last"
+            else
+                line="running test suite..."
+            fi
+            if [[ $use_utf8 == 1 ]]; then
+                case $((i % 4)) in
+                    0) f='◰' ;;
+                    1) f='◳' ;;
+                    2) f='◲' ;;
+                    *) f='◱' ;;
+                esac
+            else
+                case $((i % 4)) in
+                    0) f='-' ;;
+                    1) f='\' ;;
+                    2) f='|' ;;
+                    *) f='/' ;;
+                esac
+            fi
+            if [[ $use_color == 1 ]]; then
+                printf '\r  \033[36m%s\033[0m %s  %s (%s)\033[K' "$f" "$tag" "$line" "$ef" >&2 2>/dev/null || exit 0
+            else
+                printf '\r  %s %s  %-64s (%s)   ' "$f" "$tag" "$line" "$ef" >&2 2>/dev/null || exit 0
+            fi
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
+            elif command -v sleep >/dev/null 2>&1; then
+                sleep "$tick" &
+                sp=$!
+                wait "$sp" || exit 0
+                sp=""
+            else
+                exit 0
+            fi
+            i=$((i + 1))
+        done
+    ) </dev/null &
+    _rel_watch_pid=$!
+}
+
 die() {
+    rel_dry_test_watch_stop
     if [[ -n ${_ui_step_tag:-} ]]; then
-        ui_step_fail "$_ui_step_tag" "$*"
+        rel_step_fail "$_ui_step_tag" "$*"
     else
         ui_spin_stop
     fi
@@ -66,8 +220,9 @@ die() {
 }
 
 die_moved() {
+    rel_dry_test_watch_stop
     if [[ -n ${_ui_step_tag:-} ]]; then
-        ui_step_fail "$_ui_step_tag" "$*"
+        rel_step_fail "$_ui_step_tag" "$*"
     else
         ui_spin_stop
     fi
@@ -90,7 +245,7 @@ usage: codeo release [vX.Y.Z] [--dry-run] [--prepare-only] [--date YYYY-MM-DD] [
   --preview       read-only preview of pending changelog.d/ fragments, suggested version, and host command
 
 Environment:
-  CODEO_PROGRESS  0 disables stderr progress; 1 prints plain step lines on non-TTY
+  CODEO_PROGRESS  0 disables stderr progress; default shows TTY spinners or plain step lines off-TTY (1 explicit)
   NO_COLOR        non-empty disables ANSI colour and cursor escapes
 
 Exit codes: 0 done, 1 refusal or failure, 2 usage error, 3 ref moved during run.
@@ -743,17 +898,27 @@ run_pin_gate() {
     local root=$1 base=$2 pin_branch=$3 pin_pr_num=$4 pin_pr_url=$5 pin_base_sha=$6 pin_head=$7 tag=$8 gate_flag=$9
     local pin_gate_log=$rel_tmp/pin-gate.log pin_gate_rc=0
     PIN_GATE_SUMMARY=""
-    ui_spin_stop
-    if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-        set +e
-        (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
-        pin_gate_rc=${PIPESTATUS[0]}
-        set -e
+    if rel_progress_enabled; then
+        [[ -z ${_ui_step_tag:-} ]] || rel_step_handoff "$_ui_step_tag" "running gate validation on pin PR #$pin_pr_num..."
+        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+            set +e
+            (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
+            pin_gate_rc=${PIPESTATUS[0]}
+            set -e
+        else
+            set +e
+            (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
+            pin_gate_rc=${PIPESTATUS[0]}
+            set -e
+        fi
     else
-        set +e
-        (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
-        pin_gate_rc=${PIPESTATUS[0]}
-        set -e
+        ui_spin_stop
+        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+            (cd "$root" && CODEO_PROGRESS=0 "$CODEO_RELEASE_GATE_CMD" run "$pin_pr_num" "$gate_flag") >"$pin_gate_log" 2>&1 || pin_gate_rc=$?
+        else
+            (cd "$root" && CODEO_PROGRESS=0 bash "$plugin_root/scripts/gate.sh" run "$pin_pr_num" "$gate_flag") >"$pin_gate_log" 2>&1 || pin_gate_rc=$?
+        fi
+        ((pin_gate_rc == 0)) || cat "$pin_gate_log" >&2
     fi
     if ((pin_gate_rc == 3)); then
         die_moved "tag $tag is published, but origin/$base or pin PR #$pin_pr_num moved during gate validation; re-run 'codeo release $tag' to complete the plugin.sha pin"
@@ -836,10 +1001,10 @@ run_pin_only_resume() {
     ((!dry_run && !prepare_only)) || pin_tot=4
     local pin_bypass_user="" eff_gate_mode="" bypass_rc=0
 
-    ui_step_done "[2/$pin_tot] version" "resuming incomplete plugin.sha pin for published $tag (${tag_sha:0:7})"
+    rel_step_done "[2/$pin_tot] version" "resuming incomplete plugin.sha pin for published $tag (${tag_sha:0:7})"
 
     if ((dry_run)); then
-        ui_step_start "[3/$pin_tot] pin-sha" "verifying plugin.sha pin locally for $tag (dry-run)..."
+        rel_step_start "[3/$pin_tot] pin-sha" "verifying plugin.sha pin locally for $tag (dry-run)..."
         local open_pin="" _pin_ref="" verr=""
         PIN_PR_NUM="" PIN_PR_URL="" PIN_HEAD="" PIN_RESUMED=0
         open_pin=$(find_open_pin_pr "$owner" "$repo" "$base" "$tag") ||
@@ -852,7 +1017,7 @@ run_pin_only_resume() {
                 die "open pin PR #$PIN_PR_NUM ($PIN_PR_URL) is invalid ($verr)"
             fi
             PIN_RESUMED=1
-            ui_step_done "[3/$pin_tot] pin-sha" "verified open pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
+            rel_step_done "[3/$pin_tot] pin-sha" "verified open pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
         else
             rel_pin_wt="$rel_tmp/pin-wt"
             git -C "$root" worktree add -q --detach "$rel_pin_wt" "$pin_base_sha" || die "cannot create detached worktree for dry-run pin check"
@@ -865,24 +1030,24 @@ run_pin_only_resume() {
             fi
             git -C "$root" worktree remove --force "$rel_pin_wt" >/dev/null 2>&1 || true
             rel_pin_wt=""
-            ui_step_done "[3/$pin_tot] pin-sha" "verified locally @ ${PIN_HEAD:0:7} (dry-run; not pushed)"
+            rel_step_done "[3/$pin_tot] pin-sha" "verified locally @ ${PIN_HEAD:0:7} (dry-run; not pushed)"
         fi
 
-        ui_step_start "[4/$pin_tot] gate" "validating pin (dry-run)..."
+        rel_step_start "[4/$pin_tot] gate" "validating pin (dry-run)..."
         if ((PIN_RESUMED)); then
             run_pin_gate "$root" "$base" "$pin_branch" "$PIN_PR_NUM" "$PIN_PR_URL" "$pin_base_sha" "$PIN_HEAD" "$tag" "--dry-run"
-            ui_step_done "[4/$pin_tot] gate" "PR #$PIN_PR_NUM dry-run passed"
+            rel_step_done "[4/$pin_tot] gate" "PR #$PIN_PR_NUM dry-run passed"
         else
             PIN_GATE_SUMMARY="dry-run verified: .codeo/config.json sets plugin.ref=$tag plugin.sha=$tag_sha"
-            ui_step_done "[4/$pin_tot] gate" "dry-run verified"
+            rel_step_done "[4/$pin_tot] gate" "dry-run verified"
         fi
     else
-        ui_step_start "[3/$pin_tot] pin-sha" "preparing pin PR $pin_branch for $tag..."
+        rel_step_start "[3/$pin_tot] pin-sha" "preparing pin PR $pin_branch for $tag..."
         prepare_pin_pr "$root" "$owner" "$repo" "$base" "$tag" "$tag_sha" "$pin_base_sha"
         if ((PIN_RESUMED)); then
-            ui_step_done "[3/$pin_tot] pin-sha" "resumed pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
+            rel_step_done "[3/$pin_tot] pin-sha" "resumed pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
         else
-            ui_step_done "[3/$pin_tot] pin-sha" "opened pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
+            rel_step_done "[3/$pin_tot] pin-sha" "opened pin PR #$PIN_PR_NUM ($PIN_PR_URL)"
         fi
 
         if ((!prepare_only)); then
@@ -897,9 +1062,9 @@ run_pin_only_resume() {
             esac
         fi
 
-        ui_step_start "[4/$pin_tot] gate" "running gate validation on pin PR #$PIN_PR_NUM..."
+        rel_step_start "[4/$pin_tot] gate" "running gate validation on pin PR #$PIN_PR_NUM..."
         run_pin_gate "$root" "$base" "$pin_branch" "$PIN_PR_NUM" "$PIN_PR_URL" "$pin_base_sha" "$PIN_HEAD" "$tag" "--no-merge"
-        ui_step_done "[4/$pin_tot] gate" "pin PR #$PIN_PR_NUM passed (--no-merge)"
+        rel_step_done "[4/$pin_tot] gate" "pin PR #$PIN_PR_NUM passed (--no-merge)"
     fi
 
     ui_spin_stop
@@ -944,10 +1109,10 @@ run_pin_only_resume() {
             ;;
     esac
 
-    ui_step_start "[5/$pin_tot] merge" "merging pin PR #$PIN_PR_NUM and syncing $base..."
+    rel_step_start "[5/$pin_tot] merge" "merging pin PR #$PIN_PR_NUM and syncing $base..."
     merge_verified_pin_pr "$root" "$owner" "$repo" "$base" "$tag" "$tag_sha" "$pin_base_sha" "$PIN_PR_NUM" "$PIN_PR_URL" "$PIN_HEAD" "$pin_bypass_user"
     cleanup_release_artifacts "$root" "$base" "$tag"
-    ui_step_done "[5/$pin_tot] merge" "pinned plugin.sha for $tag to ${tag_sha:0:7} (PR #$PIN_PR_NUM)"
+    rel_step_done "[5/$pin_tot] merge" "pinned plugin.sha for $tag to ${tag_sha:0:7} (PR #$PIN_PR_NUM)"
 
     echo "codeo release: pinned plugin.sha for $tag to $tag_sha on $base (PR #$PIN_PR_NUM)"
     if ((!skip_docs)) && [[ $wiki_publish == true ]]; then
@@ -1065,7 +1230,7 @@ main() {
     rel_tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-release-run.XXXXXX")
 
     # Step 1: Preflight
-    ui_step_start "[1/$tot] preflight" "checking tools, auth, and origin/$base_branch..."
+    rel_step_start "[1/$tot] preflight" "checking tools, auth, and origin/$base_branch..."
     local missing="" t
     for t in git gh jq curl; do
         command -v "$t" >/dev/null 2>&1 || missing+=" $t"
@@ -1081,10 +1246,10 @@ main() {
     local cur_ver base_sha
     cur_ver=$(read_current_version "$root" "$base_branch")
     base_sha=$(git -C "$root" rev-parse "origin/$base_branch")
-    ui_step_done "[1/$tot] preflight" "codeo v$cur_ver on $base_branch@${base_sha:0:7}"
+    rel_step_done "[1/$tot] preflight" "codeo v$cur_ver on $base_branch@${base_sha:0:7}"
 
     # Step 2: Version selection & resumability check
-    ui_step_start "[2/$tot] version" "checking open release PRs and changelog.d/..."
+    rel_step_start "[2/$tot] version" "checking open release PRs and changelog.d/..."
     local pin_chk_rc=0
     check_pending_pin "$root" "$base_branch" "$want_tag" || pin_chk_rc=$?
     case $pin_chk_rc in
@@ -1106,7 +1271,7 @@ main() {
             die "open PR #$pr_num targets $tag, which is not higher than current version v$cur_ver"
         check_tag_absent "$root" "$tag"
         resumed=1
-        ui_step_done "[2/$tot] version" "resuming open PR #$pr_num ($pr_ref)"
+        rel_step_done "[2/$tot] version" "resuming open PR #$pr_num ($pr_ref)"
     else
         local frags f body all_bodies="" sug sug_tag sug_bump
         frags=$(list_fragments "$root" "$base_branch")
@@ -1119,7 +1284,6 @@ main() {
         sug=$(suggest_version "$cur_ver" "$all_bodies")
         sug_tag=${sug%% *}
         sug_bump=${sug#* }
-        ui_spin_stop
         if [[ -n $want_tag ]]; then
             tag=$want_tag
         elif ((dry_run)); then
@@ -1127,6 +1291,7 @@ main() {
         elif ((prepare_only)) && [[ ! -t 0 && ${CODEO_RELEASE_CONFIRM:-0} != 1 ]]; then
             die "--prepare-only without a TTY requires an explicit version argument (suggested: $sug_tag ($sug_bump))"
         else
+            ui_spin_stop
             echo "codeo release: pending changelog.d/ fragments (current v$cur_ver):" >&2
             while IFS= read -r f; do
                 [[ -n $f ]] || continue
@@ -1142,10 +1307,13 @@ main() {
                 *) tag=$ans ;;
             esac
             [[ $tag =~ $version_re ]] || die "version must look like vX.Y.Z, got: $tag"
+            if ui_is_tty; then
+                ui_spin_start "[2/$tot] version  verifying $tag..." "$((SECONDS - _rel_step_t))"
+            fi
         fi
         [[ $(codeo_version_cmp "${tag#v}" "$cur_ver") == 1 ]] || die "$tag is not higher than current version v$cur_ver"
         check_tag_absent "$root" "$tag"
-        ui_step_done "[2/$tot] version" "$tag (from v$cur_ver)"
+        rel_step_done "[2/$tot] version" "$tag (from v$cur_ver)"
     fi
 
     # Step 3: Release worktree + pins + docs/man check + prepare + PR (skipped when resuming an open PR)
@@ -1154,12 +1322,12 @@ main() {
     wt=$(find_release_worktree "$root" "$branch") || wt=""
 
     if ((resumed)); then
-        ui_step_start "[3/$tot] pins & docs" "resumed PR #$pr_num — skipping prepare"
-        ui_step_done "[3/$tot] pins & docs" "skipped (resumed PR #$pr_num)"
-        ui_step_start "[4/$tot] prepare" "fetching $branch for PR #$pr_num..."
+        rel_step_start "[3/$tot] pins & docs" "resumed PR #$pr_num — skipping prepare"
+        rel_step_done "[3/$tot] pins & docs" "skipped (resumed PR #$pr_num)"
+        rel_step_start "[4/$tot] prepare" "fetching $branch for PR #$pr_num..."
         git -C "$root" fetch -q origin "$branch" || die "cannot fetch origin/$branch for open PR #$pr_num"
         pr_head=$(git -C "$root" rev-parse "origin/$branch")
-        ui_step_done "[4/$tot] prepare" "PR #$pr_num @ ${pr_head:0:7} ($pr_url)"
+        rel_step_done "[4/$tot] prepare" "PR #$pr_num @ ${pr_head:0:7} ($pr_url)"
     else
         # Create or reuse clean release worktree; never discard an existing local release branch with unmerged commits.
         if [[ -z $wt ]]; then
@@ -1182,7 +1350,7 @@ main() {
         fi
 
         # Step 3: Pins refresh/check + pre-prepare docs/man check
-        ui_step_start "[3/$tot] pins & docs" "checking image pins and docs/man sync..."
+        rel_step_start "[3/$tot] pins & docs" "checking image pins and docs/man sync..."
         if ((!skip_pins)); then
             local pins_log=$rel_tmp/pins.log pins_rc=0
             if [[ -n ${CODEO_RELEASE_PINS_CMD:-} ]]; then
@@ -1192,12 +1360,12 @@ main() {
                 (cd "$wt" && bash "$wt/tools/pins.sh" refresh && bash "$wt/tools/pins.sh" check) >"$pins_log" 2>&1 || pins_rc=$?
             fi
             if ((pins_rc != 0)); then
-                ui_step_fail "[3/$tot] pins & docs" "pins check failed"
+                rel_step_fail "[3/$tot] pins & docs" "pins check failed"
                 cat "$pins_log" >&2
                 die "tools/pins.sh failed; inspect $wt and re-run"
             fi
             if grep -qE 'CHANGED under the same version|--accept-key' "$pins_log"; then
-                ui_step_fail "[3/$tot] pins & docs" "pin anomaly needs engineer review"
+                rel_step_fail "[3/$tot] pins & docs" "pin anomaly needs engineer review"
                 cat "$pins_log" >&2
                 die "tools/pins.sh reported a pin or key-fingerprint change requiring engineer confirmation in $wt"
             fi
@@ -1219,15 +1387,15 @@ main() {
                 (cd "$wt" && bash "$wt/tools/man-embed.sh" --check && bash "$wt/scripts/containers.sh" --check) >"$docs_log" 2>&1 || docs_rc=$?
             fi
             if ((docs_rc != 0)); then
-                ui_step_fail "[3/$tot] pins & docs" "docs/man check failed"
+                rel_step_fail "[3/$tot] pins & docs" "docs/man check failed"
                 cat "$docs_log" >&2
                 die "pre-release docs/man check failed (run /codeo:docs docs man or pass --skip-docs)"
             fi
         fi
-        ui_step_done "[3/$tot] pins & docs" "pins: $pins_summary; docs: $( ((skip_docs)) && echo skipped || echo ok )"
+        rel_step_done "[3/$tot] pins & docs" "pins: $pins_summary; docs: $( ((skip_docs)) && echo skipped || echo ok )"
 
         # Step 4: Prepare release commit, verify checksums, push, open PR
-        ui_step_start "[4/$tot] prepare" "running tools/release.sh prepare $tag..."
+        rel_step_start "[4/$tot] prepare" "running tools/release.sh prepare $tag..."
         local prep_log=$rel_tmp/prepare.log prep_rc=0
         if [[ -n ${CODEO_RELEASE_TOOL_CMD:-} ]]; then
             warn_override CODEO_RELEASE_TOOL_CMD "$CODEO_RELEASE_TOOL_CMD"
@@ -1236,7 +1404,7 @@ main() {
             (cd "$wt" && bash "$wt/tools/release.sh" prepare "$tag" --date "$rel_date") >"$prep_log" 2>&1 || prep_rc=$?
         fi
         if ((prep_rc != 0)); then
-            ui_step_fail "[4/$tot] prepare" "prepare failed"
+            rel_step_fail "[4/$tot] prepare" "prepare failed"
             cat "$prep_log" >&2
             die "tools/release.sh prepare $tag failed"
         fi
@@ -1249,7 +1417,7 @@ main() {
         pr_head=$(git -C "$wt" rev-parse HEAD)
 
         if ((dry_run)); then
-            ui_step_done "[4/$tot] prepare" "prepared locally in $wt @ ${pr_head:0:7} (dry-run; not pushed)"
+            rel_step_done "[4/$tot] prepare" "prepared locally in $wt @ ${pr_head:0:7} (dry-run; not pushed)"
         else
             git -C "$wt" push -q -u origin "$branch" || die "could not push $branch to origin"
             local pr_body_file=$rel_tmp/pr-body.md
@@ -1269,7 +1437,7 @@ main() {
             pr_num=$(jq -r '.number // empty' <<<"$pr_json")
             pr_url=$(jq -r '.html_url // empty' <<<"$pr_json")
             [[ -n $pr_num && -n $pr_url ]] || die "unexpected GitHub response when opening PR for $branch"
-            ui_step_done "[4/$tot] prepare" "opened PR #$pr_num ($pr_url)"
+            rel_step_done "[4/$tot] prepare" "opened PR #$pr_num ($pr_url)"
         fi
     fi
 
@@ -1288,63 +1456,128 @@ main() {
     fi
 
     # Step 5: Full gate validation (--no-merge) & verified trial-merge tree
-    ui_step_start "[5/$tot] gate" "running full gate validation..."
+    rel_step_start "[5/$tot] gate" "running full gate validation..."
     local gate_log=$rel_tmp/gate.log verified_tree="" gate_summary=""
     if ((dry_run && !resumed)); then
         # Dry-run without an open PR: validate clean merge-tree and run real verification checks against $wt.
         verified_tree=$(git -C "$wt" merge-tree --write-tree "origin/$base_branch" HEAD 2>/dev/null | head -n 1) ||
             die "trial merge of $branch into origin/$base_branch conflicted"
         [[ $verified_tree =~ $sha40_re ]] || die "unexpected trial-merge tree SHA: '$verified_tree'"
-        ui_spin_stop
         local dry_rc=0
         if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
             warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
-            set +e
-            (cd "$wt" && "$CODEO_RELEASE_GATE_CMD" run 0 --dry-run) 2>&1 | tee "$gate_log" >&2
-            dry_rc=${PIPESTATUS[0]}
-            set -e
+            if rel_progress_enabled; then
+                rel_step_handoff "[5/$tot] gate" "running dry-run gate validation..."
+                set +e
+                (cd "$wt" && "$CODEO_RELEASE_GATE_CMD" run 0 --dry-run) 2>&1 | tee "$gate_log" >&2
+                dry_rc=${PIPESTATUS[0]}
+                set -e
+            else
+                ui_spin_stop
+                (cd "$wt" && CODEO_PROGRESS=0 "$CODEO_RELEASE_GATE_CMD" run 0 --dry-run) >"$gate_log" 2>&1 || dry_rc=$?
+                ((dry_rc == 0)) || cat "$gate_log" >&2
+            fi
         else
             # Real local validation matching gate checks: containers, shellcheck, and test suite.
             if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
                 warn_override CODEO_RELEASE_TEST_CMD "$CODEO_RELEASE_TEST_CMD"
             fi
-            set +e
-            (
-                cd "$wt" && \
-                echo "dry-run gate: containers.sh --check" && \
-                bash "$wt/scripts/containers.sh" --check && \
-                echo "dry-run gate: tools/shellcheck.sh" && \
-                bash "$wt/tools/shellcheck.sh" && \
-                echo "dry-run gate: test suite" && \
+            : >"$gate_log"
+            local sub_log=$rel_tmp/dry-sub.log test_log=$rel_tmp/dry-tests.log test_pid=""
+            local test_done=0 test_tot=0
+            rel_substep_status "[5/$tot] gate" "containers.sh --check..." "$((SECONDS - _rel_step_t))"
+            printf 'dry-run gate: containers.sh --check\n' >>"$gate_log"
+            (cd "$wt" && bash "$wt/scripts/containers.sh" --check) >"$sub_log" 2>&1 || dry_rc=$?
+            cat "$sub_log" >>"$gate_log"
+            if ((dry_rc != 0)); then
+                ui_spin_stop
+                cat "$sub_log" >&2
+                die "gate validation failed during --dry-run (exit $dry_rc)"
+            fi
+            rel_substep_status "[5/$tot] gate" "tools/shellcheck.sh..." "$((SECONDS - _rel_step_t))"
+            printf 'dry-run gate: tools/shellcheck.sh\n' >>"$gate_log"
+            (cd "$wt" && bash "$wt/tools/shellcheck.sh") >"$sub_log" 2>&1 || dry_rc=$?
+            cat "$sub_log" >>"$gate_log"
+            if ((dry_rc != 0)); then
+                ui_spin_stop
+                cat "$sub_log" >&2
+                die "gate validation failed during --dry-run (exit $dry_rc)"
+            fi
+            printf 'dry-run gate: test suite\n' >>"$gate_log"
+            : >"$test_log"
+            if ! rel_progress_enabled; then
+                ui_spin_stop
                 if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
-                    bash -c "$CODEO_RELEASE_TEST_CMD"
+                    (cd "$wt" && bash -c "$CODEO_RELEASE_TEST_CMD") >"$test_log" 2>&1 || dry_rc=$?
                 else
-                    bash "$wt/tests/run.sh"
+                    (cd "$wt" && bash "$wt/tests/run.sh") >"$test_log" 2>&1 || dry_rc=$?
                 fi
-            ) 2>&1 | tee "$gate_log" >&2
-            dry_rc=${PIPESTATUS[0]}
-            set -e
+                cat "$test_log" >>"$gate_log"
+                ((dry_rc == 0)) || cat "$test_log" >&2
+            elif ui_is_tty; then
+                ui_spin_stop
+                if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
+                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash -c "$CODEO_RELEASE_TEST_CMD") >"$test_log" 2>&1 &
+                else
+                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash "$wt/tests/run.sh") >"$test_log" 2>&1 &
+                fi
+                test_pid=$!
+                rel_dry_test_watch_start "$test_log" "[5/$tot] gate" "$((SECONDS - _rel_step_t))"
+                wait "$test_pid" || dry_rc=$?
+                rel_dry_test_watch_stop
+                cat "$test_log" >>"$gate_log"
+                IFS=$'\t' read -r test_done test_tot _ <<<"$(rel_parse_test_progress "$test_log")"
+                ((dry_rc == 0)) || cat "$test_log" >&2
+            else
+                printf '  [5/%s] gate  running test suite...\n' "$tot" >&2 2>/dev/null || true
+                set +e
+                if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
+                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash -c "$CODEO_RELEASE_TEST_CMD") 2>&1 | tee "$test_log" >&2
+                    dry_rc=${PIPESTATUS[0]}
+                else
+                    (cd "$wt" && CODEO_TEST_PROGRESS=1 bash "$wt/tests/run.sh") 2>&1 | tee "$test_log" >&2
+                    dry_rc=${PIPESTATUS[0]}
+                fi
+                set -e
+                cat "$test_log" >>"$gate_log"
+                IFS=$'\t' read -r test_done test_tot _ <<<"$(rel_parse_test_progress "$test_log")"
+            fi
         fi
         if ((dry_rc != 0)); then
             die "gate validation failed during --dry-run (exit $dry_rc)"
         fi
         gate_summary=$(tail -n 20 "$gate_log" 2>/dev/null || true)
-        ui_step_done "[5/$tot] gate" "dry-run validated (tree ${verified_tree:0:12})"
+        if (( ${test_tot:-0} > 0 )); then
+            rel_step_done "[5/$tot] gate" "dry-run validated ($test_done/$test_tot tests, tree ${verified_tree:0:12})"
+        else
+            rel_step_done "[5/$tot] gate" "dry-run validated (tree ${verified_tree:0:12})"
+        fi
     else
         local gate_flag="--no-merge" gate_rc=0
         ((!dry_run)) || gate_flag="--dry-run"
-        ui_spin_stop
-        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-            warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
-            set +e
-            (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
-            gate_rc=${PIPESTATUS[0]}
-            set -e
+        if rel_progress_enabled; then
+            rel_step_handoff "[5/$tot] gate" "running gate validation on PR #$pr_num..."
+            if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+                warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
+                set +e
+                (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
+                gate_rc=${PIPESTATUS[0]}
+                set -e
+            else
+                set +e
+                (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
+                gate_rc=${PIPESTATUS[0]}
+                set -e
+            fi
         else
-            set +e
-            (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
-            gate_rc=${PIPESTATUS[0]}
-            set -e
+            ui_spin_stop
+            if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+                warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
+                (cd "$root" && CODEO_PROGRESS=0 "$CODEO_RELEASE_GATE_CMD" run "$pr_num" "$gate_flag") >"$gate_log" 2>&1 || gate_rc=$?
+            else
+                (cd "$root" && CODEO_PROGRESS=0 bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag") >"$gate_log" 2>&1 || gate_rc=$?
+            fi
+            ((gate_rc == 0)) || cat "$gate_log" >&2
         fi
         if ((gate_rc == 3)); then
             die_moved "codeo gate reported origin/$base_branch or PR #$pr_num moved during validation; re-run 'codeo release $tag'"
@@ -1365,7 +1598,7 @@ main() {
             die "trial merge tree computation failed after gate"
         [[ $verified_tree =~ $sha40_re ]] || die "unexpected trial-merge tree SHA after gate: '$verified_tree'"
         gate_summary=$(tail -n 20 "$gate_log" 2>/dev/null || true)
-        ui_step_done "[5/$tot] gate" "PR #$pr_num passed ($gate_flag, tree ${verified_tree:0:12})"
+        rel_step_done "[5/$tot] gate" "PR #$pr_num passed ($gate_flag, tree ${verified_tree:0:12})"
     fi
 
     # Step 6: Release summary & single final engineer approval gate
@@ -1408,8 +1641,8 @@ main() {
     echo ""
 
     if ((dry_run)); then
-        ui_step_start "[6/$tot] dry-run" "finalizing dry-run..."
-        ui_step_done "[6/$tot] dry-run" "nothing mutated on main, tags, GitHub Releases, or wiki"
+        rel_step_start "[6/$tot] dry-run" "finalizing dry-run..."
+        rel_step_done "[6/$tot] dry-run" "nothing mutated on main, tags, GitHub Releases, or wiki"
         if [[ -n $wt && -d $wt ]] && ((!resumed)); then
             git -C "$root" worktree remove --force "$wt" >/dev/null 2>&1 || true
             git -C "$root" branch -D "$branch" >/dev/null 2>&1 || true
@@ -1425,8 +1658,8 @@ main() {
         if [[ -n $qa_roles_cfg ]]; then
             echo "codeo release: QA sign-off required from [$qa_roles_cfg] on PR #$pr_num before merging"
         fi
-        ui_step_start "[6/$tot] hand-off" "prepared and gated — awaiting interactive approval on host..."
-        ui_step_done "[6/$tot] hand-off" "PR #$pr_num ready ($pr_url)"
+        rel_step_start "[6/$tot] hand-off" "prepared and gated — awaiting interactive approval on host..."
+        rel_step_done "[6/$tot] hand-off" "PR #$pr_num ready ($pr_url)"
         echo "codeo release: prepare-only complete for $tag (PR #$pr_num: $pr_url); main, tags, GitHub Releases, and wiki untouched"
         echo "codeo release: run on your interactive host terminal to approve, merge, and publish:"
         echo "  codeo release $tag$( ((skip_docs)) && echo ' --skip-docs' || true )"
@@ -1451,7 +1684,7 @@ main() {
     esac
 
     # Step 6: Post-approval re-check & merge
-    ui_step_start "[6/$tot] merge" "verifying refs and merging PR #$pr_num..."
+    rel_step_start "[6/$tot] merge" "verifying refs and merging PR #$pr_num..."
     recheck_release_refs "$root" "$base_branch" "$branch" "$base_sha" "$pr_head" "since gate validation" "$tag"
 
     # The mode may have changed while the release waited; the statuses and the merge follow the current one.
@@ -1482,10 +1715,10 @@ main() {
     merged_tree=$(git -C "$root" rev-parse "$release_sha^{tree}")
     [[ $merged_tree == "$verified_tree" ]] ||
         die "merged commit ${release_sha:0:12} tree ($merged_tree) differs from gated tree ($verified_tree); aborting publish"
-    ui_step_done "[6/$tot] merge" "merged PR #$pr_num at ${release_sha:0:7}"
+    rel_step_done "[6/$tot] merge" "merged PR #$pr_num at ${release_sha:0:7}"
 
     # Step 7: Tag, publish GitHub Release, and verify assets via tools/release.sh at $release_sha (never a stale $root copy)
-    ui_step_start "[7/$tot] publish" "publishing $tag and verifying assets..."
+    rel_step_start "[7/$tot] publish" "publishing $tag and verifying assets..."
     local pub_log=$rel_tmp/publish.log pub_rc=0
     if [[ -n ${CODEO_RELEASE_TOOL_CMD:-} ]]; then
         (cd "$root" && "$CODEO_RELEASE_TOOL_CMD" publish "$tag" --commit "$release_sha" --verified-tree "$verified_tree" --yes) >"$pub_log" 2>&1 || pub_rc=$?
@@ -1497,14 +1730,14 @@ main() {
         rel_pub_wt=""
     fi
     if ((pub_rc != 0)); then
-        ui_step_fail "[7/$tot] publish" "publish failed"
+        rel_step_fail "[7/$tot] publish" "publish failed"
         cat "$pub_log" >&2
         die "tools/release.sh publish $tag failed"
     fi
-    ui_step_done "[7/$tot] publish" "published $tag at ${release_sha:0:7}"
+    rel_step_done "[7/$tot] publish" "published $tag at ${release_sha:0:7}"
 
     # Step 8: Pin plugin.sha on $base_branch via a gated follow-up PR (covered by the single release approval)
-    ui_step_start "[8/$tot] pin-sha" "pinning plugin.sha for $tag on $base_branch..."
+    rel_step_start "[8/$tot] pin-sha" "pinning plugin.sha for $tag on $base_branch..."
     local pub_tag_sha="" tag_res_rc=0 pin_base_sha="" pin_pr_num=""
     pub_tag_sha=$(resolve_origin_tag_sha "$root" "$tag") || tag_res_rc=$?
     if ((tag_res_rc != 0)); then
@@ -1518,7 +1751,7 @@ main() {
     read_base_plugin_pin "$root" "$base_branch" ||
         die "tag $tag is published, but cannot read .codeo/config.json on origin/$base_branch; re-run 'codeo release $tag'"
     if [[ $PIN_BASE_REF == "$tag" && $PIN_BASE_SHA == "$pub_tag_sha" ]]; then
-        ui_step_done "[8/$tot] pin-sha" "plugin.sha already pinned to ${pub_tag_sha:0:7}"
+        rel_step_done "[8/$tot] pin-sha" "plugin.sha already pinned to ${pub_tag_sha:0:7}"
     else
         [[ $PIN_BASE_REF == "$tag" ]] ||
             die "tag $tag is published, but origin/$base_branch:.codeo/config.json has plugin.ref='$PIN_BASE_REF' (expected $tag); inspect $base_branch and pin plugin.sha manually"
@@ -1526,14 +1759,17 @@ main() {
         prepare_pin_pr "$root" "$owner" "$repo_name" "$base_branch" "$tag" "$pub_tag_sha" "$pin_base_sha"
         pin_pr_num=$PIN_PR_NUM
         run_pin_gate "$root" "$base_branch" "$pin_branch" "$PIN_PR_NUM" "$PIN_PR_URL" "$pin_base_sha" "$PIN_HEAD" "$tag" "--no-merge"
+        if ui_is_tty; then
+            ui_spin_start "[8/$tot] pin-sha  merging pin PR #$pin_pr_num..." "$((SECONDS - _rel_step_t))"
+        fi
         merge_verified_pin_pr "$root" "$owner" "$repo_name" "$base_branch" "$tag" "$pub_tag_sha" "$pin_base_sha" "$PIN_PR_NUM" "$PIN_PR_URL" "$PIN_HEAD" "$bypass_user"
-        ui_step_done "[8/$tot] pin-sha" "pinned plugin.sha to ${pub_tag_sha:0:7} (PR #$pin_pr_num)"
+        rel_step_done "[8/$tot] pin-sha" "pinned plugin.sha to ${pub_tag_sha:0:7} (PR #$pin_pr_num)"
     fi
 
     # Step 9: Cleanup (remote branch, worktree, fast-forward home checkout) & post-publish wiki hand-off
-    ui_step_start "[9/$tot] cleanup" "cleaning release branch/worktree and syncing home..."
+    rel_step_start "[9/$tot] cleanup" "cleaning release branch/worktree and syncing home..."
     cleanup_release_artifacts "$root" "$base_branch" "$tag" "$wt"
-    ui_step_done "[9/$tot] cleanup" "cleaned $branch and fast-forwarded $base_branch"
+    rel_step_done "[9/$tot] cleanup" "cleaned $branch and fast-forwarded $base_branch"
 
     if [[ -n $pin_pr_num ]]; then
         echo "codeo release: published $tag at $release_sha (PR #$pr_num); pinned plugin.sha (PR #$pin_pr_num)"

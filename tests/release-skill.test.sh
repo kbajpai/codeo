@@ -52,6 +52,7 @@ for needle in \
     'tools/release.sh prepare' \
     'tools/release.sh publish --verified-tree' \
     'codeo gate' \
+    'CODEO_PROGRESS=1' \
     'explicit engineer approval' \
     'Never set `CODEO_RELEASE_CONFIRM`' \
     'without requiring a GitHub release issue'; do
