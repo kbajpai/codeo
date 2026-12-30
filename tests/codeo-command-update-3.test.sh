@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+# Guards .devcontainer/codeo, the host command, for codeo update on a pool controller: it updates the workers
+# too (issue #745). The stubbed host, the helpers and the tool mirror live in tests/fixtures/codeo-command-lib.sh.
+# Each case is a function named in the final cases=( ... ) array.
+#
+#   bash tests/codeo-command-update-3.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
+
+# shellcheck source=fixtures/codeo-command-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/fixtures/codeo-command-lib.sh"
+
+# The install directories codeo adds on a worker, held apart so that no line writes them into a PATH (system-path.test.sh).
+worker_dirs=/opt/homebrew/bin:/usr/local/bin
+
+# pool_setup <name>: update_setup as a controller with the workers w1 (10.0.0.2) and w2 (10.0.0.3), both at
+# 1.0.10, the release 1.0.14 to fetch, and an ssh stub. The stub logs "<address>|<command>" to ssh_calls and its
+# other arguments to ssh_args; it exits 255 when down_<address> exists; prints env_<address> for codeo serve env
+# and "codeo <ver_address>" for codeo --version; codeo update exits rc_<address> (default 0), prints
+# err_<address> to stderr, and on success without --check writes the --version number into ver_<address>.
+pool_setup() {
+    update_setup "$1"
+    printf 'role=controller\n' >"$cm_home/serve.conf"
+    printf 'w1 eng 10.0.0.2 22\nw2 eng 10.0.0.3 22\n' >"$cm_home/pool.conf"
+    echo 1.0.10 >"$cm_dir/ver_10.0.0.2"
+    echo 1.0.10 >"$cm_dir/ver_10.0.0.3"
+    update_codeo_body 1.0.14 >"$cm_dir/body_codeo"
+    cat >"$cm_dir/bin/ssh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+args=("$@")
+n=${#args[@]}
+cmd=${args[n - 1]}
+dest=${args[n - 2]}
+a=${dest#*@}
+echo "${args[*]:0:n-1}" >>"$d/ssh_args"
+printf '%s|%s\n' "$a" "$cmd" >>"$d/ssh_calls"
+[[ ! -e "$d/down_$a" ]] || exit 255
+case "$cmd" in
+    *"codeo serve env"*) cat "$d/env_$a" 2>/dev/null || true ;;
+    *"codeo --version"*) echo "codeo $(cat "$d/ver_$a")" ;;
+    *"codeo update"*)
+        rc=$(cat "$d/rc_$a" 2>/dev/null || echo 0)
+        cat "$d/err_$a" >&2 2>/dev/null || true
+        if [[ "$rc" == 0 && "$cmd" != *--check* ]]; then
+            v=${cmd#*--version v}
+            v=${v%% *}
+            echo "${v%\'}" >"$d/ver_$a"
+        fi
+        exit "$rc"
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cm_dir/bin/ssh"
+}
+
+# worker_versions: the two workers' versions on one line.
+worker_versions() { echo "$(cat "$cm_dir/ver_10.0.0.2") $(cat "$cm_dir/ver_10.0.0.3")"; }
+
+# expect_no_worker_update: no codeo update went over ssh.
+expect_no_worker_update() {
+    ! grep -qF 'codeo update' "$cm_dir/ssh_calls" 2>/dev/null || fail "a worker was updated: $(cat "$cm_dir/ssh_calls")"
+}
+
+# expect_new_controller: the installed codeo is the served release's.
+expect_new_controller() {
+    cmp -s "$cm_dir/body_codeo" "$cm_dir/inst/codeo" || fail "the controller was not updated"
+}
+
+t_pool_update_brings_both_workers_to_the_release() {
+    pool_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
+    grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
+    grep -qxF '2 of 2 workers updated' <<<"$cm_out" || fail "summary: $cm_out"
+    grep -qF "PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
+    ! grep -q 'behind' <<<"$cm_out" || fail "the drift hint is still printed: $cm_out"
+}
+
+t_pool_update_says_a_current_worker_is_current() {
+    pool_setup "$current"
+    echo 1.0.14 >"$cm_dir/ver_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'w1: already v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
+    # A controller that is already current still updates its workers.
+    echo 1.0.10 >"$cm_dir/ver_10.0.0.2"
+    cp "$script" "$cm_dir/body_codeo"
+    cp "$script" "$cm_dir/inst/codeo"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "second run: exit $cm_status: $cm_err"
+    grep -qF 'codeo is already the newest version' <<<"$cm_out" || fail "not current: $cm_out"
+    grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "second w1 line: $cm_out"
+}
+
+t_pool_update_version_moves_a_newer_worker_back() {
+    pool_setup "$current"
+    echo 9.0.0 >"$cm_dir/ver_10.0.0.2"
+    cm_run update --version v1.0.13
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(worker_versions)" == "1.0.13 1.0.13" ]] || fail "versions: $(worker_versions)"
+}
+
+t_pool_update_names_an_unreachable_worker() {
+    pool_setup "$current"
+    touch "$cm_dir/down_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    [[ "$(cat "$cm_dir/ver_10.0.0.3")" == 1.0.14 ]] || fail "w2 not updated"
+    grep -qxF 'w1: failed: could not connect' <<<"$cm_err" || fail "w1 line: $cm_err"
+    grep -qxF '1 of 2 workers updated; failed: w1' <<<"$cm_err" || fail "summary: $cm_err"
+    ! grep -q '^Done in' <<<"$cm_out" || fail "Done printed on a failure: $cm_out"
+    expect_new_controller
+}
+
+t_pool_update_names_the_reason_of_a_failure() {
+    pool_setup "$current"
+    echo 127 >"$cm_dir/rc_10.0.0.2"
+    echo 124 >"$cm_dir/rc_10.0.0.3"
+    cm_run update -q
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    grep -qxF 'w1: failed: codeo not found on its PATH' <<<"$cm_err" || fail "127: $cm_err"
+    grep -qxF 'w2: failed: timed out after 300 s' <<<"$cm_err" || fail "124: $cm_err"
+    grep -qxF '0 of 2 workers updated; failed: w1, w2' <<<"$cm_err" || fail "summary: $cm_err"
+}
+
+t_pool_update_shows_a_failed_workers_errors_without_control_characters() {
+    pool_setup "$current"
+    echo 1 >"$cm_dir/rc_10.0.0.2"
+    printf 'codeo: boom\033[31m\302\233x\n' >"$cm_dir/err_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    grep -qxF 'w1: failed: codeo update exited 1' <<<"$cm_err" || fail "reason: $cm_err"
+    grep -qxF '  w1: codeo: boom[31mx' <<<"$cm_err" || fail "worker stderr: $cm_err"
+    ! grep -q $'\033' "$cm_dir/err" || fail "an ESC byte reached the terminal"
+}
+
+t_pool_update_quiet_and_cli_only_reach_the_workers() {
+    pool_setup "$current"
+    cm_run update -q --cli-only
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -z "$cm_out" ]] || fail "-q printed: $cm_out"
+    grep -qF 'codeo update --version v1.0.14 -q --cli-only' "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
+}
+
+t_pool_update_from_a_remote_run_does_not_fan_out() {
+    pool_setup "$current"
+    printf '#!/bin/bash\nCODEO_UPDATE_REMOTE=1 exec bash "%s/inst/codeo" "$@"\n' "$cm_dir" >"$cm_dir/remote-run"
+    cm_script="$cm_dir/remote-run"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    expect_new_controller
+    expect_no_worker_update
+    ! grep -q 'behind' <<<"$cm_out" || fail "drift hint: $cm_out"
+}
+
+t_pool_update_only_on_a_controller() {
+    pool_setup "$current"
+    printf 'name=w9\n' >"$cm_home/serve.conf"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "worker: exit $cm_status: $cm_err"
+    expect_no_worker_update
+    pool_setup "$current-unconfigured"
+    rm "$cm_home/serve.conf"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "unconfigured: exit $cm_status: $cm_err"
+    expect_no_worker_update
+}
+
+t_pool_update_ignores_unknown_env_lines() {
+    pool_setup "$current"
+    printf 'banner\ndocker_host=unix:///x.sock\npath=/bad;rm\n' >"$cm_dir/env_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF '10.0.0.2|' "$cm_dir/ssh_calls" || fail "no calls"
+    grep -qF 'DOCKER_HOST=unix:///x.sock' <(grep '^10\.0\.0\.2|.*codeo update' "$cm_dir/ssh_calls") || fail "setting not passed: $(cat "$cm_dir/ssh_calls")"
+    ! grep -qE 'banner|;rm' "$cm_dir/ssh_calls" || fail "an unknown line reached the command: $(cat "$cm_dir/ssh_calls")"
+}
+
+t_pool_update_never_sends_the_token() {
+    pool_setup "$current"
+    GH_TOKEN=ghp_secretsecretsecretsecretsecretsecret cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF 'codeo update' "$cm_dir/ssh_calls" || fail "no worker update"
+    ! grep -qE 'ghp_secret|GH_TOKEN' "$cm_dir/ssh_calls" "$cm_dir/ssh_args" || fail "the token was sent"
+}
+
+t_pool_update_limits_each_worker_update() {
+    pool_setup "$current"
+    cat >"$cm_dir/bin/timeout" <<'STUB'
+#!/bin/bash
+echo "$*" >>"${0%/bin/timeout}/timeout_calls"
+[[ "$1" != --foreground ]] || shift
+shift
+exec "$@"
+STUB
+    chmod +x "$cm_dir/bin/timeout"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep '^--foreground 300 ssh .*codeo update' "$cm_dir/timeout_calls" >/dev/null || fail "no limit: $(cat "$cm_dir/timeout_calls")"
+}
+
+t_pool_update_with_raw_url_leaves_workers_alone() {
+    pool_setup "$current"
+    CODEO_RAW_URL=https://mirror.example.test/codeo cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'codeo: note: CODEO_RAW_URL is set; pool workers were not updated' <<<"$cm_err" || fail "note: $cm_err"
+    expect_no_worker_update
+}
+
+t_pool_update_without_ssh_fails() {
+    pool_setup "$current"
+    rm "$cm_dir/bin/ssh"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    grep -qxF 'codeo: ssh is not installed; pool workers were not updated' <<<"$cm_err" || fail "message: $cm_err"
+    expect_new_controller
+}
+
+cases=(
+    t_pool_update_brings_both_workers_to_the_release
+    t_pool_update_says_a_current_worker_is_current
+    t_pool_update_version_moves_a_newer_worker_back
+    t_pool_update_names_an_unreachable_worker
+    t_pool_update_names_the_reason_of_a_failure
+    t_pool_update_shows_a_failed_workers_errors_without_control_characters
+    t_pool_update_quiet_and_cli_only_reach_the_workers
+    t_pool_update_from_a_remote_run_does_not_fan_out
+    t_pool_update_only_on_a_controller
+    t_pool_update_ignores_unknown_env_lines
+    t_pool_update_never_sends_the_token
+    t_pool_update_limits_each_worker_update
+    t_pool_update_with_raw_url_leaves_workers_alone
+    t_pool_update_without_ssh_fails
+)
+for current in "${cases[@]}"; do
+    "$current"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"

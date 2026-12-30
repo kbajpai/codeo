@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 292
+# codeo-template: 293
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5282,6 +5282,12 @@ upd_quiet=""
 upd_color=auto
 upd_check=""
 upd_cli_only=""
+# UPD_WORKER_LIMIT: the seconds one command on a pool worker may take.
+readonly UPD_WORKER_LIMIT=300
+# upd_worker_state (set by upd_worker), upd_workers_failed and upd_workers_would (set by upd_workers).
+upd_worker_state=""
+upd_workers_failed=0
+upd_workers_would=0
 # upd_mode: "releases" for codeo's own repository, else "branch".
 upd_mode() {
     if [[ "$upd_codename" == codeo ]]; then echo releases; else echo branch; fi
@@ -5785,34 +5791,171 @@ upd_sync_homes() {
     return 0
 }
 
-# upd_drift_summary <new-version>: print concise post-update drift hints only when action is still needed:
-# (1) a running home container whose image Dockerfile hash mismatches, and (2) reachable pool workers running
-# a different codeo version. Unreachable workers produce one non-fatal note; never fails the update.
+# upd_pool_entries: print "name user address port" for each valid line of pool.conf in the serve home; blank and
+# comment lines are skipped and an invalid one gets a note. Nothing with no readable pool.conf.
+upd_pool_entries() {
+    local conf line wname wuser waddr wport
+    conf="$(serve_home)/pool.conf"
+    [[ -r "$conf" && -f "$conf" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line=${line//$'\r'/}
+        [[ -n "${line//[[:space:]]/}" && "$line" != \#* ]] || continue
+        wname="" wuser="" waddr="" wport=""
+        read -r wname wuser waddr wport _ <<<"$line" || true
+        wport=${wport:-22}
+        if ! serve_valid_name "$wname" || [[ "$wname" == local ]] ||
+            [[ ! "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] ||
+            [[ ! "$waddr" =~ ^[A-Za-z0-9._:-]+$ || "$waddr" == -* ]] ||
+            [[ ! "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$wport > 65535)); then
+            upd_note "skipping invalid pool.conf entry"
+            continue
+        fi
+        printf '%s %s %s %s\n' "$wname" "$wuser" "$waddr" "$wport"
+    done <"$conf"
+}
+
+# upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
+# engineer's own ssh login, with codeo's usual install directories on PATH, and return ssh's status. <command> must
+# hold no single quote. The limit needs timeout or gtimeout (none with neither); --foreground lets Ctrl-C reach ssh.
+upd_remote() {
+    local t=""
+    if [[ -n "$5" ]]; then
+        if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+    fi
+    ${t:+"$t" --foreground "$5"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
+        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH; $4'" </dev/null
+}
+
+# upd_worker_env <user> <address> <port>: print the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each with a
+# trailing space) that the worker's codeo serve env asks for. Values are checked as valid_conf_path and
+# valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a login banner, an unknown key) is ignored.
+upd_worker_env() {
+    local out k v
+    out=$(upd_remote "$1" "$2" "$3" "codeo serve env" "$UPD_WORKER_LIMIT" 2>/dev/null) || return 0
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+        v=${v//$'\r'/}
+        case "$k" in
+            path)
+                [[ "$v" =~ ^/[A-Za-z0-9._/+:-]*$ && "$v" != *::* && "$v" != *:- && "$v" != *:/ && "$v" != *:-* ]] || continue
+                printf 'PATH=%s:$PATH ' "$v"
+                ;;
+            docker_host | docker_config)
+                [[ "$v" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]] || continue
+                if [[ "$k" == docker_host ]]; then printf 'DOCKER_HOST=%s ' "$v"; else printf 'DOCKER_CONFIG=%s ' "$v"; fi
+                ;;
+        esac
+    done <<<"$out"
+}
+
+# upd_printable: copy stdin to stdout without terminal control characters (C0 but tab and newline, DEL, and the
+# UTF-8 encoded C1 range).
+upd_printable() {
+    LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed $'s/\xc2[\x80-\x9f]//g'
+}
+
+# upd_worker <name> <user> <address> <port> <tag>: run the worker's own codeo update to <tag> (with this run's
+# --cli-only and --check), set upd_worker_state to updated, current, would or failed, and print the worker's line.
+# A failure goes to stderr, under -q too, with the worker's own stderr. Nothing of this host's token is sent.
+upd_worker() {
+    local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err"
+    upd_worker_state=failed
+    : >"$errf"
+    env=$(upd_worker_env "$2" "$3" "$4")
+    out=$(upd_remote "$2" "$3" "$4" "${env}codeo --version" "$UPD_WORKER_LIMIT" 2>"$errf") || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+        old=$(sed -n 's/^codeo v\{0,1\}\([0-9A-Za-z._+-]\{1,\}\).*/\1/p' <<<"$out")
+        old=${old%%$'\n'*}
+        # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
+        cmd="${env}CODEO_UPDATE_REMOTE=1 codeo update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
+        upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >/dev/null 2>"$errf" || rc=$?
+        if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
+            upd_worker_state=would
+            return 0
+        fi
+    fi
+    if [[ "$rc" -eq 0 ]]; then
+        if [[ "v$old" == "$tag" ]]; then
+            upd_worker_state=current
+            upd_say "$name: already $tag"
+        else
+            upd_worker_state=updated
+            upd_say "$name: codeo v${old:-?} → $tag"
+        fi
+        return 0
+    fi
+    case $rc in
+        255) reason="could not connect" ;;
+        127) reason="codeo not found on its PATH" ;;
+        124) reason="timed out after $UPD_WORKER_LIMIT s" ;;
+        *) reason="codeo update exited $rc" ;;
+    esac
+    echo "$name: failed: $reason" >&2 || true
+    upd_printable <"$errf" | while IFS= read -r out || [[ -n "$out" ]]; do
+        printf '  %s: %s\n' "$name" "$out" >&2 || true
+    done
+}
+
+# upd_workers <tag> <entries>: upd_worker for each line of upd_pool_entries, one at a time in pool.conf order; set
+# upd_workers_failed and upd_workers_would (0 or 1) and, for more than one worker, print a summary (not under
+# --check).
+upd_workers() {
+    local tag=$1 name user address port total=0
+    local -a failed=()
+    while read -r name user address port; do
+        total=$((total + 1))
+        upd_worker "$name" "$user" "$address" "$port" "$tag"
+        case "$upd_worker_state" in
+            failed) failed+=("$name") upd_workers_failed=1 ;;
+            would) upd_workers_would=1 ;;
+        esac
+    done <<<"$2"
+    [[ "$total" -gt 1 && -z "$upd_check" ]] || return 0
+    if ((${#failed[@]} > 0)); then
+        echo "$((total - ${#failed[@]})) of $total workers updated; failed: $(upd_join "${failed[@]}")" >&2 || true
+    else
+        upd_say "$total of $total workers updated"
+    fi
+}
+
+# upd_exit_status <local-status>: the status of the whole run: 1 when a worker failed or <local-status> is 1, else
+# UPD_AVAILABLE when <local-status> is that or a worker would change, else 0.
+upd_exit_status() {
+    [[ "$upd_workers_failed" -eq 0 && "$1" -ne 1 ]] || return 1
+    [[ "$1" -ne "$UPD_AVAILABLE" && "$upd_workers_would" -eq 0 ]] || return "$UPD_AVAILABLE"
+}
+
+# upd_drift_summary <new-version>: what follows this host's own update. A running home container whose image
+# Dockerfile hash mismatches gets a hint (not under -q). On a pool controller the workers in pool.conf are updated
+# to upd_tag (under -q too); on an unconfigured host with a pool.conf, workers running a different codeo version
+# get a hint (not under -q) and an unreachable one a non-fatal note.
 upd_drift_summary() {
-    local want=${1#v} fresh conf line wname wuser waddr wport wout wver
+    local want=${1#v} fresh role entries wname wuser waddr wport wout wver
     local -a behind=()
-    [[ -z "$upd_quiet" ]] || return 0
-    if [[ -n "$upd_home_c" ]]; then
+    if [[ -z "$upd_quiet" && -n "$upd_home_c" ]]; then
         fresh=$(docker exec "$upd_home_c" bash "/workspaces/$proj_codename-home/.devcontainer/scripts/image-check.sh" 2>/dev/null </dev/null) || fresh=""
         if [[ "${fresh%% *}" == mismatch ]]; then
             upd_say "codeo: home container $upd_home_c image is out of date; run codeo home --rebuild"
         fi
     fi
-    conf="$(serve_home)/pool.conf"
-    if [[ "$(serve_role)" != worker && -r "$conf" && -s "$conf" ]] && command -v ssh >/dev/null 2>&1; then
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            line=${line//$'\r'/}
-            [[ -n "${line//[[:space:]]/}" && "$line" != \#* ]] || continue
-            wname="" wuser="" waddr="" wport=""
-            read -r wname wuser waddr wport _ <<<"$line" || true
-            wport=${wport:-22}
-            if ! serve_valid_name "$wname" || [[ "$wname" == local ]] ||
-                [[ ! "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] ||
-                [[ ! "$waddr" =~ ^[A-Za-z0-9._:-]+$ || "$waddr" == -* ]] ||
-                [[ ! "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$wport > 65535)); then
-                upd_note "skipping invalid pool.conf entry"
-                continue
-            fi
+    role=$(serve_role)
+    if [[ "$role" == controller ]]; then
+        [[ -z "${CODEO_UPDATE_REMOTE:-}" ]] || return 0
+        entries=$(upd_pool_entries)
+        [[ -n "$entries" ]] || return 0
+        if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+            upd_note "CODEO_RAW_URL is set; pool workers were not updated"
+        elif [[ -z "$upd_tag" ]]; then
+            return 0
+        elif ! command -v ssh >/dev/null 2>&1; then
+            echo "codeo: ssh is not installed; pool workers were not updated" >&2 || true
+            upd_workers_failed=1
+        else
+            upd_workers "$upd_tag" "$entries"
+        fi
+    elif [[ "$role" == unconfigured && -z "$upd_quiet" ]] && command -v ssh >/dev/null 2>&1; then
+        entries=$(upd_pool_entries)
+        [[ -n "$entries" ]] || return 0
+        while read -r wname wuser waddr wport; do
             if wout=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" 'codeo --version' 2>/dev/null </dev/null); then
                 wout=${wout%%$'\n'*}
                 wver=${wout#codeo }
@@ -5823,7 +5966,7 @@ upd_drift_summary() {
             else
                 upd_note "could not check pool worker $wname"
             fi
-        done <"$conf"
+        done <<<"$entries"
         if ((${#behind[@]} > 0)); then
             upd_say "codeo: pool worker(s) behind v$want: $(upd_join "${behind[@]}"); run codeo update on each"
         fi
@@ -6188,6 +6331,8 @@ cmd_update() {
     local dir self self_dir f name new_ver rc fnum=0
     upd_extra_changes=0
     upd_plugin_failed=0
+    upd_workers_failed=0
+    upd_workers_would=0
     upd_home_c=""
     dir=$(script_home)
     SECONDS=0
@@ -6315,14 +6460,18 @@ cmd_update() {
             fi
             upd_drift_summary "$new_ver"
             upd_plugin_line "$new_ver"
-            exit "$UPD_AVAILABLE"
+            rc=0
+            upd_exit_status "$UPD_AVAILABLE" || rc=$?
+            exit "$rc"
         fi
         upd_sync_plugin "$upd_tag"
         upd_sync_homes
         if [[ "$upd_extra_changes" -ne 0 ]]; then
             upd_drift_summary "$new_ver"
             upd_plugin_line "$new_ver"
-            exit "$UPD_AVAILABLE"
+            rc=0
+            upd_exit_status "$UPD_AVAILABLE" || rc=$?
+            exit "$rc"
         fi
     fi
     if [[ "$gets" -eq 0 ]]; then
@@ -6335,11 +6484,10 @@ cmd_update() {
         fi
         upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
-        if [[ "$upd_plugin_failed" -ne 0 ]]; then
-            return 1
-        fi
-        [[ -n "$upd_quiet" || -n "$upd_check" ]] || prog_done_summary "$SECONDS"
-        return 0
+        rc=0
+        upd_exit_status "$upd_plugin_failed" || rc=$?
+        [[ "$rc" -ne 0 || -n "$upd_quiet" || -n "$upd_check" ]] || prog_done_summary "$SECONDS"
+        return "$rc"
     fi
     if [[ -n "$upd_check" ]]; then
         # --check stops here: list what update would do, change nothing, and exit UPD_AVAILABLE.
@@ -6366,7 +6514,9 @@ cmd_update() {
         upd_sync_homes
         upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
-        exit "$UPD_AVAILABLE"
+        rc=0
+        upd_exit_status "$UPD_AVAILABLE" || rc=$?
+        exit "$rc"
     fi
     if [[ -z "${upd_hit[codeo]-}" ]]; then
         upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"
@@ -6399,10 +6549,10 @@ cmd_update() {
     upd_sync_homes
     upd_drift_summary "$new_ver"
     upd_plugin_line "$new_ver"
-    if [[ "$upd_plugin_failed" -ne 0 ]]; then
-        return 1
-    fi
-    [[ -n "$upd_quiet" ]] || prog_done_summary "$SECONDS"
+    rc=0
+    upd_exit_status "$upd_plugin_failed" || rc=$?
+    [[ "$rc" -ne 0 || -n "$upd_quiet" ]] || prog_done_summary "$SECONDS"
+    return "$rc"
 }
 
 # keychain_locked: succeeds when this host is a Mac whose login keychain file exists and is locked. Any other OS, no

@@ -1039,8 +1039,7 @@ t_update_syncs_home_clone_and_reports_worker_drift() {
     mkdir -p "$cm_dir/clone/.devcontainer/scripts"
     printf '#!/bin/bash\necho "home-sync ran" >>"%s/calls"\necho "home: fast-forwarded main (aaa → bbb)"\n' "$cm_dir" >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
     chmod +x "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
-    # Configure a controller pool with one outdated worker and one unreachable worker
-    printf 'role=controller\n' >"$cm_home/serve.conf"
+    # An unconfigured host with a pool.conf: one outdated worker and one unreachable worker
     printf 'w1 eng 10.0.0.2 22\nw2 eng 10.0.0.3 22\n' >"$cm_home/pool.conf"
     cat >"$cm_dir/bin/ssh" <<STUB
 #!/bin/bash
@@ -1077,6 +1076,8 @@ t_update_passes_the_agy_engine_to_the_home_container_sync() {
 }
 
 t_update_drift_validates_pool_conf_and_hardens_ssh() {
+    # Held apart so that no line writes these into a PATH (system-path.test.sh).
+    local worker_dirs=/opt/homebrew/bin:/usr/local/bin
     update_setup "$current"
     printf 'role=controller\nowner=alice\nname=local\n' >"$cm_home/serve.conf"
     cat >"$cm_home/pool.conf" <<'EOF'
@@ -1093,7 +1094,7 @@ STUB
     chmod +x "$cm_dir/bin/ssh"
     cm_run update --cli-only
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 codeo --version" "$cm_dir/calls" ||
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 bash -lc 'PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH; codeo --version'" "$cm_dir/calls" ||
         fail "hardened ssh call missing: $(grep '^ssh ' "$cm_dir/calls" || true)"
     if grep -qE '10\.0\.0\.[34]|ProxyCommand' "$cm_dir/calls"; then
         fail "invalid pool.conf entry reached ssh: $(grep '^ssh ' "$cm_dir/calls")"
