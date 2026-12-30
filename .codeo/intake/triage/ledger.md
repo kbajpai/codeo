@@ -1594,3 +1594,6 @@
 | `scan:725` | every item decided | scanned | 2026-12-30 |
 | `scan:726` | every item decided | scanned | 2026-12-30 |
 | `scan:729` | every item decided | scanned | 2026-12-30 |
+| `issue:733` | Filed 2026-12-30 from triage | ready | 2026-12-30 |
+| `issue:734` | Filed 2026-12-30 from triage | ready | 2026-12-30 |
+| `issue:735` | Filed 2026-12-30 from triage | ready | 2026-12-30 |
