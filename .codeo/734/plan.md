@@ -8,11 +8,18 @@
 
 ## Where this stands
 
-The engineer approved the draft. The plan is at `docs/plans/2026-12-30-734-doctor-plugin-allow-core-sshcommand.md`, unstaged for review.
+The engineer approved the draft. The plan is at `docs/plans/2026-12-30-734-doctor-plugin-allow-core-sshcommand.md`, unstaged for review. The hand-off waits on Q1, one overlap with #733.
 
 ## Questions
 
-None.
+### Q1 — How should this plan sit beside #733, which also claims `glob:changelog.d/**`?
+
+**Why it matters:** it sets the footprint's `sequenced:` line, and whether this work waits for #733.
+#733 is on `fix/733-fix-ui-ui-spin-stop`, assignee `kbajpai`, step `init (working)`, with a plan footprint pushed.
+The overlap is `glob:changelog.d/**`. This plan only creates `changelog.d/734.md`; #733's other files (`lib/ui.sh`, `tests/ui.test.sh`, its plan doc) do not touch this plan's.
+**Options:** proceed and coordinate (recommended: each issue adds its own changelog file, so they merge cleanly) · sequence after #733 · re-scope (drop the changelog entry).
+
+**Answer:**
 
 ## Notes
 
@@ -34,3 +41,5 @@ sequenced:  none
 _Pending — written at the hand-off._
 
 ## Log
+
+- 2026-12-30 — draft approved, footprint written, Q1 raised · cost: codeo 1.14.0 · 33m · fable-5-2 125k in + 1.3M cached / 19k out · sonnet-5-6 118k in + 441k cached / 2k out · time: model 4m24s · tools 0m12s · network 0m04s · engineer 28m50s · idle 0m00s · wall 33m30s · on linux-aarch64
