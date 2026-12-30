@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 and Q2 are answered. The draft plan is waiting for the engineer's approval.
+Planned and approved. Next: review and commit the plan file, then `/codeo:implement`.
 
 ## Questions
 
@@ -73,6 +73,24 @@ Option 1 (one code path) — and if easy, kill pgrep -P "$_ui_spin_pid" children
   (`codeo-pool.sh`) and `cap_spin_stop` (`codeo-container.sh`) use the same `kill` then `wait`
   pattern, and their scripts trap `TERM`.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-30-733-ui-spin-stop-sigkill.md` (approved; one pull request, two tasks).
+Shape: a plan under `docs/plans`, with no reference document.
+
+**Decided.** `ui_spin_stop` kills the spinner's children and then the spinner with `SIGKILL` (Q1,
+Q2). On Bash 4 and later the spinner ticks with `read -t` and has no `sleep` child; Bash 3.2 keeps
+the `sleep` tick.
+
+**Rejected.** `SIGTERM` with a bounded wait before `SIGKILL` (a delay, and a second code path);
+`SIGKILL` with the tick unchanged (leaves a `sleep` after every stop); a once-a-second tick on
+Bash 3.2.
+
+**Documentation.** No page under `docs/` moves; `changelog.d/733.md` is added.
+
+**Left for triage.** The three other spinner copies named under Notes; `/codeo:issue` cannot run in
+this container.
+
 ### Footprint
 
 ```
@@ -82,10 +100,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-30 — Q1-Q2 raised · cost: codeo 1.14.0 · 1m · fable-5-2 73k in + 547k cached / 6k out · time: model 1m11s · tools 0m03s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m14s · on linux-x86_64
+- 2026-12-30 — planned: docs/plans/2026-12-30-733-ui-spin-stop-sigkill.md · cost: codeo 1.14.0 · 77m · fable-5-2 82k in + 839k cached / 9k out · sonnet-5-6 121k in + 1.6M cached / 23k out · time: model 3m50s · tools 2m37s · network 0m21s · engineer 70m33s · idle 0m00s · wall 77m21s · on linux-x86_64
