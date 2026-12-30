@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-The branch already contains `origin/main`. Q1 is answered: proceed and coordinate with
-#734. The plan's tasks are being built.
+Both plan tasks are built, reviewed and committed. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -27,10 +26,38 @@ Proceed
 
 ## Notes
 
+- Out of scope, to be filed with `/codeo:issue` (it cannot run in this container): the same
+  unguarded `read -t <tick> <> <(:)` form is at `scripts/gate.sh:453` and `:713`,
+  `scripts/release.sh:185` and `:262`, and `install.sh:488`. Where reopening `<(:)` is refused it
+  may busy-loop; only the line matches were checked, not the code around them.
+
 ## Outcome
 
-_Pending — written at the hand-off._
+**Built.** `ui_spin_stop` stops the spinner with `SIGKILL`: it freezes it with `SIGSTOP`, kills its
+children, kills it and waits. On Bash 4 and later the tick is `read -t`. New cases in
+`tests/ui.test.sh`; fragment `changelog.d/733.md`. Commits `ac18516f`..`51181e77`.
+
+**Documentation.** No page under `docs/` changed, as the plan says.
+
+**Build.** Each suite's `build` command is `true`; all four exited 0. The implementer of the last
+fix reports `bash tests/run.sh` and shellcheck passing; `/codeo:qc` grades that itself.
+
+**Deviations from the plan**, all from review:
+- The tick counts `read` as done only on a timeout (status above 128) and otherwise sleeps.
+  Reopening `<(:)` can be refused on macOS/BSD, which would have spun the loop.
+- stderr is redirected before `<>`, so a refused open prints nothing.
+- `SIGSTOP` before the children are killed, so the spinner cannot print a `Killed` notice.
+
+**Not run.** Real Bash 3.2 and macOS/BSD; the `sleep` path was forced by overriding `read`. The
+`mac` suite includes `ui.test`.
+
+**Deferred minor.** The refused-open test breaks if `TMPDIR` holds spaces or shell metacharacters.
+
+**Overlaps.** #734: proceed and coordinate (Q1). A check after the build also named #735, through
+its `changelog.d/**` glob; it adds only `changelog.d/735.md` and has recorded that it proceeds
+beside #733.
 
 ## Log
 
 - 2026-12-30 — Q1 raised · cost: codeo 1.14.0 · 0m · sonnet-5-6 19k in + 628k cached / 3k out · time: model 0m07s · tools 0m03s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m24s · on linux-x86_64
+- 2026-12-30 — built both plan tasks · cost: codeo 1.14.0 · 30m · sonnet-5-6 451k in + 11.1M cached / 59k out · time: model 29m35s · tools 0m09s · network 0m14s · engineer 0m10s · idle 0m00s · wall 30m08s · on linux-x86_64
