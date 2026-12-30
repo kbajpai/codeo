@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.14.1 — 2026-12-30
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- Fix `ui_spin_stop` in `lib/ui.sh` hanging on Bash 5.2 when the caller traps `TERM`: the spinner and its children are stopped with `SIGKILL`, and on Bash 4 and later the spinner ticks with `read -t` where it can, falling back to `sleep` (#733).
+- `scripts/doctor.sh`: the `plugin-allow` default-branch lookup runs the SSH command set in `core.sshCommand` instead of overriding it with a plain `ssh`; the lookup stays bounded, and `doctor`'s batch-mode `ssh` is used only when no SSH command is configured (#734).
+- Docs: the `/codeo:doctor` ⚠️ row list names every row that can be unverified, the **plugin-allow** troubleshooting entry covers a default-branch lookup that does not complete, and `CONTRIBUTING.md` says the test SSH guard covers SSH started by `git`.
+- Fix two test flakes: isolate negative-control `git config` probes in `tests/git-env.test.sh` from repo-local `.git/config`, and narrow fork/wrong-base PR assertions in `tests/release-runner.test.sh` so commit hashes containing `901` do not trigger false failures (#739).
+- Update `/codeo:doctor` documentation in `docs/troubleshooting.md` and `docs/skills.md` (and the `plugin-allow` header comment in `scripts/doctor.sh`) to reflect that `plugin.sha` is required when `plugin.ref` is set, document all 42 doctor checks, cover missing ⚠️ warning cases, and scope the `ruleset` ⚠️ conditions by gate mode (#740).
+
 ## v1.14.0 — 2026-12-30
 
 Config schema: 1 (unchanged)
