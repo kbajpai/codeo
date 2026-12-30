@@ -91,7 +91,15 @@ plan). Its verdict was "with fixes"; it found no Critical defect in `lib/ui.sh`.
 
 ### Round 2 — 2026-12-30
 
-Graded base: 8443b60dcc5d6e584153c216af8453a624e1eb38
+Graded base: b8e72b6588da46b2101644fb3980f8c63d542873
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+The merge (`8d67afab`, #735's documentation) arrived while this round was being written, so the
+three Linux suites were run again on the merged tree, concurrently: `containers rc=0` (22 `ok`
+lines), `shellcheck rc=0`, `tests rc=0` with `all cases passed`. `lib/`, `tests/` and
+`changelog.d/733.md` are identical to the reviewed head `06fe40eb`. It touched `CONTRIBUTING.md`,
+`docs/skills.md` and `docs/troubleshooting.md`, none of which describes the spinner's stop.
 
 **Scope.** `sync-main.sh --abort-on-conflict`: the branch already contains `origin/main`.
 `overlap.sh` and `overlap.sh --outside`: nothing. `scope.sh origin/main HEAD`:
