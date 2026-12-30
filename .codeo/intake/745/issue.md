@@ -1,4 +1,4 @@
-# Issue (new) — issue
+# Issue #745 — issue
 
 ## Questions
 
@@ -107,4 +107,4 @@ Labels: enhancement, priority: medium (worth doing; running codeo update on each
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #745 (enhancement, priority: medium), approved by the engineer at the review gate.
