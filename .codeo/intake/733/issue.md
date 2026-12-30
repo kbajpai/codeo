@@ -1,4 +1,4 @@
-# Issue draft — ui_spin_stop deadlock
+# Issue #733 — issue
 
 ## Questions
 
@@ -7,6 +7,7 @@
 **Why it matters:** sets the scope. **Options:** `ui_spin_stop` only · also audit every other spinner stopped with SIGTERM. **Suggested:** `ui_spin_stop` only.
 
 **Answer:**
+Only `ui_spin_stop` (engineer approved the draft).
 
 ## Notes
 
