@@ -229,6 +229,13 @@ SSH
     [[ ! -e $work/cs-plain.log ]] || fail "plain ssh ran in a hang case: $out"
 }
 
+doctor_docs_say_the_lookup_uses_the_configured_ssh_command() {
+    local para
+    para=$(grep -F '**plugin-allow.**' "$plugin_root/docs/troubleshooting.md") || fail "no plugin-allow paragraph in docs/troubleshooting.md"
+    grep -qF 'core.sshCommand' <<<"$para" || fail "the plugin-allow paragraph does not name core.sshCommand"
+    grep -qF 'GIT_SSH_COMMAND' <<<"$para" || fail "the plugin-allow paragraph does not name GIT_SSH_COMMAND"
+}
+
 doctor_plugin_allow_fails_a_malformed_plugin_sha() {
     local s
     for s in short AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; do
@@ -1554,6 +1561,7 @@ cases=(
     doctor_plugin_allow_fails_when_origin_cannot_say
     doctor_plugin_allow_unverified_when_ssh_prompts_or_hangs
     doctor_plugin_allow_lookup_runs_core_sshcommand
+    doctor_docs_say_the_lookup_uses_the_configured_ssh_command
     doctor_plugin_allow_fails_a_malformed_plugin_sha
     doctor_plugin_allow_gives_the_verdicts_in_the_shared_table
     doctor_markdown_prints_one_row_per_check
