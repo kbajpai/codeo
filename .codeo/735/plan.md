@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `scripts/doctor.sh` and the three pages. Two scope questions are open (Q1, Q2); the plan is drafted once they are answered.
+Q1 and Q2 are answered and the plan is drafted (`.codeo/735/plan-draft.md`, not committed). Comparing its footprint with the other workflows in flight raised Q3 and Q4; the draft goes to approval once they are answered.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Explored `scripts/doctor.sh` and the three pages. Two scope questions are open (
 - *list only, no new issue* — as the first, and the inventory gap is left alone.
 
 **Answer:**
+list only. Update the ⚠️ list only, pointing to `docs/troubleshooting.md` for those rows, and file the stale `## doctor` row inventory and counts as a separate issue.
 
 ### Q2 — Should the reasons for rows already in the ⚠️ list be completed too?
 
@@ -30,6 +31,21 @@ Explored `scripts/doctor.sh` and the three pages. Two scope questions are open (
 - *leave them* — add only the missing rows; the existing reasons stay as they are.
 
 **Answer:**
+complete them. Complete the missing ⚠️ reasons for `ruleset-review`, `ruleset-bypass`, `host-service`, `image` and `git-identity` in the same edit.
+
+### Q3 — How should this plan sit beside #734, which also edits `docs/troubleshooting.md`?
+
+**Why it matters:** it sets the footprint's `sequenced:` line, and whether this work waits for #734. #734 (`fix/734-fix-doctor-plugin-allow-lookup`, assignee `kbajpai`, step `init (working)`, footprint pushed) makes the `plugin-allow` lookup honor `core.sshCommand`. The overlap is `docs/troubleshooting.md`. Its footprint does not say which lines it edits; if it is the **plugin-allow.** entry, which is one long line, the second branch to merge gets a conflict there. The sentences this plan adds stay true after #734's chosen approach.
+**Options:** *proceed and coordinate (recommended)* — the addition is two sentences and easy to re-apply · *sequence after #734* — no conflict, but this waits on a bug fix that is not yet planned through · *re-scope* — drop the troubleshooting edit, which leaves an acceptance criterion unmet.
+
+**Answer:**
+
+### Q4 — How should this plan sit beside #733 and #734, which also claim `glob:changelog.d/**`?
+
+**Why it matters:** the same `sequenced:` line. #733 (`fix/733-fix-ui-ui-spin-stop`, assignee `kbajpai`, step `plan (working)`) and #734 (`fix/734-fix-doctor-plugin-allow-lookup`, assignee `kbajpai`, step `init (working)`) each list `glob:changelog.d/**`. This plan only creates `changelog.d/735.md`.
+**Options:** *proceed and coordinate (recommended)* — each issue adds its own file, so they merge cleanly · *sequence after them* · *re-scope* — drop the changelog entry, against `CONTRIBUTING.md`.
+
+**Answer:**
 
 ## Notes
 
@@ -37,6 +53,8 @@ Explored `scripts/doctor.sh` and the three pages. Two scope questions are open (
 - `scripts/doctor.sh` reports 23 rows as `unverified`; the ⚠️ list has 12. `ruleset-claims` and `team-codeowners` are never `unverified`.
 - No test pins the wording of the three passages. `tests/links.test.sh` and `tests/skills-doc.test.sh` read the pages.
 - Not asked, decided from the project's conventions: one pull request, and a `changelog.d/735.md` fragment as `CONTRIBUTING.md → Changelog entries` requires.
+- Follow-up issue to file: the `## doctor` row inventory and check counts in `docs/skills.md` are out of date; the paragraph does not describe `commit-signing`, `secret-scanning`, `team-config`, `team-org-2fa`, `team-members`, `team-token-scopes`, `team-codeowners`, `qc-config` or `home-guard`. The engineer asked for it to be filed separately (Q1). `/codeo:issue` refuses in this checkout (role `issue:735`), so it is filed from a home checkout.
+- Follow-up issue to file: `docs/troubleshooting.md` (**plugin-allow.**) and `docs/skills.md` (`## doctor`) treat `plugin.sha` as optional ("when set", "counts as unset", "remove the key"), while `scripts/doctor.sh` fails `plugin-allow` with `plugin.sha is required when plugin.ref is set`.
 
 ## Outcome
 
@@ -45,3 +63,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-30 — Q1-Q2 raised · cost: codeo 1.14.0 · 1m · fable-5-2 91k in + 933k cached / 7k out · time: model 1m07s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m11s · on macos-arm64
+- 2026-12-30 — Q3-Q4 raised; `/codeo:issue` refused by the role check, nothing filed · cost: codeo 1.14.0 · 19m · fable-5-2 97k in + 1.3M cached / 9k out · sonnet-5-6 143k in + 820k cached / 11k out · time: model 2m36s · tools 0m10s · network 0m22s · engineer 16m20s · idle 0m00s · wall 19m28s · on macos-arm64
