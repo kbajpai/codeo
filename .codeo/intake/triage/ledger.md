@@ -1610,3 +1610,4 @@
 | `issue:740` | Filed 2026-12-30 from triage (Q3-Q6) | ready | 2026-12-30 |
 | `scan:734` | every item decided | scanned | 2026-12-30 |
 | `scan:735` | every item decided | scanned | 2026-12-30 |
+| `issue:745` | Filed 2026-12-30, update pool workers from the controller, board Status Backlog | ready | 2026-12-30 |
