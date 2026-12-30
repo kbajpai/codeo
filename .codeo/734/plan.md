@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The engineer approved the draft. The plan is at `docs/plans/2026-12-30-734-doctor-plugin-allow-core-sshcommand.md`, unstaged for review. The hand-off waits on Q1, one overlap with #733.
+Planned and handed off. Next: review and commit `docs/plans/2026-12-30-734-doctor-plugin-allow-core-sshcommand.md`, then `/codeo:implement`.
 
 ## Questions
 
@@ -29,6 +29,20 @@ Proceed and Coordinate
 - 2026-12-30 — other workflows in flight: #733 and #735 are both at `init` with no footprint and no changed files, so there is nothing to compare yet. #735 (`docs/735-docs-complete-doctor-warning-rows`) may later touch `docs/troubleshooting.md`, which this plan also edits.
 - 2026-12-30 — `engineering:system-design` and `engineering:architecture` were not pulled in: no new component or boundary; the options table is in the plan itself.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-30-734-doctor-plugin-allow-core-sshcommand.md` — a scoped, executable plan of two tasks (no reference doc), approved by the engineer on 2026-12-30.
+
+**Decisions.** `doctor.sh` adds its batch-mode `GIT_SSH_COMMAND` for the `plugin-allow` lookup only when `GIT_SSH`, `GIT_SSH_COMMAND` and `core.sshCommand` are all unset. The bound from #725 is unchanged.
+
+**Rejected.** Appending `-o BatchMode=yes -o ConnectTimeout=10` to the configured command (a wrapper may not accept `-o`); dropping doctor's default `ssh` (out of scope, undoes #725).
+
+**Accepted consequence.** With a configured command doctor no longer forces batch mode; on a host without `setsid` a command that prompts is ended at the lookup's limit and reported as not verified.
+
+**Documentation.** `docs/troubleshooting.md`, the **plugin-allow** paragraph; `changelog.d/734.md` is new. No wiki page.
+
+**Overlap.** #733 also claims `glob:changelog.d/**`: proceed and coordinate (Q1).
+
 ### Footprint
 
 ```
@@ -38,10 +52,7 @@ exclusive:  none
 sequenced:  beside #733 — glob:changelog.d/** (Q1)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-30 — draft approved, footprint written, Q1 raised · cost: codeo 1.14.0 · 33m · fable-5-2 125k in + 1.3M cached / 19k out · sonnet-5-6 118k in + 441k cached / 2k out · time: model 4m24s · tools 0m12s · network 0m04s · engineer 28m50s · idle 0m00s · wall 33m30s · on linux-aarch64
+- 2026-12-30 — planned: docs/plans/2026-12-30-734-doctor-plugin-allow-core-sshcommand.md · cost: codeo 1.14.0 · 61m · fable-5-2 125k in + 1.3M cached / 19k out · sonnet-5-6 122k in + 1M cached / 6k out · time: model 4m40s · tools 0m12s · network 0m20s · engineer 56m10s · idle 0m00s · wall 61m22s · on linux-aarch64
