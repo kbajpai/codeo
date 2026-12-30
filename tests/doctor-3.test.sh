@@ -32,7 +32,7 @@ doctor_plugin_allow_uses_gtimeout_when_timeout_is_absent() {
     origin_head_unset=""; base_json=""
     git remote remove origin
     grep -qx 'ok plugin-allow: o/codeo@v1.0.0, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "origin not asked with only gtimeout: $(plugin_allow_row)"
-    grep -qxF 'gtimeout 20 git ls-remote --symref origin HEAD' "$tlog" || fail "plugin-allow did not use gtimeout: $(cat "$tlog")"
+    grep -qxF 'gtimeout -k 5 20 git ls-remote --symref origin HEAD' "$tlog" || fail "plugin-allow did not use gtimeout: $(cat "$tlog")"
     ! grep -q '^timeout ' "$tlog" || fail "timeout was called: $(cat "$tlog")"
 }
 
@@ -77,7 +77,7 @@ doctor_bounds_prefer_timeout() {
     origin_head_unset=""; base_json=""
     git remote remove origin
     grep -qxF 'ok wiki: reachable' <<<"$out" || fail "no reachable wiki row: $out"
-    grep -q '^timeout 20 git ls-remote' "$tlog" || fail "plugin-allow did not use timeout: $(cat "$tlog")"
+    grep -q '^timeout -k 5 20 git ls-remote' "$tlog" || fail "plugin-allow did not use timeout: $(cat "$tlog")"
     grep -q '^timeout 40 bash' "$tlog" || fail "wiki did not use timeout: $(cat "$tlog")"
     ! grep -q '^gtimeout ' "$tlog" || fail "gtimeout was called: $(cat "$tlog")"
 }
@@ -89,6 +89,73 @@ doctor_plugin_allow_fails_when_origin_cannot_say() {
     origin_head_unset=""; base_json=""
     git remote remove origin
     grep -qx 'fail plugin-allow: cannot read origin/HEAD:.codeo/config.json' <<<"$out" || fail "origin silent: $(plugin_allow_row)"
+}
+
+doctor_plugin_allow_unverified_when_ssh_prompts_or_hangs() {
+    local pty_run="" t0 elapsed nobin saved=$PATH
+    # shellcheck source=portable-helpers.sh
+    source "$plugin_root/tests/portable-helpers.sh"
+    if command -v script >/dev/null 2>&1; then
+        pty_run="$work/pty-run-pa.sh"
+        make_pty_run "$pty_run" "$(command -v bash)"
+    fi
+    cat >"$work/tty-hang-ssh.sh" <<'SSH'
+#!/usr/bin/env bash
+read -r _ </dev/tty || true
+sleep 30
+SSH
+    cat >"$work/tty-fail-ssh.sh" <<'SSH'
+#!/usr/bin/env bash
+read -r _ </dev/tty || exit 255
+exit 255
+SSH
+    chmod +x "$work/tty-hang-ssh.sh" "$work/tty-fail-ssh.sh"
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    git remote add origin git@example.invalid:acme/widgets.git
+
+    # 1. Hanging SSH that also tries to read /dev/tty under a PTY: must time out cleanly and report unverified.
+    origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' sync_origin
+    t0=$(date +%s)
+    if [[ -n $pty_run ]]; then
+        rc=0
+        "$pty_run" "$work/pty-hang.out" "env -u GIT_SSH_COMMAND GIT_SSH='$work/tty-hang-ssh.sh' CODEO_DOCTOR_LSREMOTE_TIMEOUT=2 CODEO_PROGRESS=0 bash '$script' --markdown" >/dev/null 2>&1 || rc=$?
+        out=$(tr -d '\r' <"$work/pty-hang.out")
+    else
+        rc=0
+        out=$(env -u GIT_SSH_COMMAND GIT_SSH="$work/tty-hang-ssh.sh" CODEO_DOCTOR_LSREMOTE_TIMEOUT=2 bash "$script" --markdown 2>&1) || rc=$?
+    fi
+    elapsed=$(( $(date +%s) - t0 ))
+    (( elapsed < 15 )) || fail "hanging SSH took ${elapsed}s (expected timeout near 2s): $out"
+    [[ $rc -eq 0 ]] || fail "timed-out plugin-allow should not fail doctor (rc=$rc): $out"
+    grep -qF '| plugin-allow | ⚠️ | cannot verify, default branch lookup on origin timed out |' <<<"$out" || fail "expected timed-out unverified row: $out"
+
+    # 2. Immediate SSH /dev/tty read failure under a PTY: must not hang in SIGTTIN and must report unverified.
+    t0=$(date +%s)
+    if [[ -n $pty_run ]]; then
+        rc=0
+        "$pty_run" "$work/pty-fail.out" "env -u GIT_SSH_COMMAND GIT_SSH='$work/tty-fail-ssh.sh' CODEO_DOCTOR_LSREMOTE_TIMEOUT=5 CODEO_PROGRESS=0 bash '$script' --markdown" >/dev/null 2>&1 || rc=$?
+        out=$(tr -d '\r' <"$work/pty-fail.out")
+    else
+        rc=0
+        out=$(env -u GIT_SSH_COMMAND GIT_SSH="$work/tty-fail-ssh.sh" CODEO_DOCTOR_LSREMOTE_TIMEOUT=5 bash "$script" --markdown 2>&1) || rc=$?
+    fi
+    elapsed=$(( $(date +%s) - t0 ))
+    (( elapsed < 4 )) || fail "failing /dev/tty SSH took ${elapsed}s (expected fast failure): $out"
+    [[ $rc -eq 0 ]] || fail "unanswered remote plugin-allow should not fail doctor (rc=$rc): $out"
+    grep -qF '| plugin-allow | ⚠️ | cannot verify, origin did not answer default branch lookup |' <<<"$out" || fail "expected unanswered unverified row: $out"
+
+    # 3. Without timeout/gtimeout on PATH (stock macOS fallback): codeo_run_bounded still bounds ls-remote.
+    nobin=$(path_without "$work/no-timeouts-pa-hang" timeout gtimeout)
+    t0=$(date +%s)
+    rc=0
+    out=$(PATH="$nobin" env -u GIT_SSH_COMMAND GIT_SSH="$work/tty-hang-ssh.sh" CODEO_DOCTOR_LSREMOTE_TIMEOUT=2 bash "$script" --markdown 2>&1) || rc=$?
+    elapsed=$(( $(date +%s) - t0 ))
+    PATH=$saved
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    (( elapsed < 15 )) || fail "hanging SSH without timeout binary took ${elapsed}s: $out"
+    [[ $rc -eq 0 ]] || fail "timed-out plugin-allow without timeout binary should not fail doctor (rc=$rc): $out"
+    grep -qF '| plugin-allow | ⚠️ | cannot verify, default branch lookup on origin timed out |' <<<"$out" || fail "expected timed-out unverified row without timeout binary: $out"
 }
 
 doctor_plugin_allow_fails_a_malformed_plugin_sha() {
@@ -1414,6 +1481,7 @@ cases=(
     doctor_wiki_runs_without_a_timeout_binary
     doctor_bounds_prefer_timeout
     doctor_plugin_allow_fails_when_origin_cannot_say
+    doctor_plugin_allow_unverified_when_ssh_prompts_or_hangs
     doctor_plugin_allow_fails_a_malformed_plugin_sha
     doctor_plugin_allow_gives_the_verdicts_in_the_shared_table
     doctor_markdown_prints_one_row_per_check

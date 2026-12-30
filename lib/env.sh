@@ -222,19 +222,37 @@ _codeo_kill_tree() {
 }
 
 # codeo_run_bounded <seconds> <cmd> [args...]: run a command with a wall-clock bound.
-# Uses timeout or gtimeout when on PATH; otherwise runs a pure-bash watchdog that kills the
-# command tree and returns 124 on timeout, killing its own sleep cleanly when the command finishes fast.
+# Uses timeout or gtimeout when on PATH (wrapped in setsid --wait when available, with SIGTTIN/SIGTTOU
+# ignored so background terminal reads cannot freeze uutils timeout in state T); otherwise runs a
+# pure-bash watchdog that kills the command tree and returns 124 on timeout, killing its own sleep
+# cleanly when the command finishes fast.
 codeo_run_bounded() {
     local secs=$1 bin
     shift
     bin=$(codeo_timeout_bin)
     if [[ -n "$bin" ]]; then
-        "$bin" -k 5 "$secs" "$@"
+        if setsid --wait true </dev/null >/dev/null 2>&1; then
+            (
+                trap '' TTIN TTOU
+                exec setsid --wait "$bin" -k 5 "$secs" "$@"
+            )
+        else
+            (
+                trap '' TTIN TTOU
+                exec "$bin" -k 5 "$secs" "$@"
+            )
+        fi
         return $?
     fi
     local flag cmd_pid wd_pid rc=0
     flag=$(mktemp "${TMPDIR:-/tmp}/codeo-bound.XXXXXX")
-    "$@" &
+    (
+        trap '' TTIN TTOU
+        if setsid --wait true </dev/null >/dev/null 2>&1; then
+            exec setsid --wait "$@"
+        fi
+        exec "$@"
+    ) &
     cmd_pid=$!
     (
         spid=

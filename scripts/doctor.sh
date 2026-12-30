@@ -259,9 +259,9 @@ fetch_start() {
         lbl=$(doctor_probe_label "$name")
         ui_step_start "probe" "checking $lbl..."
         if [[ $quiet -eq 1 ]]; then
-            ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc")
+            (trap '' TTIN TTOU; "$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc")
         else
-            ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc")
+            (trap '' TTIN TTOU; "$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc")
         fi
         rc=$(cat "$fetch_dir/$key.rc" 2>/dev/null || echo 1)
         if doctor_probe_ok "$name" "$rc"; then
@@ -272,9 +272,9 @@ fetch_start() {
         return 0
     fi
     if [[ $quiet -eq 1 ]]; then
-        ("$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc") 2>/dev/null &
+        (trap '' TTIN TTOU; "$@" >"$fetch_dir/$key.out" 2>/dev/null </dev/null; echo $? >"$fetch_dir/$key.rc") 2>/dev/null &
     else
-        ("$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc") 2>/dev/null &
+        (trap '' TTIN TTOU; "$@" >"$fetch_dir/$key.out" 2>&1 </dev/null; echo $? >"$fetch_dir/$key.rc") 2>/dev/null &
     fi
     fetch_pid[$name]=$!
 }
@@ -337,7 +337,7 @@ command -v gh >/dev/null 2>&1 && fetch_gh=1
 
 board_owner="" projects="" gate="" gate_mode="" gate_repo_mode="" gate_user_err="" has_board=0
 repo="" base="" base_enc=""
-allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base=""
+allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base="" allow_lsremote_ran=0
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
 claude_review_rc=0 claude_review_diag=""
 host_mode="" agy_allowed=0 agy_cross_rc=0 agy_cross_err=""
@@ -399,12 +399,27 @@ if [[ $config_ok -eq 1 ]]; then
     allow_has_sha=$(cfg '.plugin | objects | has("sha") and .sha != null and .sha != ""')
     allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
     allow_base=${allow_base#refs/remotes/origin/}
-    if [[ -z $allow_base ]]; then
-        # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) the lookup runs without a bound.
-        allow_bound=()
+    if [[ -z $allow_base && -n $allow_repo && -n $allow_ref ]]; then
+        allow_lsremote_ran=1
+        allow_secs=${CODEO_DOCTOR_LSREMOTE_TIMEOUT:-20}
+        [[ "$allow_secs" =~ ^[1-9][0-9]*$ ]] || allow_secs=20
+        allow_env=(GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never)
+        if [[ -z ${GIT_SSH:-} && -z ${GIT_SSH_COMMAND:-} ]]; then
+            allow_env+=("GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10")
+        fi
+        # Bounded by setsid --wait + timeout/gtimeout -k 5 when available (detaching /dev/tty so SSH cannot
+        # stop uutils timeout with SIGTTIN), or codeo_run_bounded's pure-bash watchdog when neither is on PATH.
         allow_bin=$(codeo_timeout_bin)
-        [[ -z $allow_bin ]] || allow_bound=("$allow_bin" 20)
-        fetch_start -q lsremote env GIT_TERMINAL_PROMPT=0 ${allow_bound[@]+"${allow_bound[@]}"} git ls-remote --symref origin HEAD
+        if [[ -n $allow_bin ]]; then
+            allow_bound=()
+            if setsid --wait true </dev/null >/dev/null 2>&1; then
+                allow_bound=(setsid --wait)
+            fi
+            allow_bound+=("$allow_bin" -k 5 "$allow_secs")
+            fetch_start -q lsremote env "${allow_env[@]}" "${allow_bound[@]}" git ls-remote --symref origin HEAD
+        else
+            fetch_start -q lsremote codeo_run_bounded "$allow_secs" env "${allow_env[@]}" git ls-remote --symref origin HEAD
+        fi
     fi
     if [[ -n $allow_repo && -n $allow_ref && $allow_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $allow_repo != ./* && $allow_repo != ../* && $allow_repo != */. && $allow_repo != */.. \
         && $allow_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $allow_has_sha == true && $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
@@ -536,18 +551,28 @@ if [[ $config_ok -eq 0 ]]; then
     report fail plugin-allow "skipped: config is unusable"
 else
     # The values and the two reads (lsremote, pinsha) come from the fetch phase above.
-    if [[ -z $allow_base ]]; then
+    allow_lsremote_rc=0
+    if [[ -z $allow_base && $allow_lsremote_ran -eq 1 ]]; then
         fetch_get lsremote
         allow_out=$fetch_out
+        allow_lsremote_rc=$fetch_rc
         while IFS= read -r allow_line; do
             if [[ $allow_line == 'ref: refs/heads/'*$'\t'HEAD ]]; then allow_line=${allow_line#ref: refs/heads/}; allow_base=${allow_line%$'\t'HEAD}; break; fi
         done <<<"$allow_out"
         [[ $allow_base != -* ]] || allow_base=
     fi
+    allow_origin_url=""
+    [[ -n $allow_base ]] || allow_origin_url=$(git remote get-url origin 2>/dev/null || true)
     if [[ -z $allow_repo || -z $allow_ref ]]; then
         report ok plugin-allow "not pinned"
     elif [[ ! $allow_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || $allow_repo == ./* || $allow_repo == ../* || $allow_repo == */. || $allow_repo == */.. ]]; then
         report fail plugin-allow "plugin.repo $allow_repo is not owner/name"
+    elif [[ -z $allow_base && $allow_lsremote_ran -eq 1 && ( $allow_lsremote_rc -eq 124 || $allow_lsremote_rc -eq 137 ) ]]; then
+        report unverified plugin-allow "cannot verify, default branch lookup on origin timed out"
+    elif [[ -z $allow_base && $allow_lsremote_ran -eq 1 && $allow_lsremote_rc -ne 0 \
+        && -n $allow_origin_url && $allow_origin_url != /* && $allow_origin_url != ./* && $allow_origin_url != ../* && $allow_origin_url != file://* \
+        && ( $allow_origin_url == *://* || $allow_origin_url == *:* ) ]]; then
+        report unverified plugin-allow "cannot verify, origin did not answer default branch lookup"
     elif ! allow_cfg=$(git show "origin/${allow_base:-HEAD}:.codeo/config.json" 2>/dev/null) || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$allow_cfg"; then
         report fail plugin-allow "cannot read origin/${allow_base:-HEAD}:.codeo/config.json"
     elif ! jq -e --arg r "$allow_repo" '(.plugin.allow // [.plugin.repo]) | arrays | index($r)' >/dev/null 2>&1 <<<"$allow_cfg"; then

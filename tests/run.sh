@@ -13,16 +13,17 @@
 # nothing. --shard k/N keeps bin k of a greedy deal of those files into N bins (invalid: exit 2). A
 # missing table, comments, stale names and malformed lines are ignored without a word.
 #
-# Every CODEO_* variable except CODEO_TEST_JOBS, CODEO_TEST_TIMES and CODEO_TEST_PROGRESS (this runner's own
-# knobs; CODEO_TEST_PROGRESS is unset before any test file runs so tests stay hermetic) is unset first, along
-# with caller git configuration and repo/override/identity variables (GIT_CONFIG_GLOBAL is then pinned to
-# /dev/null and GIT_CONFIG_NOSYSTEM to 1, matching tests/git-env.sh; issue #624).
+# Every CODEO_* variable except CODEO_TEST_JOBS, CODEO_TEST_TIMES, CODEO_TEST_PROGRESS and CODEO_TEST_TIMEOUT
+# (this runner's own knobs; CODEO_TEST_PROGRESS and CODEO_TEST_TIMEOUT are unset before any test file runs so
+# tests stay hermetic) is unset first, along with caller git configuration and repo/override/identity variables
+# (GIT_CONFIG_GLOBAL is pinned to /dev/null, GIT_CONFIG_NOSYSTEM to 1, GIT_SSH_COMMAND to false, and
+# GIT_TERMINAL_PROMPT to 0, matching tests/git-env.sh; issues #624, #725).
 # CODEO_GOLDEN_DIR is one of them: tests/replay.test.sh replays only its synthetic directory here. To replay
 # a project's golden data, run CODEO_GOLDEN_DIR=<dir> bash tests/replay.test.sh directly.
 set -euo pipefail
 while IFS= read -r _var; do
     case "$_var" in
-        CODEO_TEST_JOBS | CODEO_TEST_TIMES | CODEO_TEST_PROGRESS) ;;
+        CODEO_TEST_JOBS | CODEO_TEST_TIMES | CODEO_TEST_PROGRESS | CODEO_TEST_TIMEOUT) ;;
         CODEO_* | GIT_CONFIG | GIT_CONFIG_* | \
         GIT_DIR | GIT_WORK_TREE | GIT_COMMON_DIR | GIT_INDEX_FILE | \
         GIT_OBJECT_DIRECTORY | GIT_ALTERNATE_OBJECT_DIRECTORIES | \
@@ -30,7 +31,7 @@ while IFS= read -r _var; do
         GIT_TEMPLATE_DIR | GIT_CEILING_DIRECTORIES | \
         GIT_DEFAULT_HASH | GIT_DEFAULT_REF_FORMAT | \
         GIT_EXTERNAL_DIFF | GIT_DIFF_OPTS | GIT_ATTR_SOURCE | \
-        GIT_SSH | GIT_SSH_COMMAND | \
+        GIT_SSH | GIT_SSH_COMMAND | GIT_TERMINAL_PROMPT | \
         GIT_AUTHOR_NAME | GIT_AUTHOR_EMAIL | GIT_AUTHOR_DATE | \
         GIT_COMMITTER_NAME | GIT_COMMITTER_EMAIL | GIT_COMMITTER_DATE)
             unset "$_var"
@@ -40,8 +41,16 @@ done < <(compgen -e)
 unset _var
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
+export GIT_SSH_COMMAND=false
+export GIT_TERMINAL_PROMPT=0
 progress="${CODEO_TEST_PROGRESS:-}"
 unset CODEO_TEST_PROGRESS
+test_timeout="${CODEO_TEST_TIMEOUT:-600}"
+unset CODEO_TEST_TIMEOUT
+if [[ ! "$test_timeout" =~ ^[1-9][0-9]*$ ]]; then
+    echo "run.sh: CODEO_TEST_TIMEOUT must be a positive integer of seconds; got '$test_timeout'" >&2
+    exit 2
+fi
 
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 patterns=()
@@ -156,12 +165,85 @@ if [[ "$list_only" -eq 1 ]]; then
 fi
 ran="${#ordered[@]}"
 
+_kill_tree() {
+    local sig=$1 pid=$2 child
+    if command -v pgrep >/dev/null 2>&1; then
+        for child in $(pgrep -P "$pid" 2>/dev/null || true); do
+            _kill_tree "$sig" "$child"
+        done
+    fi
+    kill "-$sig" "$pid" 2>/dev/null || true
+}
+
+_run_with_timeout() {
+    local secs=$1 bin=""
+    shift
+    if command -v timeout >/dev/null 2>&1; then
+        bin=timeout
+    elif command -v gtimeout >/dev/null 2>&1; then
+        bin=gtimeout
+    fi
+    if [[ -n "$bin" ]]; then
+        if setsid --wait true </dev/null >/dev/null 2>&1; then
+            (
+                trap '' TTIN TTOU
+                exec setsid --wait "$bin" -k 5 "$secs" "$@"
+            )
+        else
+            (
+                trap '' TTIN TTOU
+                exec "$bin" -k 5 "$secs" "$@"
+            )
+        fi
+        return $?
+    fi
+    local flag cmd_pid wd_pid rc=0
+    flag=$(mktemp "${TMPDIR:-/tmp}/codeo-test-tmo.XXXXXX")
+    (
+        trap '' TTIN TTOU
+        if setsid --wait true </dev/null >/dev/null 2>&1; then
+            exec setsid --wait "$@"
+        fi
+        exec "$@"
+    ) &
+    cmd_pid=$!
+    (
+        spid=
+        trap '[ -z "${spid:-}" ] || kill "$spid" 2>/dev/null || true; exit 0' TERM INT
+        sleep "$secs" &
+        spid=$!
+        wait "$spid" 2>/dev/null || exit 0
+        spid=
+        printf '1\n' >"$flag"
+        _kill_tree TERM "$cmd_pid"
+        kill -0 "$cmd_pid" 2>/dev/null || exit 0
+        sleep 5 &
+        spid=$!
+        wait "$spid" 2>/dev/null || exit 0
+        spid=
+        _kill_tree KILL "$cmd_pid"
+    ) &
+    wd_pid=$!
+    wait "$cmd_pid" || rc=$?
+    _kill_tree TERM "$wd_pid"
+    wait "$wd_pid" 2>/dev/null || true
+    if [[ -s "$flag" ]]; then
+        rm -f -- "$flag"
+        return 124
+    fi
+    rm -f -- "$flag"
+    return "$rc"
+}
+
 run_one() {
-    local name t0 rc=0 secs res n _f
+    local name t0 rc=0 secs res n _f tmo=$5
     name=$(basename "$1")
     t0=$(date +%s)
-    bash "$1" >"$2/$name.log" 2>&1 || rc=$?
+    _run_with_timeout "$tmo" bash "$1" >"$2/$name.log" 2>&1 </dev/null || rc=$?
     secs=$(( $(date +%s) - t0 ))
+    if ((rc == 124 || (rc == 137 && secs >= tmo))); then
+        printf 'run.sh: %s timed out after %ss\n' "$name" "$tmo" >>"$2/$name.log"
+    fi
     if ((rc != 0)); then
         : >"$2/$name.failed"
         res=FAIL
@@ -192,10 +274,10 @@ run_one() {
         fi
     fi
 }
-export -f run_one
+export -f _kill_tree _run_with_timeout run_one
 
 if [[ "$ran" -gt 0 ]]; then
-    printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2" "$3" "$4"' _ {} "$logs" "$ran" "$progress"
+    printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2" "$3" "$4" "$5"' _ {} "$logs" "$ran" "$progress" "$test_timeout"
 fi
 
 # CODEO_TEST_TIMES=<non-empty>: print the ten slowest files (seconds, slowest first, ties by name) and totals.
