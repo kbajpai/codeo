@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.14.0 — 2026-12-30
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- This repository's Linux suites now run in the container runner, and its `default-branch.json` matches the live ruleset (#701).
+- Fix `scripts/gate-mac.sh` discarding standard error after closing the suite lock (`exec 8>&-`), so failing Mac suites and subsequent Mac suites keep their stderr and `gate-mac: suite <name> FAIL` lines (#705).
+- Update outdated branch-ruleset, `/codeo:doctor` (`ruleset-review` and local-mode ruleset rows), and `/codeo:docs` wiki descriptions in `CONTRIBUTING.md`, `docs/setting-up.md`, `docs/skills.md`, and `docs/troubleshooting.md` (#706).
+- **Pool scheduling & gate host visibility:** Surface controller-spillover notices on stderr during non-`--verbose` `codeo go` runs when spilling over to `local`, persist a round-robin tie-breaking cursor (`pool-pick.cursor`) in `codeo-pool.sh pick` (single and `--all`) so equally loaded same-priority workers rotate across consecutive picks, and report active/executed Linux and macOS test hosts (plus `linuxMode=optional` controller fallback reasons) in `gate.run`, `codeo gate status`, live `codeo gate` progress lines alongside `[done/total]` counts, and the PR proof comment (#707).
+- Fix Ubuntu 24.04 aarch64 (bash 5.2 / jq 1.7 / GNU coreutils) compatibility: parenthesize `clock.sh table` token-row concatenation for jq 1.7, use explicit `return 0` in `intake.sh` `tip()` for Bash 5.2 `EXIT`-trap cleanup, stop `gate.sh` progress spinner with `kill -KILL` so Bash 5.2 never deadlocks on dropped `SIGTERM`, and pin `LC_ALL=C` on sorted `ls` assertions in `wiki` and `agy-boundary` tests (#711).
+- Pass scoped `safe.directory` via `GIT_CONFIG_COUNT=1` on `docker run` in `scripts/gate.sh` and `scripts/gate-linux.sh` so `git` works inside container suites when the container UID (including `root`) differs from the gatekeeper's, and document remaining differing-UID limits in `docs/gate.md` (#713).
+- **Docs:** Updated the `/codeo:doctor` `gate` row description in `docs/skills.md` to match `scripts/doctor.sh` (removing the stale built-in `shellcheck` pin probe claim and documenting the actual tool, preflight, and worker probes) and aligned `docs/release-checklist.md`'s ruleset bootstrap command and description with `.github/rulesets/default-branch.json` (#717).
+- **Gate `shellcheck` pin enforcement:** Updated this repository's `shellcheck` container suite in `.codeo/config.json` to run `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh`, so a container image whose `shellcheck` differs from `tools/shellcheck.sh --pin` (`0.11.0`) fails naming both versions before linting; added regression coverage in `tests/shellcheck.test.sh` and updated `CONTRIBUTING.md` (#718).
+- `scripts/doctor.sh` and `lib/env.sh`: detach bounded probes from `/dev/tty` (`setsid --wait` when available and `trap '' TTIN TTOU`), disable interactive SSH prompts (`BatchMode=yes`, `SSH_ASKPASS_REQUIRE=never`) during `origin` default-branch lookups, and report timed-out or unanswered remote `plugin-allow` lookups as `unverified` (`⚠️`) instead of hanging under uutils `timeout` (#725).
+- `tests/git-env.sh` and `tests/run.sh`: isolate test runs from real SSH (`GIT_SSH_COMMAND=false`, `GIT_TERMINAL_PROMPT=0`) and enforce a per-file wall-clock limit (`CODEO_TEST_TIMEOUT`, default `600`s) that terminates hung test files and exits non-zero (#725).
+- `scripts/release.sh` and `skills/release/SKILL.md`: show live step progress on both terminals (start, live elapsed time, completed/total test file counts during `--dry-run`, live gate progress, and finish) and non-terminal runs such as `/codeo:release` (`CODEO_PROGRESS=1` explicit, plain lines without ANSI/CR), while suppressing all progress output when `CODEO_PROGRESS=0` (#726).
+- `scripts/release.sh` and `tests/run.sh`: run TTY `--dry-run` test suites and TTY gate commands in the foreground (with the progress watcher in the background) so child processes inherit default `SIGINT`/`SIGQUIT`, and scrub `ANTIGRAVITY_*` variables in `tests/run.sh` so test runs stay hermetic in Antigravity sessions (#729).
+
 ## v1.13.2 — 2026-12-28
 
 Config schema: 1 (unchanged)
