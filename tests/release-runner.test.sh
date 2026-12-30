@@ -1278,7 +1278,7 @@ assert_eq "unset appId release rc" 0 "$rc"
 [[ ! -e "$logdir/app-mint-count" ]] || fail "minted token when gate.appId unset"
 assert_contains "operator token used" "TOKEN=ghp_rel_operator" "$(cat "$logdir/status-tokens.log")"
 
-# --- Case 29 (#726): TTY release --dry-run shows start, live elapsed time, test counts, and finish for every step ---
+# --- Case 29 (#726): TTY release (--dry-run and live gate) shows start, live elapsed time, test/gate progress, and finish for every step ---
 case_name="tty_release_shows_start_live_elapsed_and_finish_for_every_step"
 make_fixture c726_tty 1.9.0 "- Fixed progress bug (#726)." false
 cat >"$work/tests/run.sh" <<'EOF'
@@ -1317,35 +1317,84 @@ TTYSH
     rc=0
     "$pty_rel" "$fx/tty.out" "$fx/run-tty.sh" </dev/null >/dev/null 2>&1 || rc=$?
     tty_text=$(tr -d '\r' <"$fx/tty.out")
+    tty_plain=$(sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g' <<<"$tty_text")
     assert_eq "tty dry-run rc" 0 "$rc"
     for step in '[1/6] preflight' '[2/6] version' '[3/6] pins & docs' '[4/6] prepare' '[5/6] gate' '[6/6] dry-run'; do
-        assert_contains "tty step $step" "$step" "$tty_text"
+        assert_contains "tty step finish $step" "✓ $step" "$tty_plain"
     done
-    assert_contains "tty check mark" "✓" "$tty_text"
-    assert_contains "tty live test count 1/2" "1/2" "$tty_text"
-    assert_contains "tty live test count 2/2" "2/2" "$tty_text"
-    [[ "$tty_text" =~ \([0-9]+s\) ]] || fail "tty transcript missing elapsed seconds: $tty_text"
-    assert_contains "tty Done summary" "Done in " "$tty_text"
-    assert_contains "tty stdout summary" "=== Release Summary: v1.9.1 ===" "$tty_text"
-fi
+    grep -qE '◰|◳|◲|◱' <<<"$tty_plain" || fail "tty dry-run missing spinner frames"
+    LC_ALL=C grep -q $'\033\[?25h' "$fx/tty.out" || fail "tty dry-run missing cursor restore"
+    assert_contains "tty live test count 1/2" "1/2" "$tty_plain"
+    assert_contains "tty live test count 2/2" "2/2" "$tty_plain"
+    assert_contains "tty elapsed 0s" "(0s)" "$tty_plain"
+    assert_contains "tty elapsed 1s" "(1s)" "$tty_plain"
+    assert_contains "tty Done summary" "Done in " "$tty_plain"
+    assert_contains "tty stdout summary" "=== Release Summary: v1.9.1 ===" "$tty_plain"
 
-# --- Case 30 (#726): off-TTY release --dry-run prints step lines and live test file counts without ANSI/CR ---
-case_name="dry_run_non_tty_streams_test_file_counts_and_step_lines"
-make_fixture c726_nontty 1.9.0 "- Fixed progress bug (#726)." false
-cat >"$work/tests/run.sh" <<'EOF'
+    # Also verify live gate on a TTY shows spinner, live gate status, live elapsed time, and finish for every step.
+    make_fixture c726_tty_live 1.9.0 "- Added feature (#726)." false
+    cat >"$stubbin/tty-gate.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-[[ "${CODEO_TEST_PROGRESS:-}" == 1 ]] || { echo "missing CODEO_TEST_PROGRESS=1"; exit 1; }
+echo "codeo gate: tests            1/2 (0 failed) · last: alpha.test.sh (0s)" >&2
+sleep 1
+echo "codeo gate: tests            2/2 (0 failed) · last: beta.test.sh (1s)" >&2
+echo "gate: ok"
+EOF
+    chmod +x "$stubbin/tty-gate.sh"
+    pty_rel_live="$fx/pty-run-live.sh"
+    make_pty_run "$pty_rel_live" "$(command -v bash)"
+    cat >"$fx/run-tty-live.sh" <<TTYSH
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$work"
+unset CODEO_PROGRESS NO_COLOR
+export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export PATH="$stubbin:\$PATH"
+export STUB_LOGDIR="$logdir" STUB_ORIGIN="$origin"
+export CODEO_DOCKERENV="$fx/no-dockerenv" CODEO_CONTAINERENV="$fx/no-containerenv" CODEO_SANDBOX_MARK="$fx/no-sandbox"
+export CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh"
+export CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh"
+export CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh"
+export CODEO_RELEASE_GATE_CMD="$stubbin/tty-gate.sh"
+exec bash "$runner" v1.10.0 --prepare-only --date 2026-12-29
+TTYSH
+    chmod +x "$fx/run-tty-live.sh"
+    rc=0
+    "$pty_rel_live" "$fx/tty-live.out" "$fx/run-tty-live.sh" </dev/null >/dev/null 2>&1 || rc=$?
+    tty_live_plain=$(tr -d '\r' <"$fx/tty-live.out" | sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g')
+    assert_eq "tty live gate rc" 0 "$rc"
+    for step in '[1/6] preflight' '[2/6] version' '[3/6] pins & docs' '[4/6] prepare' '[5/6] gate' '[6/6] hand-off'; do
+        assert_contains "tty live finish $step" "✓ $step" "$tty_live_plain"
+    done
+    grep -qE '(◰|◳|◲|◱) \[5/6\] gate' <<<"$tty_live_plain" || fail "tty live gate missing live spinner on step 5: $tty_live_plain"
+    assert_contains "tty live gate test progress" "tests 1/2 (0 failed)" "$tty_live_plain"
+    assert_contains "tty live gate elapsed 1s" "(1s)" "$tty_live_plain"
+    assert_contains "tty live Done summary" "Done in " "$tty_live_plain"
+fi
+
+# --- Case 30 (#726): off-TTY release --dry-run streams step lines and live test file counts as files finish ---
+case_name="dry_run_non_tty_streams_test_file_counts_and_step_lines"
+make_fixture c726_nontty 1.9.0 "- Fixed progress bug (#726)." false
+cat >"$work/tests/run.sh" <<DRYEOF
+#!/usr/bin/env bash
+set -euo pipefail
+[[ "\${CODEO_TEST_PROGRESS:-}" == 1 ]] || { echo "missing CODEO_TEST_PROGRESS=1"; exit 1; }
 echo "[1/2] alpha.test.sh ok (1s)"
+: >"$fx/dry-1-done"
+waited=0
+while [[ ! -e "$fx/dry-release" && \$waited -lt 150 ]]; do
+    read -r -t 0.1 _ <> <(:) 2>/dev/null || sleep 1
+    waited=\$((waited + 1))
+done
 echo "[2/2] beta.test.sh ok (1s)"
 echo "all cases passed"
-EOF
+DRYEOF
 chmod +x "$work/tests/run.sh"
 git -C "$work" add tests/run.sh
-git -C "$work" commit -qm "progress test stub"
+git -C "$work" commit -qm "progress streaming test stub"
 git -C "$work" push -q origin main
-rc=0
-out=$(
+(
     cd "$work" && \
     unset CODEO_PROGRESS NO_COLOR && \
     PATH="$stubbin:$PATH" \
@@ -1357,14 +1406,33 @@ out=$(
     CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh" \
     CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh" \
     CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh" \
-    bash "$runner" v1.9.1 --dry-run --date 2026-12-29 </dev/null 2>"$fx/err"
-) || rc=$?
+    bash "$runner" v1.9.1 --dry-run --date 2026-12-29 </dev/null >"$fx/out" 2>"$fx/err"
+) &
+dry_pid=$!
+waited=0
+while [[ ! -e "$fx/dry-1-done" && $waited -lt 150 ]]; do
+    read -r -t 0.1 _ <> <(:) 2>/dev/null || sleep 1
+    waited=$((waited + 1))
+done
+[[ -e "$fx/dry-1-done" ]] || fail "dry-run test file 1 never ran"
+waited=0
+while ! grep -qF "[1/2] alpha.test.sh ok (1s)" "$fx/err" 2>/dev/null && ((waited < 50)); do
+    read -r -t 0.1 _ <> <(:) 2>/dev/null || sleep 1
+    waited=$((waited + 1))
+done
+kill -0 "$dry_pid" 2>/dev/null || fail "dry-run exited before dry-release was touched"
+mid_dry_err=$(cat "$fx/err")
+assert_contains "mid-dry-run streams 1/2 live" "[1/2] alpha.test.sh ok (1s)" "$mid_dry_err"
+assert_not_contains "mid-dry-run has not finished 2/2 yet" "[2/2] beta.test.sh ok (1s)" "$mid_dry_err"
+: >"$fx/dry-release"
+rc=0
+wait "$dry_pid" || rc=$?
 err=$(cat "$fx/err")
+out=$(cat "$fx/out")
 assert_eq "non-tty dry-run rc" 0 "$rc"
 for step in '[1/6] preflight' '[2/6] version' '[3/6] pins & docs' '[4/6] prepare' '[5/6] gate' '[6/6] dry-run'; do
     assert_contains "non-tty step $step" "$step" "$err"
 done
-assert_contains "non-tty test 1/2" "[1/2] alpha.test.sh ok (1s)" "$err"
 assert_contains "non-tty test 2/2" "[2/2] beta.test.sh ok (1s)" "$err"
 ! LC_ALL=C grep -q $'\033' "$fx/err" || fail "non-tty emitted ANSI escapes: $(cat -v "$fx/err")"
 ! LC_ALL=C grep -q $'\r' "$fx/err" || fail "non-tty emitted CR: $(cat -v "$fx/err")"
@@ -1500,6 +1568,37 @@ assert_not_contains "quiet live no step 5" "[5/6]" "$err"
 assert_not_contains "quiet live no gate progress" "codeo gate: tests" "$err"
 assert_not_contains "quiet live no Done summary" "Done in " "$err"
 assert_contains "quiet live stdout preserved" "prepare-only complete for v1.10.0" "$out"
+
+if command -v script >/dev/null 2>&1; then
+    pty_quiet="$fx/pty-quiet.sh"
+    make_pty_run "$pty_quiet" "$(command -v bash)"
+    cat >"$fx/run-tty-quiet.sh" <<TTYSH
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$work"
+export TERM=xterm-256color LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 CODEO_PROGRESS=0
+export PATH="$stubbin:\$PATH"
+export STUB_LOGDIR="$logdir" STUB_ORIGIN="$origin"
+export CODEO_DOCKERENV="$fx/no-dockerenv" CODEO_CONTAINERENV="$fx/no-containerenv" CODEO_SANDBOX_MARK="$fx/no-sandbox"
+export CODEO_RELEASE_PINS_CMD="$stubbin/stub-pins.sh"
+export CODEO_RELEASE_DOCS_CHECK_CMD="$stubbin/stub-docs-check.sh"
+export CODEO_RELEASE_TOOL_CMD="$stubbin/stub-release-tool.sh"
+export CODEO_RELEASE_GATE_CMD="$stubbin/noisy-gate.sh"
+exec bash "$runner" v1.10.0 --prepare-only --date 2026-12-29 >"$fx/tty-quiet.stdout"
+TTYSH
+    chmod +x "$fx/run-tty-quiet.sh"
+    rc=0
+    "$pty_quiet" "$fx/tty-quiet.out" "$fx/run-tty-quiet.sh" </dev/null >/dev/null 2>&1 || rc=$?
+    tty_q=$(tr -d '\r' <"$fx/tty-quiet.out")
+    tty_q_out=$(cat "$fx/tty-quiet.stdout")
+    assert_eq "quiet tty rc" 0 "$rc"
+    assert_not_contains "quiet tty no step 1" "[1/6]" "$tty_q"
+    assert_not_contains "quiet tty no step 5" "[5/6]" "$tty_q"
+    assert_not_contains "quiet tty no gate progress" "codeo gate: tests" "$tty_q"
+    assert_not_contains "quiet tty no Done summary" "Done in " "$tty_q"
+    ! LC_ALL=C grep -q $'\033\[?25' "$fx/tty-quiet.out" || fail "quiet tty emitted cursor escape"
+    assert_contains "quiet tty stdout preserved" "prepare-only complete for v1.10.0" "$tty_q_out"
+fi
 
 if ((failures > 0)); then
     exit 1

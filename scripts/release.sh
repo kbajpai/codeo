@@ -39,10 +39,11 @@ rel_pub_wt=""
 rel_pin_wt=""
 rel_repo_root=""
 _rel_watch_pid=""
+_rel_child_pid=""
 _rel_step_t=0
 rel_dry_test_watch_stop() {
     if [[ -n $_rel_watch_pid ]]; then
-        kill -KILL "$_rel_watch_pid" >/dev/null 2>&1 || true
+        _codeo_kill_tree KILL "$_rel_watch_pid"
         wait "$_rel_watch_pid" >/dev/null 2>&1 || true
         _rel_watch_pid=""
         if ui_is_tty; then
@@ -58,6 +59,11 @@ rel_dry_test_watch_stop() {
 }
 rel_cleanup() {
     rel_dry_test_watch_stop
+    if [[ -n $_rel_child_pid ]]; then
+        _codeo_kill_tree TERM "$_rel_child_pid"
+        wait "$_rel_child_pid" >/dev/null 2>&1 || true
+        _rel_child_pid=""
+    fi
     ui_cleanup
     if [[ -n $rel_pub_wt && -n $rel_repo_root ]]; then
         git -C "$rel_repo_root" worktree remove --force "$rel_pub_wt" >/dev/null 2>&1 || true
@@ -89,17 +95,6 @@ rel_step_done() {
 
 rel_step_fail() {
     ui_step_fail "$1" "$2" 1
-}
-
-# rel_step_handoff <tag> <msg>: before running a child command that streams its own progress to stderr,
-# stop the transient TTY spinner and print a lasting start line on TTY so the step start stays visible.
-rel_step_handoff() {
-    local tag=$1 msg=$2
-    ui_spin_stop
-    rel_progress_enabled || return 0
-    if ui_is_tty; then
-        printf '  %s  %s\n' "$tag" "$msg" >&2 2>/dev/null || true
-    fi
 }
 
 # rel_substep_status <tag> <msg> <offset>: show a sub-step while running inside a step (TTY live spinner
@@ -206,6 +201,115 @@ rel_dry_test_watch_start() {
         done
     ) </dev/null &
     _rel_watch_pid=$!
+}
+
+# rel_parse_gate_progress <log>: prints the latest non-empty status line from a gate log (stripping a
+# leading "codeo gate: " prefix and normalizing repeated spaces), or empty when none has arrived yet.
+rel_parse_gate_progress() {
+    local f=$1
+    [[ -r $f ]] || return 0
+    awk '
+        {
+            line = $0
+            sub(/^[[:space:]]+/, "", line)
+            sub(/[[:space:]]+$/, "", line)
+            if (line == "") next
+            sub(/^codeo gate:[[:space:]]*/, "", line)
+            if (line ~ /^\|/) next
+            gsub(/[[:space:]]+/, " ", line)
+            last = line
+        }
+        END { if (last != "") print last }
+    ' "$f" 2>/dev/null || true
+}
+
+# rel_gate_watch_start <gate_log> <tag> <base_msg> <elapsed_offset>: TTY live spinner showing the latest
+# gate progress line and live 1s-ticking elapsed time while gate.sh (or a stub gate) runs with clean log
+# capture. Only runs when stderr is a progress-enabled TTY.
+rel_gate_watch_start() {
+    local glog=$1 tag=$2 base_msg=$3 offset=${4:-0}
+    rel_dry_test_watch_stop
+    ui_is_tty || return 0
+    local tick use_utf8=0 use_color=0
+    tick=$(ui_tick_interval)
+    ui_is_utf8 && use_utf8=1
+    ui_use_color && use_color=1
+    ui_cursor_hide
+    (
+        sp=""
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local i=0 start_s=$SECONDS elapsed ef f status line
+        while :; do
+            elapsed=$((offset + SECONDS - start_s))
+            ef=$(ui_fmt_secs "$elapsed")
+            status=$(rel_parse_gate_progress "$glog")
+            line=${status:-$base_msg}
+            if [[ $use_utf8 == 1 ]]; then
+                case $((i % 4)) in
+                    0) f='◰' ;;
+                    1) f='◳' ;;
+                    2) f='◲' ;;
+                    *) f='◱' ;;
+                esac
+            else
+                case $((i % 4)) in
+                    0) f='-' ;;
+                    1) f='\' ;;
+                    2) f='|' ;;
+                    *) f='/' ;;
+                esac
+            fi
+            if [[ $use_color == 1 ]]; then
+                printf '\r  \033[36m%s\033[0m %s  %s (%s)\033[K' "$f" "$tag" "$line" "$ef" >&2 2>/dev/null || exit 0
+            else
+                printf '\r  %s %s  %-64s (%s)   ' "$f" "$tag" "$line" "$ef" >&2 2>/dev/null || exit 0
+            fi
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
+            elif command -v sleep >/dev/null 2>&1; then
+                sleep "$tick" &
+                sp=$!
+                wait "$sp" || exit 0
+                sp=""
+            else
+                exit 0
+            fi
+            i=$((i + 1))
+        done
+    ) </dev/null &
+    _rel_watch_pid=$!
+}
+
+# rel_run_gate_cmd <dir> <log_file> <tag> <base_msg> <cmd...>: runs a gate command capturing clean output
+# into <log_file>. On TTY (CODEO_PROGRESS != 0), runs in background (tracked in _rel_child_pid for signal
+# cleanup) with a live elapsed + latest-progress spinner; off-TTY streams via tee; under CODEO_PROGRESS=0
+# stays silent and prints <log_file> only on non-zero exit. Returns the gate command's exit status.
+rel_run_gate_cmd() {
+    local dir=$1 glog=$2 tag=$3 base_msg=$4 rc=0
+    shift 4
+    : >"$glog"
+    if ! rel_progress_enabled; then
+        ui_spin_stop
+        (cd "$dir" && CODEO_PROGRESS=0 "$@") >"$glog" 2>&1 || rc=$?
+        ((rc == 0)) || cat "$glog" >&2
+        return "$rc"
+    fi
+    if ui_is_tty; then
+        ui_spin_stop
+        (cd "$dir" && "$@") >"$glog" 2>&1 &
+        _rel_child_pid=$!
+        rel_gate_watch_start "$glog" "$tag" "$base_msg" "$((SECONDS - _rel_step_t))"
+        wait "$_rel_child_pid" || rc=$?
+        _rel_child_pid=""
+        rel_dry_test_watch_stop
+        ((rc == 0)) || cat "$glog" >&2
+        return "$rc"
+    fi
+    set +e
+    (cd "$dir" && "$@") 2>&1 | tee "$glog" >&2
+    rc=${PIPESTATUS[0]}
+    set -e
+    return "$rc"
 }
 
 die() {
@@ -897,28 +1001,14 @@ prepare_pin_pr() {
 run_pin_gate() {
     local root=$1 base=$2 pin_branch=$3 pin_pr_num=$4 pin_pr_url=$5 pin_base_sha=$6 pin_head=$7 tag=$8 gate_flag=$9
     local pin_gate_log=$rel_tmp/pin-gate.log pin_gate_rc=0
+    local pin_tag=${_ui_step_tag:-gate}
     PIN_GATE_SUMMARY=""
-    if rel_progress_enabled; then
-        [[ -z ${_ui_step_tag:-} ]] || rel_step_handoff "$_ui_step_tag" "running gate validation on pin PR #$pin_pr_num..."
-        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-            set +e
-            (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
-            pin_gate_rc=${PIPESTATUS[0]}
-            set -e
-        else
-            set +e
-            (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pin_pr_num" "$gate_flag") 2>&1 | tee "$pin_gate_log" >&2
-            pin_gate_rc=${PIPESTATUS[0]}
-            set -e
-        fi
+    if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+        rel_run_gate_cmd "$root" "$pin_gate_log" "$pin_tag" "validating pin PR #$pin_pr_num..." \
+            "$CODEO_RELEASE_GATE_CMD" run "$pin_pr_num" "$gate_flag" || pin_gate_rc=$?
     else
-        ui_spin_stop
-        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-            (cd "$root" && CODEO_PROGRESS=0 "$CODEO_RELEASE_GATE_CMD" run "$pin_pr_num" "$gate_flag") >"$pin_gate_log" 2>&1 || pin_gate_rc=$?
-        else
-            (cd "$root" && CODEO_PROGRESS=0 bash "$plugin_root/scripts/gate.sh" run "$pin_pr_num" "$gate_flag") >"$pin_gate_log" 2>&1 || pin_gate_rc=$?
-        fi
-        ((pin_gate_rc == 0)) || cat "$pin_gate_log" >&2
+        rel_run_gate_cmd "$root" "$pin_gate_log" "$pin_tag" "validating pin PR #$pin_pr_num..." \
+            bash "$plugin_root/scripts/gate.sh" run "$pin_pr_num" "$gate_flag" || pin_gate_rc=$?
     fi
     if ((pin_gate_rc == 3)); then
         die_moved "tag $tag is published, but origin/$base or pin PR #$pin_pr_num moved during gate validation; re-run 'codeo release $tag' to complete the plugin.sha pin"
@@ -1466,24 +1556,15 @@ main() {
         local dry_rc=0
         if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
             warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
-            if rel_progress_enabled; then
-                rel_step_handoff "[5/$tot] gate" "running dry-run gate validation..."
-                set +e
-                (cd "$wt" && "$CODEO_RELEASE_GATE_CMD" run 0 --dry-run) 2>&1 | tee "$gate_log" >&2
-                dry_rc=${PIPESTATUS[0]}
-                set -e
-            else
-                ui_spin_stop
-                (cd "$wt" && CODEO_PROGRESS=0 "$CODEO_RELEASE_GATE_CMD" run 0 --dry-run) >"$gate_log" 2>&1 || dry_rc=$?
-                ((dry_rc == 0)) || cat "$gate_log" >&2
-            fi
+            rel_run_gate_cmd "$wt" "$gate_log" "[5/$tot] gate" "running dry-run gate validation..." \
+                "$CODEO_RELEASE_GATE_CMD" run 0 --dry-run || dry_rc=$?
         else
             # Real local validation matching gate checks: containers, shellcheck, and test suite.
             if [[ -n ${CODEO_RELEASE_TEST_CMD:-} ]]; then
                 warn_override CODEO_RELEASE_TEST_CMD "$CODEO_RELEASE_TEST_CMD"
             fi
             : >"$gate_log"
-            local sub_log=$rel_tmp/dry-sub.log test_log=$rel_tmp/dry-tests.log test_pid=""
+            local sub_log=$rel_tmp/dry-sub.log test_log=$rel_tmp/dry-tests.log
             local test_done=0 test_tot=0
             rel_substep_status "[5/$tot] gate" "containers.sh --check..." "$((SECONDS - _rel_step_t))"
             printf 'dry-run gate: containers.sh --check\n' >>"$gate_log"
@@ -1521,9 +1602,10 @@ main() {
                 else
                     (cd "$wt" && CODEO_TEST_PROGRESS=1 bash "$wt/tests/run.sh") >"$test_log" 2>&1 &
                 fi
-                test_pid=$!
+                _rel_child_pid=$!
                 rel_dry_test_watch_start "$test_log" "[5/$tot] gate" "$((SECONDS - _rel_step_t))"
-                wait "$test_pid" || dry_rc=$?
+                wait "$_rel_child_pid" || dry_rc=$?
+                _rel_child_pid=""
                 rel_dry_test_watch_stop
                 cat "$test_log" >>"$gate_log"
                 IFS=$'\t' read -r test_done test_tot _ <<<"$(rel_parse_test_progress "$test_log")"
@@ -1555,29 +1637,13 @@ main() {
     else
         local gate_flag="--no-merge" gate_rc=0
         ((!dry_run)) || gate_flag="--dry-run"
-        if rel_progress_enabled; then
-            rel_step_handoff "[5/$tot] gate" "running gate validation on PR #$pr_num..."
-            if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-                warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
-                set +e
-                (cd "$root" && "$CODEO_RELEASE_GATE_CMD" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
-                gate_rc=${PIPESTATUS[0]}
-                set -e
-            else
-                set +e
-                (cd "$root" && bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag") 2>&1 | tee "$gate_log" >&2
-                gate_rc=${PIPESTATUS[0]}
-                set -e
-            fi
+        if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
+            warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
+            rel_run_gate_cmd "$root" "$gate_log" "[5/$tot] gate" "running gate validation on PR #$pr_num..." \
+                "$CODEO_RELEASE_GATE_CMD" run "$pr_num" "$gate_flag" || gate_rc=$?
         else
-            ui_spin_stop
-            if [[ -n ${CODEO_RELEASE_GATE_CMD:-} ]]; then
-                warn_override CODEO_RELEASE_GATE_CMD "$CODEO_RELEASE_GATE_CMD"
-                (cd "$root" && CODEO_PROGRESS=0 "$CODEO_RELEASE_GATE_CMD" run "$pr_num" "$gate_flag") >"$gate_log" 2>&1 || gate_rc=$?
-            else
-                (cd "$root" && CODEO_PROGRESS=0 bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag") >"$gate_log" 2>&1 || gate_rc=$?
-            fi
-            ((gate_rc == 0)) || cat "$gate_log" >&2
+            rel_run_gate_cmd "$root" "$gate_log" "[5/$tot] gate" "running gate validation on PR #$pr_num..." \
+                bash "$plugin_root/scripts/gate.sh" run "$pr_num" "$gate_flag" || gate_rc=$?
         fi
         if ((gate_rc == 3)); then
             die_moved "codeo gate reported origin/$base_branch or PR #$pr_num moved during validation; re-run 'codeo release $tag'"
