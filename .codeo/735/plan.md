@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 and Q2 are answered and the plan is drafted (`.codeo/735/plan-draft.md`, not committed). Comparing its footprint with the other workflows in flight raised Q3 and Q4; the draft goes to approval once they are answered.
+Q1-Q4 are answered. The draft plan (`.codeo/735/plan-draft.md`, not committed) awaits the engineer's approval.
 
 ## Questions
 
@@ -39,6 +39,7 @@ complete them. Complete the missing ⚠️ reasons for `ruleset-review`, `rulese
 **Options:** *proceed and coordinate (recommended)* — the addition is two sentences and easy to re-apply · *sequence after #734* — no conflict, but this waits on a bug fix that is not yet planned through · *re-scope* — drop the troubleshooting edit, which leaves an acceptance criterion unmet.
 
 **Answer:**
+proceed and coordinate ("go with both").
 
 ### Q4 — How should this plan sit beside #733 and #734, which also claim `glob:changelog.d/**`?
 
@@ -46,6 +47,7 @@ complete them. Complete the missing ⚠️ reasons for `ruleset-review`, `rulese
 **Options:** *proceed and coordinate (recommended)* — each issue adds its own file, so they merge cleanly · *sequence after them* · *re-scope* — drop the changelog entry, against `CONTRIBUTING.md`.
 
 **Answer:**
+proceed and coordinate ("go with both").
 
 ## Notes
 
@@ -64,3 +66,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-30 — Q1-Q2 raised · cost: codeo 1.14.0 · 1m · fable-5-2 91k in + 933k cached / 7k out · time: model 1m07s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m11s · on macos-arm64
 - 2026-12-30 — Q3-Q4 raised; `/codeo:issue` refused by the role check, nothing filed · cost: codeo 1.14.0 · 19m · fable-5-2 97k in + 1.3M cached / 9k out · sonnet-5-6 143k in + 820k cached / 11k out · time: model 2m36s · tools 0m10s · network 0m22s · engineer 16m20s · idle 0m00s · wall 19m28s · on macos-arm64
+- 2026-12-30 — Q3-Q4 answered, draft presented for approval · cost: codeo 1.14.0 · 28m · fable-5-2 97k in + 1.3M cached / 9k out · sonnet-5-6 151k in + 1.3M cached / 16k out · time: model 3m04s · tools 0m10s · network 0m08s · engineer 25m07s · idle 0m00s · wall 28m29s · on macos-arm64
