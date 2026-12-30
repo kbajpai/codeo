@@ -51,6 +51,7 @@ Pasted from the host: `release.sh v1.14.0 --dry-run`, at step 5, running `tests/
 **Options:** two issues, progress here and the hang separately (recommended) · one issue for both.
 
 **Answer:**
+Two issues. `pstree` showed `doctor.sh` -> `timeout 20 git ls-remote --symref origin HEAD` -> `ssh git@github.com ... acme-co/emptyrepo.git`.
 
 ## Notes
 
@@ -70,6 +71,60 @@ Evidence, at main abf0ea5e:
 - No live release was run; the behaviour above comes from the shared library and from reading the code.
 - Duplicates searched: #597, #598, #608 and #523 are related and closed. None covers this.
 
+## Draft
+
+Title: `codeo release shows no live progress while it runs`
+Labels: `enhancement`, `priority: medium`. Priority reason: the effect is limited; the run still works.
+
+### Description
+
+`codeo release` (and `/codeo:release`, which runs the same `scripts/release.sh`) can run for many minutes without showing what it is doing. At step 5 of `--dry-run` with no open release PR, the spinner is stopped, the tests run directly on the host, and the test runner prints nothing for files that pass. Run off a terminal, as the skill runs it, the numbered step lines are not printed at all.
+
+### Motivation / Context
+
+A working release cannot be told from a stuck one. A hung test file went unnoticed for over 30 minutes.
+
+### Key Requirements
+
+- Each release step is shown when it starts and when it finishes, with elapsed time, while the release is running.
+- The gate step shows how far it has got, including test counts, on a live run and on `--dry-run`.
+- The same holds when `/codeo:release` runs the script.
+- stdout, exit codes and `CODEO_PROGRESS=0` behave as before.
+
+### Acceptance Criteria
+
+- [ ] On a terminal, every `codeo release` step shows a start, a live elapsed time and a finish.
+- [ ] During the `--dry-run` test suite, completed and total test file counts appear as files finish.
+- [ ] During a live gate run, progress appears while the gate runs.
+- [ ] A `/codeo:release` run shows the engineer each step while the release is still running.
+- [ ] With `CODEO_PROGRESS=0`, no progress is printed.
+- [ ] Tests cover the above.
+
+### Out of Scope
+
+- Progress in other skills and commands (a follow-up).
+- The hang in `tests/init.test.sh` and `doctor.sh`, filed separately.
+
+<!-- codeo: how-to-start -->
+### How to start this issue
+
+Start only when the issue is Ready on the project board (or the project has no board). If it is not Ready, run `/codeo:triage` first and mark it Ready. Use whichever path fits your setup. Paths 1 to 5 need the container files that `/codeo:setup --containers` writes; path 6 needs only this checkout.
+
+1. **From the home container, with the host service installed (usual path).** In `codeo shell home`, start `claude` and run `/codeo:init #<N>`. It cuts the branch, takes the lock and starts the issue's container on a host from the pool. Then run `codeo shell <N>` on the host, and `/codeo:plan` runs there.
+2. **From the home container, without the host service.** Run `/codeo:init #<N>`. It prints the commands to run on the host. Run them there, then `codeo shell <N>`.
+3. **One command from the host.** Run `codeo go <N>`. It needs no host clone and no host `claude` (the prerequisites are in the [Quick start](https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md#1-prerequisites)): it runs in the home container (or in a host home checkout when CODEO_HOME_CLONE names one), starts the issue on a pool host when there is a pool, and prints the container, branch and host.
+4. **Container only, when you already ran `/codeo:init`.** Run `codeo issue <N>`, then `codeo shell <N>`.
+5. **In an sbx sandbox instead of a dev container.** Run `codeo issue <N> --sandbox`, then `codeo shell <N> --sandbox`. `codeo open <N>` opens the container or the sandbox in VS Code.
+6. **A project with no role guard** (just set up with `/codeo:setup`). Run `/codeo:init #<N>` in this checkout. It switches to the issue's branch, takes the lock and hands off to `/codeo:plan` in the same session.
+
+Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close`. See the [Quick start](https://github.com/kbajpai/codeo/blob/main/docs/quickstart.md) and [Your first workflow](https://github.com/kbajpai/codeo/blob/main/docs/first-workflow.md).
+<!-- /codeo: how-to-start -->
+
+### Reference
+
+- `scripts/release.sh` (step 5), `tests/run.sh` (`CODEO_TEST_PROGRESS`), `lib/ui.sh`, `skills/release/SKILL.md`.
+- #598 (silent off a terminal unless `CODEO_PROGRESS=1`), #608.
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -79,3 +134,4 @@ _Pending — written at the hand-off._
 - 2026-12-30 — Q1-Q3 raised · cost: codeo 1.13.2 · 1m · opus-5-6 123k in + 497k cached / 5k out
 - 2026-12-30 — Q1-Q3 answered, Q4 raised · cost: codeo 1.13.2 · 8m · opus-5-6 124k in + 639k cached / 5k out · sonnet-5-6 139k in + 466k cached / 4k out
 - 2026-12-30 — Q4 answered, Q5 raised · cost: codeo 1.13.2 · 10m · opus-5-6 124k in + 639k cached / 5k out · sonnet-5-6 157k in + 950k cached / 9k out
+- 2026-12-30 — Q5 answered, draft presented · cost: codeo 1.13.2 · 19m · opus-5-6 124k in + 639k cached / 5k out · sonnet-5-6 165k in + 1.7M cached / 16k out
