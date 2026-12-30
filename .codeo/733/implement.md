@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Both plan tasks are built, reviewed and committed. Next: `/codeo:qc`.
+Round 2: QC's F1, F3 and F4 are fixed. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -57,7 +57,26 @@ fix reports `bash tests/run.sh` and shellcheck passing; `/codeo:qc` grades that 
 its `changelog.d/**` glob; it adds only `changelog.d/735.md` and has recorded that it proceeds
 beside #733.
 
+### Round 2 — 2026-12-30
+(send-back from qc.md round 1)
+
+**Built** (`db12e3fe`).
+- F1: the survivor check now runs inside the test driver, right after `ui_spin_stop`. The
+  implementer and a reviewer each report that it fails with the child kill removed.
+- F3: the `ui_spin_stop` comment names both cases that have a `sleep` child.
+- F4: a bounded poll for the sleep child, a guarded read of `driver.pid`, and a skip of the child
+  checks without `pgrep`.
+
+**Not changed.** F2 (without `pgrep` one `sleep` may outlive the stop by a tick): the plan accepts it.
+
+**Documentation.** No page changes.
+
+**Build.** Each suite's `build` command is `true`; exit codes: containers=0 shellcheck=0 tests=0 mac=0.
+
+**Not run.** Real Bash 3.2, macOS/BSD, and the no-`pgrep` path on a system without it.
+
 ## Log
 
 - 2026-12-30 — Q1 raised · cost: codeo 1.14.0 · 0m · sonnet-5-6 19k in + 628k cached / 3k out · time: model 0m07s · tools 0m03s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m24s · on linux-x86_64
 - 2026-12-30 — built both plan tasks · cost: codeo 1.14.0 · 30m · sonnet-5-6 451k in + 11.1M cached / 59k out · time: model 29m35s · tools 0m09s · network 0m14s · engineer 0m10s · idle 0m00s · wall 30m08s · on linux-x86_64
+- 2026-12-30 — round 2: fixed qc F1, F3, F4 · cost: codeo 1.14.0 · 5m · sonnet-5-6 133k in + 2.6M cached / 14k out · time: model 5m10s · tools 0m03s · network 0m03s · engineer 0m00s · idle 0m00s · wall 5m16s · on linux-x86_64
