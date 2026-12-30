@@ -337,7 +337,7 @@ command -v gh >/dev/null 2>&1 && fetch_gh=1
 
 board_owner="" projects="" gate="" gate_mode="" gate_repo_mode="" gate_user_err="" has_board=0
 repo="" base="" base_enc=""
-allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base="" allow_lsremote_ran=0
+allow_repo="" allow_ref="" allow_sha="" allow_has_sha="" allow_base="" allow_lsremote_ran=0 allow_ssh_cfg=""
 agy_settings="" agy_settings_rc=0 agy_diag="" agy_cmd="" agy_found=0 agy_keys=0
 claude_review_rc=0 claude_review_diag=""
 host_mode="" agy_allowed=0 agy_cross_rc=0 agy_cross_err=""
@@ -404,7 +404,9 @@ if [[ $config_ok -eq 1 ]]; then
         allow_secs=${CODEO_DOCTOR_LSREMOTE_TIMEOUT:-20}
         [[ "$allow_secs" =~ ^[1-9][0-9]*$ ]] || allow_secs=20
         allow_env=(GIT_TERMINAL_PROMPT=0 SSH_ASKPASS_REQUIRE=never)
-        if [[ -z ${GIT_SSH:-} && -z ${GIT_SSH_COMMAND:-} ]]; then
+        allow_ssh_cfg=$(git config --get core.sshCommand 2>/dev/null || true)
+        # Batch-mode ssh only when no variable or core.sshCommand names one: GIT_SSH_COMMAND would override it (#734).
+        if [[ -z ${GIT_SSH:-} && -z ${GIT_SSH_COMMAND:-} && -z $allow_ssh_cfg ]]; then
             allow_env+=("GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=10")
         fi
         # Bounded by setsid --wait + timeout/gtimeout -k 5 when available (detaching /dev/tty so SSH cannot
