@@ -90,7 +90,16 @@ ui_cursor_show() {
 # ui_spin_stop: terminate any active spinner, restore the cursor, and erase the transient TTY line.
 ui_spin_stop() {
     if [[ -n "$_ui_spin_pid" ]]; then
-        kill "$_ui_spin_pid" 2>/dev/null || true
+        # SIGKILL, not SIGTERM: Bash 5.2 can drop a TERM sent while the subshell is starting when the
+        # caller traps TERM, and wait would never return. KILL skips the spinner's trap, so its
+        # children (the sleep tick on Bash 3.2) are killed first.
+        local child
+        if command -v pgrep >/dev/null 2>&1; then
+            for child in $(pgrep -P "$_ui_spin_pid" 2>/dev/null || true); do
+                kill -KILL "$child" 2>/dev/null || true
+            done
+        fi
+        kill -KILL "$_ui_spin_pid" 2>/dev/null || true
         wait "$_ui_spin_pid" 2>/dev/null || true
         _ui_spin_pid=""
         if ui_is_tty; then
@@ -150,13 +159,13 @@ ui_spin_start() {
             else
                 printf '\r  %s %-74s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
             fi
-            if command -v sleep >/dev/null 2>&1; then
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
+            elif command -v sleep >/dev/null 2>&1; then
                 sleep "$tick" &
                 sp=$!
                 wait "$sp" || exit 0
                 sp=""
-            elif [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
-                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
             else
                 exit 0
             fi

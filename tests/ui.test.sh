@@ -226,6 +226,78 @@ DRV
     done
 }
 
+t_ui_spin_stop_returns_when_term_is_dropped() {
+    local sh d n=0 i p st returned
+    local shells=("$bash_abs")
+    [[ /bin/bash -ef "$bash_abs" ]] || shells+=(/bin/bash)
+    for sh in "${shells[@]}"; do
+        n=$((n + 1))
+        d="$scratch/dropterm-$n"
+        mkdir -p "$d"
+        cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$repo/lib/ui.sh"
+trap 'exit 143' TERM
+# Drop every signal but KILL to the spinner, as Bash 5.2 can do to a TERM sent while the subshell starts.
+kill() {
+    if [[ "\${!#}" == "\$_ui_spin_pid" && "\$1" != -KILL && "\$1" != -0 ]]; then return 0; fi
+    builtin kill "\$@"
+}
+printf '%s\n' "\$\$" >"$d/driver.pid"
+# Stops right after the start, the window where Bash 5.2 loses the TERM.
+for _ in 1 2 3 4 5; do
+    ui_spin_start "quick..."
+    ui_spin_stop
+done
+_ui_tick=30 # a long tick, so a sleep that survives the stop is still there to see
+ui_spin_start "working..."
+printf '%s\n' "\$_ui_spin_pid" >"$d/spin.pid"
+sleep 0.5
+pgrep -P "\$_ui_spin_pid" >"$d/child.pids" || true
+ui_spin_stop
+# With no pgrep (and no other tool) on PATH the stop still returns.
+PATH=/nonexistent
+_ui_tick=0.12
+ui_spin_start "bare..."
+ui_spin_stop
+: >"$d/done"
+DRV
+        (
+            unset NO_COLOR CODEO_PROGRESS
+            export TERM=xterm-256color
+            "$pty_run" "$d/tty" "$sh $d/driver.sh" </dev/null >/dev/null 2>&1
+        ) &
+        local runner=$!
+        for ((i = 0; i < 100; i++)); do
+            [[ -e "$d/done" ]] && break
+            sleep 0.1
+        done
+        returned=1
+        if [[ ! -e "$d/done" ]]; then
+            returned=0
+            fail "$sh: ui_spin_stop did not return"
+            # Stuck in wait: kill the driver and whatever it spawned, so the pty closes.
+            p=$(cat "$d/driver.pid")
+            # shellcheck disable=SC2046
+            kill -KILL $(pgrep -P "$p" 2>/dev/null) "$p" 2>/dev/null || true
+        fi
+        for p in $(cat "$d/spin.pid" "$d/child.pids" 2>/dev/null); do
+            for ((i = 0; i < 20; i++)); do
+                st=$(ps -o stat= -p "$p" 2>/dev/null || true)
+                [[ -n "$st" && "$st" != Z* ]] || break
+                sleep 0.05
+            done
+            if [[ -n "$st" && "$st" != Z* ]]; then
+                [[ "$returned" == 0 ]] || fail "$sh: process $p survived ui_spin_stop"
+                kill -KILL "$p" 2>/dev/null || true
+            fi
+        done
+        wait "$runner" 2>/dev/null || true
+        LC_ALL=C grep -q $'\r\033\[K' "$d/tty" || fail "$sh: spinner line was not erased"
+        ! grep -q 'Killed' "$d/tty" || fail "$sh: job-control 'Killed' notice on the terminal"
+    done
+}
+
 t_ui_nontty_clean_and_progress_flags() {
     local d="$scratch/nontty"
     mkdir -p "$d"
@@ -547,6 +619,7 @@ cases=(
     t_ui_tty_ascii_fallback_dumb_and_c_locale
     t_ui_tty_no_color_zero_escapes
     t_ui_tty_signals_restore_cursor_and_reap_spinner
+    t_ui_spin_stop_returns_when_term_is_dropped
     t_ui_nontty_clean_and_progress_flags
     t_codeo_serve_live_progress_and_stdout_exit
     t_codeo_container_step_counter_and_summary
