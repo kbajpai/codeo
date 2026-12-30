@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Explored `cmd_update` and its helpers in `.devcontainer/codeo`, the pool helpers in `.devcontainer/codeo-pool.sh`, `docs/updating.md` and the two update test files. Q1-Q5 are open; nothing is drafted until they are answered. No other workflow is in flight, so there is no overlap to ask about yet.
+Q1-Q5 are answered. The draft is at `.codeo/745/plan-draft.md` (not committed) and waits for the engineer's approval; then it is written under `docs/plans/`, the footprint is checked and the outcome written.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Explored `cmd_update` and its helpers in `.devcontainer/codeo`, the pool helpers
 - *Push the files from the controller:* the controller copies the files it has verified to each worker with `scp` and swaps them in. The worker needs no network, but the swap, rollback, completions and plugin sync would all have to be done again remotely, and the worker's install paths can differ from the controller's.
 
 **Answer:**
+Run the worker's own updater (recommended pick accepted, engineer, in the conversation, 2026-12-30).
 
 ### Q2 — When the controller's own update fails, are the workers still updated?
 
@@ -34,6 +35,7 @@ Explored `cmd_update` and its helpers in `.devcontainer/codeo`, the pool helpers
 Workers are updated one after another, in `pool.conf` order, so the output stays readable and one slow worker does not hide another's failure. Say so if you want them in parallel.
 
 **Answer:**
+Stop when the controller's CLI update fails; carry on when only its plugin sync fails; workers one after another in `pool.conf` order (pick accepted, 2026-12-30). Engineer added: plain `--check` sends each worker the resolved latest release tag, not the controller's installed version; only `--host <worker>` without `--version` sends the installed `CODEO_VERSION`.
 
 ### Q3 — What does `--check` ask of each worker?
 
@@ -44,6 +46,7 @@ Workers are updated one after another, in `pool.conf` order, so the output stays
 - *Compare versions only:* the controller reads `codeo --version` from each worker, as the drift hint does today, and reports a worker as needing an update only when the number differs. Cheaper, but a worker whose plugin is stale is reported as up to date.
 
 **Answer:**
+The worker's own `codeo update --check --version <tag>` (pick accepted, 2026-12-30).
 
 ### Q4 — Under `--check`, which exit status wins when one worker cannot be reached and another would change?
 
@@ -54,6 +57,7 @@ Workers are updated one after another, in `pool.conf` order, so the output stays
 - *`100` wins:* an update is known to be available, so say so; the unreachable worker is named on stderr only.
 
 **Answer:**
+The failure wins: exit `1` (pick accepted, 2026-12-30).
 
 ### Q5 — How much of each worker's output do you want to see?
 
@@ -64,6 +68,7 @@ Workers are updated one after another, in `pool.conf` order, so the output stays
 - *Everything, prefixed:* each worker's full output is shown, every line prefixed with `w1: `.
 
 **Answer:**
+One line per worker plus a summary line (pick accepted, 2026-12-30).
 
 ## Notes
 
@@ -77,6 +82,7 @@ Assumed unless you object, each recorded as a decision in the plan:
 - With `CODEO_RAW_URL` set on the controller the workers are left alone and a note says so: that variable names a source the workers cannot be assumed to reach, and it is not sent to them.
 - A worker whose `codeo` is too old to have `update --version`, or has no `codeo` on its non-interactive `PATH`, is reported as a failed worker with the error it printed.
 - No wiki module is configured, so no wiki page is named.
+- 2026-12-30 — engineer accepted every assumption above. Added: the remote command puts `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` on the worker's `PATH`, so a macOS worker (`studio.lan`) finds `codeo`, Homebrew bash 4.3+ and `flock` under non-interactive SSH.
 
 ## Outcome
 
@@ -84,3 +90,4 @@ _Pending — written at the hand-off._
 
 ## Log
 - 2026-12-30 — Q1-Q5 raised · cost: codeo 1.14.1 · 2m · fable-5-2 96k in + 632k cached / 9k out · time: model 1m30s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
+- 2026-12-30 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 151k in + 1.2M cached / 23k out · time: model 4m06s · tools 0m06s · network 0m03s · engineer 1m33s · idle 0m00s · wall 5m48s · on linux-x86_64
