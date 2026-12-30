@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The gate failed `mac` on pull request #737. Sent back to `/codeo:implement`.
+Pull request #737 is updated and waits for the engineer to queue it for the gate again.
 
 ## Questions
 
@@ -108,7 +108,22 @@ Read while routing, for `/codeo:implement` to check:
 
 qc round at review: 2
 
+### Round 3 — pull request updated
+
+2026-12-30
+(send-back from close.md round 2)
+
+#737 https://github.com/kbajpai/codeo/pull/737
+
+Went out on `qc.md` round 3: clear — forward to `/codeo:close`. No override.
+
+Between rounds, the pull request was queued before this close ran, and the gate failed `qc-verdict`
+on head `72da4f57` for the live dossier
+(https://github.com/kbajpai/codeo/pull/737#issuecomment-8233534910). The archive here resolves it;
+it is not a send-back.
+
 ## Log
 
 - 2026-12-30 — opened PR #737; board: In review on #733 · cost: codeo 1.14.0 · 1m · sonnet-5-6 192k in + 856k cached / 4k out · time: model 0m29s · tools 0m03s · network 0m21s · engineer 0m00s · idle 0m00s · wall 0m53s · on linux-x86_64
 - 2026-12-30 — gate failure (mac) on PR #737, sent back; board: In progress on #733 · cost: codeo 1.14.0 · 47m · sonnet-5-6 202k in + 2.2M cached / 11k out · time: model 1m20s · tools 0m05s · network 0m45s · engineer 44m28s · idle 0m00s · wall 46m38s · on linux-x86_64
+- 2026-12-30 — updated PR #737 after the gate failure; board: In review on #733 · cost: codeo 1.14.0 · 0m · sonnet-5-6 36k in + 640k cached / 3k out · time: model 0m18s · tools 0m00s · network 0m13s · engineer 0m00s · idle 0m00s · wall 0m31s · on linux-x86_64
