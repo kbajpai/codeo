@@ -227,8 +227,30 @@ t_container_runner_offloads_with_hardening_and_base_dockerfile() {
 printf '%s\n' "\$*" >>"$dlog"
 case "\$1" in
     image) exit 1 ;;
-    info|build|run|rm|rmi) exit 0 ;;
+    info|build|rm|rmi) exit 0 ;;
     images) exit 0 ;;
+    run)
+        src="" dst=""
+        env_args=()
+        shift
+        while ((\$#)); do
+            case "\$1" in
+                -v) src=\${2%%:*}; dst=\${2#*:}; shift 2 ;;
+                -e) env_args+=("\$2"); shift 2 ;;
+                *) shift ;;
+            esac
+        done
+        mapped=()
+        for kv in "\${env_args[@]}"; do
+            k=\${kv%%=*}; v=\${kv#*=}
+            if [[ -n \$dst && \$v == "\$dst" ]]; then v=\$src; fi
+            mapped+=("\$k=\$v")
+        done
+        cd "\$src" && env -i PATH="\$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+            GIT_CEILING_DIRECTORIES="\${src%/*}" GIT_TEST_ASSUME_DIFFERENT_OWNER=1 \
+            "\${mapped[@]}" git status --porcelain
+        exit \$?
+        ;;
 esac
 exit 0
 STUB
@@ -240,6 +262,9 @@ STUB
     assert_contains "docker run --security-opt=no-new-privileges" "--security-opt=no-new-privileges" "$(cat "$dlog")"
     assert_contains "docker run --pids-limit=512" "--pids-limit=512" "$(cat "$dlog")"
     assert_contains "docker run --network=none" "--network=none" "$(cat "$dlog")"
+    assert_contains "docker run safe.directory count" "-e GIT_CONFIG_COUNT=1" "$(cat "$dlog")"
+    assert_contains "docker run safe.directory key" "-e GIT_CONFIG_KEY_0=safe.directory" "$(cat "$dlog")"
+    assert_contains "docker run safe.directory value" "-e GIT_CONFIG_VALUE_0=/workspaces/o-r" "$(cat "$dlog")"
 }
 
 t_doctor_gate_row_probes_linux_host() {
