@@ -135,7 +135,7 @@ ui_spin_start() {
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed ef f
+        local i=0 start_s=$SECONDS elapsed ef f rr
         while :; do
             elapsed=$((offset + SECONDS - start_s))
             ef=$(ui_fmt_secs "$elapsed")
@@ -159,15 +159,18 @@ ui_spin_start() {
             else
                 printf '\r  %s %-74s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
             fi
+            # Only a status above 128 (the timeout) is a tick: where <> <(:) is refused (macOS/BSD)
+            # read fails at once, and the loop would spin without it.
+            rr=0
             if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
-                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
-            elif command -v sleep >/dev/null 2>&1; then
+                read -r -t "$tick" _ <> <(:) 2>/dev/null || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep >/dev/null 2>&1 || exit 0
                 sleep "$tick" &
                 sp=$!
                 wait "$sp" || exit 0
                 sp=""
-            else
-                exit 0
             fi
             i=$((i + 1))
         done

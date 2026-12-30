@@ -298,6 +298,34 @@ DRV
     done
 }
 
+t_ui_spin_tick_waits_when_read_cannot() {
+    local d="$scratch/noreadtick" frames
+    mkdir -p "$d"
+    cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$repo/lib/ui.sh"
+# A timed read that fails at once, as where <> <(:) is refused (macOS/BSD). The spinner inherits it.
+read() {
+    local a
+    for a in "\$@"; do
+        [[ "\$a" != -t ]] || return 1
+    done
+    builtin read "\$@"
+}
+ui_spin_start "ticking..."
+sleep 0.5
+ui_spin_stop
+DRV
+    (
+        unset NO_COLOR CODEO_PROGRESS
+        export TERM=xterm-256color
+        "$pty_run" "$d/tty" "$bash_abs $d/driver.sh" </dev/null >/dev/null 2>&1
+    ) || fail "tick driver failed"
+    frames=$(LC_ALL=C grep -o 'ticking\.\.\.' "$d/tty" | wc -l)
+    frames=$((frames + 0))
+    ((frames >= 2 && frames < 30)) || fail "expected 2..29 spinner frames in 0.5 s, got $frames"
+}
+
 t_ui_nontty_clean_and_progress_flags() {
     local d="$scratch/nontty"
     mkdir -p "$d"
@@ -620,6 +648,7 @@ cases=(
     t_ui_tty_no_color_zero_escapes
     t_ui_tty_signals_restore_cursor_and_reap_spinner
     t_ui_spin_stop_returns_when_term_is_dropped
+    t_ui_spin_tick_waits_when_read_cannot
     t_ui_nontty_clean_and_progress_flags
     t_codeo_serve_live_progress_and_stdout_exit
     t_codeo_container_step_counter_and_summary
