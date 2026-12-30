@@ -44,6 +44,13 @@ esac
 exit 0
 STUB
 chmod +x "$work/bin/gh"
+export SSH_CALLED_LOG="$work/ssh-called.log"
+cat >"$work/bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >>"$SSH_CALLED_LOG"
+exit 99
+STUB
+chmod +x "$work/bin/ssh"
 # A real agy may sit on this machine's PATH; no case may reach it (doctor's agy row runs `agy usage`).
 # shellcheck source=fixtures/path-without.sh
 source "$plugin_root/tests/fixtures/path-without.sh"
@@ -609,4 +616,5 @@ for c in caller_agy_env_is_scrubbed_by_test_harness the_wizard_installs_the_plug
     a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none an_interactive_rerun_defaults_to_the_kept_codename an_invalid_flag_codename_does_not_stop_a_rerun_with_a_kept_one the_wizard_stops_on_a_bad_codename_before_any_write the_wizard_github_flag_installs_portable_templates; do
     "$c"
 done
+[[ ! -s "$SSH_CALLED_LOG" ]] || fail "init.test.sh invoked real ssh: $(cat "$SSH_CALLED_LOG")"
 echo "all cases passed"

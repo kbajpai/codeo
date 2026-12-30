@@ -20,7 +20,7 @@ codeo_isolate_git_env() {
             GIT_TEMPLATE_DIR | GIT_CEILING_DIRECTORIES | \
             GIT_DEFAULT_HASH | GIT_DEFAULT_REF_FORMAT | \
             GIT_EXTERNAL_DIFF | GIT_DIFF_OPTS | GIT_ATTR_SOURCE | \
-            GIT_SSH | GIT_SSH_COMMAND | \
+            GIT_SSH | GIT_SSH_COMMAND | GIT_TERMINAL_PROMPT | \
             GIT_AUTHOR_NAME | GIT_AUTHOR_EMAIL | GIT_AUTHOR_DATE | \
             GIT_COMMITTER_NAME | GIT_COMMITTER_EMAIL | GIT_COMMITTER_DATE)
                 unset "$_v"
@@ -29,6 +29,8 @@ codeo_isolate_git_env() {
     done < <(compgen -e)
     export GIT_CONFIG_GLOBAL=/dev/null
     export GIT_CONFIG_NOSYSTEM=1
+    export GIT_SSH_COMMAND=false
+    export GIT_TERMINAL_PROMPT=0
 }
 
 codeo_isolate_git_env
