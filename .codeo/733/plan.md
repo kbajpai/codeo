@@ -73,6 +73,15 @@ Option 1 (one code path) — and if easy, kill pgrep -P "$_ui_spin_pid" children
   (`codeo-pool.sh`) and `cap_spin_stop` (`codeo-container.sh`) use the same `kill` then `wait`
   pattern, and their scripts trap `TERM`.
 
+### Footprint
+
+```
+files:      lib/ui.sh, tests/ui.test.sh, changelog.d/**, docs/plans/2026-12-30-733-ui-spin-stop-sigkill.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
