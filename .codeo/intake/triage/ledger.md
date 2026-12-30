@@ -1569,3 +1569,28 @@
 | `implement:701:contributing-gate-row` | CONTRIBUTING gate row named shellcheck | dismissed — confirmed handled: fixed in 1baa25dc | 2026-12-29 |
 | `scan:701` | every item decided | scanned | 2026-12-29 |
 | `scan:708` | every item decided | scanned | 2026-12-29 |
+| `qc:711:F1` | ui_spin_stop can deadlock on Bash 5.2 | filed #733 | 2026-12-30 |
+| `qc:725:F2` | doctor remote lookup ignores core.sshCommand | filed #734 | 2026-12-30 |
+| `qc:706:doctor-warning-rows` | docs list of doctor warning rows is incomplete | filed #735 | 2026-12-30 |
+| `qc:725:F4` | doc wording left from the doctor timeout fix | already #735 | 2026-12-30 |
+| `qc:725:F3` | a test exiting 124 is reported as a timeout | dismissed — engineer: dismiss | 2026-12-30 |
+| `qc:725:F1` | Ctrl-C does not reach commands under setsid --wait | dismissed — intentional trade-off to detach /dev/tty against uutils timeout SIGTTIN hangs | 2026-12-30 |
+| `implement:726:other-skills-progress` | live progress for other skills left as a follow-up | dismissed — engineer: dismiss | 2026-12-30 |
+| `qc:729:F2` | tests/run.sh header omits ANTIGRAVITY_* | dismissed — engineer: dismiss | 2026-12-30 |
+| `qc:706:F1` | small reviewer note | dismissed — engineer: dismiss all | 2026-12-30 |
+| `implement:711:own-wait-lapsed-return` | small reviewer note | dismissed — engineer: dismiss all | 2026-12-30 |
+| `qc:726:F5` | small reviewer note | dismissed — engineer: dismiss all | 2026-12-30 |
+| `qc:726:F6` | small reviewer note | dismissed — engineer: dismiss all | 2026-12-30 |
+| `qc:726:F7` | small reviewer note | dismissed — engineer: dismiss all | 2026-12-30 |
+| `qc:729:F1` | small reviewer note | dismissed — engineer: dismiss all | 2026-12-30 |
+| `qc:729:F3` | small reviewer note | dismissed — engineer: dismiss all | 2026-12-30 |
+| `scan:705` | every item decided | scanned | 2026-12-30 |
+| `scan:706` | every item decided | scanned | 2026-12-30 |
+| `scan:707` | every item decided | scanned | 2026-12-30 |
+| `scan:711` | every item decided | scanned | 2026-12-30 |
+| `scan:713` | every item decided | scanned | 2026-12-30 |
+| `scan:717` | every item decided | scanned | 2026-12-30 |
+| `scan:718` | every item decided | scanned | 2026-12-30 |
+| `scan:725` | every item decided | scanned | 2026-12-30 |
+| `scan:726` | every item decided | scanned | 2026-12-30 |
+| `scan:729` | every item decided | scanned | 2026-12-30 |
