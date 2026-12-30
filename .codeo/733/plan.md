@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Explored `lib/ui.sh`, `scripts/gate.sh` (#711's fix), `tests/ui.test.sh` and the three callers.
-No other workflow is in flight. Blocked on Q1 and Q2, which decide how the spinner is stopped;
-the draft follows once both are answered.
+Q1 and Q2 are answered. The draft plan is waiting for the engineer's approval.
 
 ## Questions
 
@@ -35,6 +33,7 @@ because the gate spinner ticks with `read -t` and has no child.
 meets both acceptance criteria with no wait.
 
 **Answer:**
+Option 1 — SIGKILL at once, and tick with read -r -t on Bash 4+.
 
 ### Q2 — On Bash 3.2 (macOS `/bin/bash`), may the `sleep` outlive the stop by one tick?
 
@@ -55,6 +54,7 @@ asserts.
 **Suggested:** yes. The leftover is 0.12 s at most, on one shell, and it keeps one code path.
 
 **Answer:**
+Option 1 (one code path) — and if easy, kill pgrep -P "$_ui_spin_pid" children before kill -KILL "$_ui_spin_pid" (like _codeo_kill_tree KILL) so even Bash 3.2 leaves no sleep behind without needing a separate SIGTERM path.
 
 ## Notes
 
@@ -64,6 +64,14 @@ asserts.
   returned. It needs no hook in `lib/ui.sh`, and it hangs on today's code on any Bash version.
 - One plan under `docs/plans`, one pull request. No reference document: nothing here is a standing
   decision beyond the code comment.
+
+- Q1 and Q2 were answered in the conversation; the answers above are the engineer's words.
+- It is easy: `lib/ui.sh` does not source `lib/env.sh`, so the plan writes a one-level `pgrep -P`
+  loop in place rather than calling `_codeo_kill_tree`. The spinner has no grandchildren.
+- The test was tried in a scratch copy: it fails on today's `lib/ui.sh` and passes with the change.
+- Out of scope, to be filed with `/codeo:issue`: `inst_spin_stop` (`install.sh`), `pool_spin_stop`
+  (`codeo-pool.sh`) and `cap_spin_stop` (`codeo-container.sh`) use the same `kill` then `wait`
+  pattern, and their scripts trap `TERM`.
 
 ## Outcome
 
