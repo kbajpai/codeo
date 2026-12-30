@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 1 has not been graded. The branch already contains `origin/main` at
-`8443b60dcc5d6e584153c216af8453a624e1eb38`, and no path is outside the footprint. The overlap check
-found #735, and Q1 asks how to proceed. No build, suite or review has run yet.
+Round 1 is graded: back to `/codeo:implement` for F1, a test-only fix.
 
 ## Questions
 
@@ -29,10 +27,69 @@ proceed
 
 ## Notes
 
+- The other spinners with the same `kill` then `wait` pattern, and the unguarded `read -t` ticks,
+  are already noted for `/codeo:issue` in `plan.md` and `implement.md`.
+
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — 2026-12-30
+
+Graded base: 8443b60dcc5d6e584153c216af8453a624e1eb38
+
+**Scope.** `sync-main.sh --abort-on-conflict`: the branch already contains `origin/main`.
+`overlap.sh`: #735, settled by Q1. `overlap.sh --outside`: nothing.
+`scope.sh origin/main HEAD`: `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`,
+`suite.mac=true`.
+
+**Build.** Each suite's `build` command is `true`; all four exited 0.
+
+**Suites.**
+
+| Suite | Command | Result |
+|---|---|---|
+| containers | `bash scripts/containers.sh --check` | rc=0, every file `ok` |
+| shellcheck | `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | rc=0, no output |
+| tests | `bash tests/run.sh` | rc=0, `all cases passed` |
+| mac | `bash tests/mac-check.sh` | **not run**: its runner is `macos` and this is a Linux container. `gate.macMode` is `required`, so the merge gate runs it |
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A test with a spinner that ignores `SIGTERM` shows `ui_spin_stop` returning, and fails on today's `lib/ui.sh` | met | `t_ui_spin_stop_returns_when_term_is_dropped` passes in `tests/run.sh`; against `origin/main`'s `lib/ui.sh` it reports `ui_spin_stop did not return` (read-tick and sleep-tick) |
+| After `ui_spin_stop`, the spinner and its `sleep` child are gone | met | a probe inside the pty with the sleep tick forced: both pids `gone` after the stop. The committed test does not guard this (F1) |
+| The existing test suites pass | not yet checkable — `mac` not run | the three Linux suites above passed |
+
+**Documentation.** `docs/gate.md:267` and `docs/review-engine.md:346` describe the spinner's look and
+cursor restore, which are unchanged. No page describes the stop signal or the tick.
+`changelog.d/733.md` matches the code.
+
+**Review** (independent reviewer on `opus`, given the criteria and the diff without `.codeo/` or the
+plan). Its verdict was "with fixes"; it found no Critical defect in `lib/ui.sh`.
+
+**Findings.**
+
+- **F1 — blocking — `/codeo:implement`'s.** `tests/ui.test.sh`, the survivor check of
+  `t_ui_spin_stop_returns_when_term_is_dropped`: it runs after the driver has exited, by which time a
+  leftover `sleep` has gone with the pty. Reproduced in this pass: with the child kill removed from
+  `lib/ui.sh` the test passes (`all 1 cases passed`), while a probe inside the pty shows
+  `S+ sleep 30` alive after the stop. The check has to run inside the driver, right after
+  `ui_spin_stop`, ignoring zombies. Root cause: the check is in the wrong process's lifetime. The
+  plan's test block has the same shape, but the plan's stated intent is that a surviving `sleep` is
+  seen, so this is a test to correct, not a design to re-plan.
+- **F2 — non-blocking — `/codeo:plan`'s.** `lib/ui.sh`, `ui_spin_stop`: without `pgrep`, on the sleep
+  tick, one `sleep` outlives the stop by up to one tick. The plan's Review Focus accepts this.
+- **F3 — non-blocking — `/codeo:implement`'s.** `lib/ui.sh`, the `ui_spin_stop` comment says the sleep
+  tick is Bash 3.2's; it also runs on Bash 4+ when the timed read is refused.
+- **F4 — non-blocking — `/codeo:implement`'s.** `tests/ui.test.sh`: fixed 0.5 s waits could miss on a
+  starved machine; `p=$(cat "$d/driver.pid")` aborts the file if the driver never started; without
+  `pgrep` the failure message misleads. None seen in the reviewer's 120 runs.
+
+**Not run.** Real Bash 3.2, macOS/BSD and a real Bash 5.2 signal loss.
+
+**Verdict: back to `/codeo:implement`.**
 
 ## Log
 
 - 2026-12-30 — Q1 raised (overlap with #735) · cost: codeo 1.14.0 · 0m · opus-5-6 242k in + 279k cached / 2k out · time: model 0m06s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m24s · on linux-x86_64
+- 2026-12-30 — round 1: back to implement (F1) · cost: codeo 1.14.0 · 13m · opus-5-6 324k in + 1.2M cached / 15k out · sonnet-5-6 49k in + 2.2M cached / 11k out · time: model 7m30s · tools 0m30s · network 0m13s · engineer 4m34s · idle 0m00s · wall 12m47s · on linux-x86_64
