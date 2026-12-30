@@ -90,7 +90,19 @@ ui_cursor_show() {
 # ui_spin_stop: terminate any active spinner, restore the cursor, and erase the transient TTY line.
 ui_spin_stop() {
     if [[ -n "$_ui_spin_pid" ]]; then
-        kill "$_ui_spin_pid" 2>/dev/null || true
+        # SIGKILL, not SIGTERM: Bash 5.2 can drop a TERM sent while the subshell is starting when the
+        # caller traps TERM, and wait would never return. KILL skips the spinner's trap, so its
+        # children (the sleep tick, on Bash 3.2 or where the timed read is refused) are killed first.
+        # STOP freezes it before that, so it cannot report the killed sleep ("Killed") or start
+        # another after pgrep has looked.
+        local child
+        kill -STOP "$_ui_spin_pid" 2>/dev/null || true
+        if command -v pgrep >/dev/null 2>&1; then
+            for child in $(pgrep -P "$_ui_spin_pid" 2>/dev/null || true); do
+                kill -KILL "$child" 2>/dev/null || true
+            done
+        fi
+        kill -KILL "$_ui_spin_pid" 2>/dev/null || true
         wait "$_ui_spin_pid" 2>/dev/null || true
         _ui_spin_pid=""
         if ui_is_tty; then
@@ -126,7 +138,7 @@ ui_spin_start() {
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed ef f
+        local i=0 start_s=$SECONDS elapsed ef f rr
         while :; do
             elapsed=$((offset + SECONDS - start_s))
             ef=$(ui_fmt_secs "$elapsed")
@@ -150,15 +162,18 @@ ui_spin_start() {
             else
                 printf '\r  %s %-74s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
             fi
-            if command -v sleep >/dev/null 2>&1; then
+            # Only a status above 128 (the timeout) is a tick: where <> <(:) is refused (macOS/BSD)
+            # read fails at once, and the loop would spin without it.
+            rr=0
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ 2>/dev/null <> <(:) || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep >/dev/null 2>&1 || exit 0
                 sleep "$tick" &
                 sp=$!
                 wait "$sp" || exit 0
                 sp=""
-            elif [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
-                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
-            else
-                exit 0
             fi
             i=$((i + 1))
         done

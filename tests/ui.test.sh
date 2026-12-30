@@ -226,6 +226,165 @@ DRV
     done
 }
 
+# Runs twice: with the tick as is, and with timed reads refused, which puts a sleep child under the
+# spinner on any Bash (the Bash 3.2 and macOS/BSD path).
+t_ui_spin_stop_returns_when_term_is_dropped() {
+    local sh d mode n=0 i p
+    local shells=("$bash_abs") has_pgrep=1
+    [[ /bin/bash -ef "$bash_abs" ]] || shells+=(/bin/bash)
+    command -v pgrep >/dev/null 2>&1 || {
+        has_pgrep=0
+        printf 'SKIP %s: no pgrep, sleep children are not checked\n' "$current"
+    }
+    for sh in "${shells[@]}"; do
+        for mode in read-tick sleep-tick; do
+            n=$((n + 1))
+            d="$scratch/dropterm-$n"
+            mkdir -p "$d"
+            cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$repo/lib/ui.sh"
+trap 'exit 143' TERM
+# Drop TERM (any signal but KILL, STOP and 0) to the spinner, as Bash 5.2 can do to a TERM sent while
+# the subshell starts. Pause after killing any other process, so a spinner still running sees its
+# sleep die before it is killed itself.
+kill() {
+    if [[ "\${!#}" == "\$_ui_spin_pid" ]]; then
+        case "\$1" in
+            -KILL | -STOP | -0) ;;
+            *) return 0 ;;
+        esac
+        builtin kill "\$@"
+    else
+        builtin kill "\$@" || return
+        [[ "\$1" != -KILL ]] || command sleep 0.05
+    fi
+}
+if [[ $mode == sleep-tick ]]; then
+    read() {
+        local a
+        for a in "\$@"; do
+            [[ "\$a" != -t ]] || return 1
+        done
+        builtin read "\$@"
+    }
+fi
+printf '%s\n' "\$\$" >"$d/driver.pid"
+# Stops right after the start, the window where Bash 5.2 loses the TERM.
+for _ in 1 2 3 4 5; do
+    ui_spin_start "quick..."
+    ui_spin_stop
+done
+_ui_tick=30 # a long tick, so a sleep that survives the stop is still there to see
+ui_spin_start "working..."
+printf '%s\n' "\$_ui_spin_pid" >"$d/spin.pid"
+if [[ $mode == sleep-tick && $has_pgrep == 1 ]]; then
+    # By name: the spinner also forks a short-lived subshell for each frame.
+    for ((i = 0; i < 100; i++)); do
+        pgrep -P "\$_ui_spin_pid" -x sleep >/dev/null && break
+        command sleep 0.05
+    done
+else
+    command sleep 0.5
+fi
+pgrep -P "\$_ui_spin_pid" -x sleep >"$d/child.pids" 2>/dev/null || true
+ui_spin_stop
+# Checked here: once the driver exits, the pty takes a leftover sleep with it.
+for p in \$(cat "$d/spin.pid" "$d/child.pids"); do
+    for ((i = 0; i < 20; i++)); do
+        st=\$(ps -o stat= -p "\$p" 2>/dev/null || true)
+        [[ -n "\$st" && "\$st" != Z* ]] || break
+        command sleep 0.05
+    done
+    if [[ -n "\$st" && "\$st" != Z* ]]; then
+        printf '%s\n' "\$p" >>"$d/survivors"
+        builtin kill -KILL "\$p" 2>/dev/null || true
+    fi
+done
+# With no pgrep (and no other tool) on PATH the stop still returns.
+PATH=/nonexistent
+_ui_tick=0.12
+ui_spin_start "bare..."
+ui_spin_stop
+: >"$d/done"
+DRV
+            (
+                unset NO_COLOR CODEO_PROGRESS
+                export TERM=xterm-256color
+                "$pty_run" "$d/tty" "$sh $d/driver.sh" </dev/null >/dev/null 2>&1
+            ) &
+            local runner=$!
+            for ((i = 0; i < 100; i++)); do
+                [[ -e "$d/done" ]] && break
+                sleep 0.1
+            done
+            if [[ ! -e "$d/done" ]]; then
+                fail "$sh $mode: ui_spin_stop did not return"
+                # Stuck in wait: kill the driver and whatever it spawned, so the pty closes.
+                p=$(cat "$d/driver.pid" 2>/dev/null || true)
+                if [[ -n "$p" ]]; then
+                    # shellcheck disable=SC2046
+                    kill -KILL $(pgrep -P "$p" 2>/dev/null) "$p" 2>/dev/null || true
+                else
+                    kill "$runner" 2>/dev/null || true
+                fi
+                for p in $(cat "$d/spin.pid" "$d/child.pids" 2>/dev/null || true); do
+                    kill -KILL "$p" 2>/dev/null || true
+                done
+            fi
+            wait "$runner" 2>/dev/null || true
+            for p in $(cat "$d/survivors" 2>/dev/null || true); do
+                fail "$sh $mode: process $p survived ui_spin_stop"
+            done
+            [[ "$mode" != sleep-tick || "$has_pgrep" == 0 || -s "$d/child.pids" ]] ||
+                fail "$sh $mode: no sleep child to stop"
+            LC_ALL=C grep -q $'\r\033\[K' "$d/tty" || fail "$sh $mode: spinner line was not erased"
+            ! grep -q 'Killed' "$d/tty" || fail "$sh $mode: job-control 'Killed' notice on the terminal"
+        done
+    done
+}
+
+t_ui_spin_tick_waits_when_read_cannot() {
+    local d="$scratch/noreadtick" frames
+    mkdir -p "$d"
+    cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$repo/lib/ui.sh"
+# A timed read that fails at once, as where <> <(:) is refused (macOS/BSD). The spinner inherits it.
+read() {
+    local a
+    for a in "\$@"; do
+        [[ "\$a" != -t ]] || return 1
+    done
+    builtin read "\$@"
+}
+ui_spin_start "ticking..."
+sleep 0.5
+ui_spin_stop
+DRV
+    (
+        unset NO_COLOR CODEO_PROGRESS
+        export TERM=xterm-256color
+        "$pty_run" "$d/tty" "$bash_abs $d/driver.sh" </dev/null >/dev/null 2>&1
+    ) || fail "tick driver failed"
+    frames=$(LC_ALL=C grep -o 'ticking\.\.\.' "$d/tty" | wc -l)
+    frames=$((frames + 0))
+    ((frames >= 2 && frames < 30)) || fail "expected 2..29 spinner frames in 0.5 s, got $frames"
+}
+
+t_ui_spin_tick_refused_open_is_silent() {
+    local line err
+    # Linux cannot be made to refuse <> <(:), so run the source line with an unopenable path in its place.
+    line=$(grep -E '^[[:space:]]*read -r -t "\$tick"' "$repo/lib/ui.sh" || true)
+    [[ "$line" == *'<(:)'* ]] || {
+        fail "tick read line not found in lib/ui.sh"
+        return 0
+    }
+    line=${line/'<(:)'/"$scratch/no-such-dir/fifo"}
+    err=$("$bash_abs" -c "tick=1; rr=0; $line; ((rr > 0 && rr <= 128))" 2>&1) || fail "refused open was not reported in rr"
+    [[ -z "$err" ]] || fail "refused open wrote to stderr: $err"
+}
+
 t_ui_nontty_clean_and_progress_flags() {
     local d="$scratch/nontty"
     mkdir -p "$d"
@@ -547,6 +706,9 @@ cases=(
     t_ui_tty_ascii_fallback_dumb_and_c_locale
     t_ui_tty_no_color_zero_escapes
     t_ui_tty_signals_restore_cursor_and_reap_spinner
+    t_ui_spin_stop_returns_when_term_is_dropped
+    t_ui_spin_tick_waits_when_read_cannot
+    t_ui_spin_tick_refused_open_is_silent
     t_ui_nontty_clean_and_progress_flags
     t_codeo_serve_live_progress_and_stdout_exit
     t_codeo_container_step_counter_and_summary
