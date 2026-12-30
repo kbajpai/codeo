@@ -803,6 +803,60 @@ EOF
     assert_lacks "not merged" "pr merge" "$(gh_writes)"
 }
 
+t_container_suite_sets_safe_directory_for_differing_owner() {
+    container_setup main
+    gate_pr 7 "api/main.py=ok"
+    # Stub docker capturing -e flags and executing git status with GIT_TEST_ASSUME_DIFFERENT_OWNER=1,
+    # remapping the container mount target (/workspaces/<repo>) to the host checkout path ($src).
+    cat >"$stubs/docker" <<'DSTUB'
+#!/usr/bin/env bash
+[[ $1 == run ]] || exit 0
+printf 'docker %s\n' "$*" >>"$DOCKER_LOG"
+src="" dst=""
+env_args=()
+shift
+while (($#)); do
+    case "$1" in
+        -v)
+            src=${2%%:*}
+            dst=${2#*:}
+            shift 2
+            ;;
+        -e)
+            env_args+=("$2")
+            shift 2
+            ;;
+        *) shift ;;
+    esac
+done
+real_src=$(cd "$src" && pwd -P)
+mapped=()
+for kv in "${env_args[@]}"; do
+    k=${kv%%=*}
+    v=${kv#*=}
+    if [[ -n $dst && $v == "$dst" ]]; then v=$real_src; fi
+    mapped+=("$k=$v")
+done
+cd "$real_src" && env -i PATH="$PATH" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    GIT_CEILING_DIRECTORIES="${real_src%/*}" GIT_TEST_ASSUME_DIFFERENT_OWNER=1 \
+    "${mapped[@]}" git status --porcelain
+DSTUB
+    chmod +x "$stubs/docker"
+    export DOCKER_LOG="$scratch/docker-owner.log"
+    : >"$DOCKER_LOG"
+    gate_run run 7 --dry-run
+    assert_eq "differing-owner git status rc ($err)" 0 "$rc"
+    local dlog
+    dlog=$(cat "$DOCKER_LOG")
+    assert_contains "GIT_CONFIG_COUNT=1 passed" "-e GIT_CONFIG_COUNT=1" "$dlog"
+    assert_contains "safe.directory key passed" "-e GIT_CONFIG_KEY_0=safe.directory" "$dlog"
+    assert_contains "safe.directory value scoped to mount" "-e GIT_CONFIG_VALUE_0=/workspaces/r" "$dlog"
+    assert_contains "keeps --cap-drop=ALL" "--cap-drop=ALL" "$dlog"
+    assert_contains "keeps --security-opt=no-new-privileges" "--security-opt=no-new-privileges" "$dlog"
+    assert_contains "keeps --network=none" "--network=none" "$dlog"
+    assert_no_leftovers "differing-owner cleanup"
+}
+
 cases=(
     t_gate_has_no_hardcoded_codeo_checks
     t_adopted_repo_uses_plugin_qc_verdict_without_repo_copy
@@ -813,6 +867,7 @@ cases=(
     t_container_checkout_failure_is_infrastructure
     t_container_checkouts_are_removed
     t_container_checkout_that_cannot_be_removed_is_refused
+    t_container_suite_sets_safe_directory_for_differing_owner
     t_macos_runner_custom_commands_persistent_cache_and_zero_git_leak
     t_gate_fails_closed_on_bad_suites_schema_and_build_precedence
     t_host_suites_isolate_trial_wt_between_suites

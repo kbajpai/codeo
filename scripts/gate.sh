@@ -2093,6 +2093,9 @@ gate_run_container_suite() {
         -v "$suite_wt:/workspaces/$repo_name"
         -w "/workspaces/$repo_name"
         -e CODEO_TEST_PROGRESS=1
+        -e GIT_CONFIG_COUNT=1
+        -e GIT_CONFIG_KEY_0=safe.directory
+        -e "GIT_CONFIG_VALUE_0=/workspaces/$repo_name"
     )
     if [[ -n ${CODEO_TEST_JOBS:-} ]]; then
         drun_args+=(-e "CODEO_TEST_JOBS=$CODEO_TEST_JOBS")
