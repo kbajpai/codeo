@@ -1,4 +1,4 @@
-# Issue draft — doctor core.sshCommand
+# Issue #734 — issue
 
 ## Questions
 
@@ -7,6 +7,7 @@
 **Why it matters:** filing creates a public issue. **Options:** file · change · reject.
 
 **Answer:**
+file it
 
 ## Notes
 
