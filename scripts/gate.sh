@@ -1991,6 +1991,7 @@ gate_run_host_suite() {
         fi
         echo "codeo gate: warning: running suite \"$name\" on the gatekeeper host (runner: \"host\"); prefer runner: \"container\" or gate.mode: \"github\" for multi-developer repositories" >&2
     fi
+    [[ -z $pre ]] || gate_run_write "$name"
     gate_run_preflight "$name" "$pre"
     gate_host_env_strip
     gate_exec "$name" "$trial_wt" env "${gate_host_env[@]}" CODEO_TEST_PROGRESS=1 \
