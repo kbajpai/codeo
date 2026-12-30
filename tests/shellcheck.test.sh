@@ -162,10 +162,66 @@ shipped_scripts_are_shellcheck_clean() {
     [[ $rc -eq 0 ]] || fail "bash tools/shellcheck.sh exited $rc: $(head -n 20 <<<"$out")"
 }
 
+gate_shellcheck_suite_enforces_the_pin() {
+    local suite_cmd pin tmp_repo=$scratch/gate-pin-repo stub_bin=$scratch/gate-pin-bin out rc
+    suite_cmd=$(jq -r '.suites[] | select(.name == "shellcheck") | .test // ""' "$repo/.codeo/config.json")
+    if [[ -z $suite_cmd ]]; then
+        fail "could not read shellcheck suite test command from .codeo/config.json"
+        return 0
+    fi
+    pin=$(bash "$gate" --pin)
+
+    mkdir -p "$tmp_repo/scripts" "$tmp_repo/tools" "$stub_bin"
+    cp "$gate" "$tmp_repo/tools/shellcheck.sh"
+    cp "$repo/.shellcheckrc" "$tmp_repo/.shellcheckrc"
+    printf '#!/usr/bin/env bash\necho ok\n' >"$tmp_repo/scripts/ok.sh"
+    git -C "$tmp_repo" init -q
+    git -C "$tmp_repo" add .shellcheckrc scripts/ok.sh tools/shellcheck.sh
+
+    # 1. Off-pin shellcheck version must fail the suite command naming both versions and never lint.
+    cat >"$stub_bin/shellcheck" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1:-} == --version ]]; then
+    echo "ShellCheck - shell script analysis tool"
+    echo "version: 0.99.0"
+    exit 0
+fi
+echo "LINTED $*" >>"$SC_STUB_LOG"
+exit 0
+STUB
+    chmod +x "$stub_bin/shellcheck"
+    rm -f "$scratch/sc-stub.log"
+    rc=0
+    out=$(cd "$tmp_repo" && SC_STUB_LOG="$scratch/sc-stub.log" PATH="$stub_bin:$PATH" bash -c "$suite_cmd" 2>&1) || rc=$?
+    [[ $rc -ne 0 ]] || fail "suite command succeeded with off-pin shellcheck 0.99.0 (cmd: $suite_cmd)"
+    grep -qF "0.99.0" <<<"$out" || fail "off-pin failure did not name installed version 0.99.0: $out"
+    grep -qF "$pin" <<<"$out" || fail "off-pin failure did not name pinned version $pin: $out"
+    [[ ! -s "$scratch/sc-stub.log" ]] || fail "shellcheck linter ran despite version mismatch"
+
+    # 2. Pinned shellcheck version must pass and invoke the linter.
+    cat >"$stub_bin/shellcheck" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == --version ]]; then
+    echo "ShellCheck - shell script analysis tool"
+    echo "version: $pin"
+    exit 0
+fi
+echo "LINTED \$*" >>"\$SC_STUB_LOG"
+exit 0
+STUB
+    chmod +x "$stub_bin/shellcheck"
+    rm -f "$scratch/sc-stub.log"
+    rc=0
+    out=$(cd "$tmp_repo" && SC_STUB_LOG="$scratch/sc-stub.log" PATH="$stub_bin:$PATH" bash -c "$suite_cmd" 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || fail "suite command failed with pinned shellcheck $pin (rc=$rc): $out"
+    grep -q '^LINTED ' "$scratch/sc-stub.log" 2>/dev/null || fail "shellcheck linter did not run at pinned version $pin"
+}
+
 cases=(scope_lists_each_kind_of_shipped_shell_file scope_leaves_out_tests_examples_and_non_shell_files
     scope_holds_every_tracked_shell_file_under_the_roots scope_ignores_zsh_and_fish_shebangs
     gate_script_is_executable shellcheckrc_disables_exactly_sc1007_with_a_reason
-    pin_is_printed a_warning_fails_the_gate_and_a_clean_file_passes shipped_scripts_are_shellcheck_clean)
+    pin_is_printed a_warning_fails_the_gate_and_a_clean_file_passes shipped_scripts_are_shellcheck_clean
+    gate_shellcheck_suite_enforces_the_pin)
 for c in "${cases[@]}"; do
     current=$c
     "$c"

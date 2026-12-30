@@ -42,7 +42,7 @@
         "install.sh"
       ],
       "build": "true",
-      "test": "bash tools/shellcheck.sh",
+      "test": "bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh",
       "runner": "container",
       "parallel": false
     },
