@@ -545,8 +545,8 @@ fi
 # cannot source this one; tests/plugin-allow.tsv holds the rows both must agree on). The base copy of
 # .codeo/config.json is origin's default branch (from origin/HEAD, never this checkout's baseBranch): plugin.repo
 # must be owner/name (no . or .. part) and exactly in that copy's plugin.allow (default: its own plugin.repo),
-# plugin.ref a vN.N.N tag, plugin.sha (when set) 40 lower-case hex and the commit the tag resolves to (not
-# checked when the tag cannot be looked up; an empty plugin.sha counts as unset, as in plugins.sh). The default
+# plugin.ref a vN.N.N tag, and plugin.sha (required when plugin.ref is set) 40 lower-case hex and the commit the
+# tag resolves to (not checked when the tag cannot be looked up, as in plugins.sh). The default
 # branch comes from origin/HEAD, else from asking origin (git ls-remote --symref); doctor never fetches, so the
 # copy read is the local origin/<branch>. An unreadable base fails.
 if [[ $config_ok -eq 0 ]]; then
