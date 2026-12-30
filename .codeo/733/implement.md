@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-The branch already contains `origin/main`. No task has been started: the overlap check found
-#734, and Q1 asks how to proceed.
+The branch already contains `origin/main`. Q1 is answered: proceed and coordinate with
+#734. The plan's tasks are being built.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Waiting would hold this fix; re-scoping would change the plan.
 so the two branches cannot conflict there, and #734 lists no other file of ours.
 
 **Answer:**
+Proceed
 
 ## Notes
 
