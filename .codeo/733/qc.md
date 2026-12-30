@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is clear. Next: `/codeo:close`. The `mac` suite has not run; the merge gate runs it.
+Round 3 is clear. Next: `/codeo:close`. The `mac` suite runs at the merge gate.
 
 ## Questions
 
@@ -145,8 +145,72 @@ plan): ready to merge, no Critical or Important finding.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 3 — 2026-12-30
+
+Graded base: d532202c822520f704955fe127b73fb7a4db6721
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+**Scope.** The first sync found the branch up to date; `main` then gained #734's commit while this
+round ran, so it was merged (`0ac45fd8`) before the verdict. It brought `scripts/doctor.sh`, its
+test, `docs/troubleshooting.md` and #734's records. `lib/ui.sh`, `tests/ui.test.sh` and
+`changelog.d/733.md` are identical to the reviewed head `5ba8a80c`. `overlap.sh` and
+`overlap.sh --outside`: nothing. `scope.sh origin/main HEAD`: `suite.containers=true`,
+`suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`.
+
+**Build.** Each suite's `build` command is `true`; all four exited 0.
+
+**Suites** (run concurrently on the merged tree `0ac45fd8`).
+
+| Suite | Command | Result |
+|---|---|---|
+| containers | `bash scripts/containers.sh --check` | rc=0, 22 `containers: ok` lines |
+| shellcheck | `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | rc=0, no output |
+| tests | `bash tests/run.sh` | rc=0, `all cases passed` |
+| mac | `bash tests/mac-check.sh` | **not run here**: runner `macos`. The merge gate runs it |
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A test with a spinner that ignores `SIGTERM` shows `ui_spin_stop` returning, and fails on today's `lib/ui.sh` | met | `t_ui_spin_stop_returns_when_term_is_dropped`: passes on the branch; against `origin/main`'s `lib/ui.sh` it reports `ui_spin_stop did not return` in both modes |
+| After `ui_spin_stop`, the spinner and its `sleep` child are gone | met | the same case. With the child kill removed it reports `sleep-tick: process 1896149 survived ui_spin_stop` |
+| The existing test suites pass | not yet checkable — `mac` runs at the merge gate | the three Linux suites above passed |
+
+**The `mac` gate failure** (`close.md` round 2) is not from this change: `tests/release-runner.test.sh`
+and `scripts/release.sh` were identical to `main`, and the failing case runs with `CODEO_PROGRESS=0`,
+so no spinner starts. The assertion is at line 785; `close.md` and `implement.md` say 786. That gate
+log names only `release-runner.test.sh` as failed.
+
+**Documentation.** `docs/gate.md:267` and `docs/review-engine.md:346` describe the spinner's look and
+cursor restore, which are unchanged.
+
+**Review** (independent reviewer on `opus`, given the criteria and the diff without `.codeo/` or the
+plan): ready to merge, no Critical or Important finding. It reports that the old `lib/ui.sh` hung in
+a start/stop loop with a `TERM` trap on Bash 5.3.9 and 4.4.12, and that the new code finished on 5.3,
+5.2, 4.4 and 3.2 (Linux builds). That is its run, not repeated here.
+
+**Findings.**
+
+- F1 (blocking in round 1) — fixed by `db12e3fe`. F3 and F4 (round 1) — fixed by `db12e3fe`.
+- **F2 — non-blocking — `/codeo:plan`'s.** Without `pgrep`, on the sleep tick, one `sleep` outlives
+  the stop by up to one tick. The plan accepts it.
+- **F5 — non-blocking — `/codeo:implement`'s.** `tests/ui.test.sh:370`: with no frame drawn, the
+  file exits before the `fail` line. It cannot pass falsely.
+- **F6 — non-blocking — `/codeo:plan`'s.** `lib/ui.sh:93` and `changelog.d/733.md` name Bash 5.2,
+  as the issue does; the reviewer saw the hang on 5.3.9 and 4.4.12 too, so the wording is narrow.
+- **F7 — non-blocking — `/codeo:implement`'s.** `t_ui_spin_tick_waits_when_read_cannot` has no
+  watchdog: a returning hang would stall it until the runner's per-file limit.
+- **F8 — non-blocking — `/codeo:plan`'s.** A caller killed by an untrapped signal between `STOP` and
+  `KILL` can leave a stopped spinner. Current callers trap `INT` and `TERM`.
+
+**Not run.** macOS/BSD, and Bash 3.2 outside the reviewer's Linux build.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-30 — Q1 raised (overlap with #735) · cost: codeo 1.14.0 · 0m · opus-5-6 242k in + 279k cached / 2k out · time: model 0m06s · tools 0m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 0m24s · on linux-x86_64
 - 2026-12-30 — round 1: back to implement (F1) · cost: codeo 1.14.0 · 13m · opus-5-6 324k in + 1.2M cached / 15k out · sonnet-5-6 49k in + 2.2M cached / 11k out · time: model 7m30s · tools 0m30s · network 0m13s · engineer 4m34s · idle 0m00s · wall 12m47s · on linux-x86_64
 - 2026-12-30 — round 2: clear · cost: codeo 1.14.0 · 11m · opus-5-6 414k in + 1.2M cached / 14k out · sonnet-5-6 33k in + 1M cached / 3k out · time: model 10m44s · tools 0m30s · network 0m04s · engineer 0m00s · idle 0m00s · wall 11m18s · on linux-x86_64
+- 2026-12-30 — round 3: clear · cost: codeo 1.14.0 · 18m · opus-5-6 366k in + 1.4M cached / 22k out · sonnet-5-6 39k in + 2.6M cached / 6k out · time: model 16m32s · tools 0m29s · network 0m09s · engineer 0m26s · idle 0m00s · wall 17m36s · on linux-x86_64
