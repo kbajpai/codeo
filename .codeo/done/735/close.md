@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The QC verdict is clear and the branch merges cleanly with `main`. No pull request is open. The open is waiting on Q1.
+The QC verdict is clear and the branch merges cleanly with `main`. No pull request is open. Q1 is answered; the pull request is being opened.
 
 ## Questions
 
@@ -18,6 +18,7 @@ The QC verdict is clear and the branch merges cleanly with `main`. No pull reque
 **Options:** *proceed and coordinate (recommended)* · *sequence after #733* · *re-scope*.
 
 **Answer:**
+proceed (and coordinate).
 
 ## Outcome
 
