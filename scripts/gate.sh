@@ -515,9 +515,13 @@ gate_prog_use_color() {
 
 gate_prog_spin_stop() {
     if [[ -n $gate_prog_spin_pid ]]; then
-        kill "$gate_prog_spin_pid" > /dev/null 2>&1 || true
-        wait "$gate_prog_spin_pid" > /dev/null 2>&1 || true
+        local spin_pid=$gate_prog_spin_pid
+        # Bash 5.2 can drop a SIGTERM delivered during initialize_subshell() when the parent
+        # has a TERM trap installed, deadlocking wait; SIGKILL cannot be caught or dropped.
+        kill -KILL "$spin_pid" > /dev/null 2>&1 || true
+        wait "$spin_pid" > /dev/null 2>&1 || true
         gate_prog_spin_pid=
+        [[ -z ${gate_run_file:-} ]] || rm -f "$gate_run_file.tmp.${gate_run_pid:-$$}.$spin_pid"
         if gate_prog_is_tty; then
             if gate_prog_use_color; then
                 ui_cursor_show
@@ -741,7 +745,7 @@ gate_cleanup() {
     fi
     if ((gate_lock_held)); then
         wt_cleanup
-        rm -f "$gate_run_file"
+        rm -f "$gate_run_file" "$gate_run_file".tmp.*
     fi
 }
 

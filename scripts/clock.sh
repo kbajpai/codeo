@@ -264,7 +264,7 @@ if [[ ${1:-} == run ]]; then
         | {issue: $issue, state: $state, machine: {tag: $tag, label: $label},
            tags: ([$counted[].tag | select(. != "-")] | unique),
            steps: $steps,
-           total: withagy($all; ($counted | agg) + {clocked: ($counted | length), unclocked: ($all | length) - ($counted | length)})}
+           total: withagy($all; ($counted | agg) + {clocked: ($counted | length), unclocked: (($all | length) - ($counted | length))})}
           + (if ($models | length) > 0 then {models: $models} else {} end)
         ' <<<"$rows")
     json=${json//>/\\u003e}
@@ -393,7 +393,7 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
     if [[ $STEPTOKENS == true ]]; then
         tok_rows=$(jq -r "$defs$nfmt"'
             (.tokens // []) as $t
-            | ($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "agy"))) as $rows
+            | (($t | map(select(.scope == "main"))) + ($t | map(select(.scope == "subagents"))) + ($t | map(select(.scope == "agy")))) as $rows
             | $rows + ($t | map(select(.scope == "all")) | if ($rows | length) == 1 then [] else . end)
             | .[]
             | [ (.scope == "all" | tostring),
