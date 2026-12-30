@@ -92,5 +92,5 @@ Filed as #739 (https://github.com/kbajpai/codeo/issues/739).
 
 ## Log
 
-- 2026-12-30 — drafted bundled bug issue from triage Q1+Q2; awaiting review gate approval
-- 2026-12-30 — filed as #739 (https://github.com/kbajpai/codeo/issues/739)
+- 2026-12-30 — drafted bundled bug issue from triage Q1+Q2; awaiting review gate approval · cost: unavailable · time: unavailable
+- 2026-12-30 — filed as #739 (https://github.com/kbajpai/codeo/issues/739) · cost: unavailable · time: unavailable
