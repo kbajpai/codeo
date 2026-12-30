@@ -84,6 +84,15 @@ Assumed unless you object, each recorded as a decision in the plan:
 - No wiki module is configured, so no wiki page is named.
 - 2026-12-30 — engineer accepted every assumption above. Added: the remote command puts `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` on the worker's `PATH`, so a macOS worker (`studio.lan`) finds `codeo`, Homebrew bash 4.3+ and `flock` under non-interactive SSH.
 
+### Footprint
+
+```
+files: templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, docs/updating.md, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, tests/completion.test.sh, changelog.d/**, docs/plans/2026-12-30-update-pool-workers-745.md
+wiki: none
+exclusive: none
+sequenced: none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
