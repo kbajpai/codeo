@@ -1,4 +1,4 @@
-# Issue Draft — new-tests-git-env-release-runner-flakes.kbajpai
+# Issue #739 — issue
 
 | | |
 |---|---|
@@ -88,8 +88,9 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — awaiting engineer approval at review gate._
+Filed as #739 (https://github.com/kbajpai/codeo/issues/739).
 
 ## Log
 
 - 2026-12-30 — drafted bundled bug issue from triage Q1+Q2; awaiting review gate approval
+- 2026-12-30 — filed as #739 (https://github.com/kbajpai/codeo/issues/739)
