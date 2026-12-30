@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2: QC's F1, F3 and F4 are fixed. Next: `/codeo:qc`.
+Round 3 (gate failure): no code change so far. Waiting on Q2.
 
 ## Questions
 
@@ -24,7 +24,36 @@ so the two branches cannot conflict there, and #734 lists no other file of ours.
 **Answer:**
 Proceed
 
+### Q2 — The `mac` gate failure is not caused by this change. How should #733 go on?
+
+**Why it matters:** `close.md` round 2 sends back a `mac` failure in `release-runner.test.sh`, case
+`resumes_open_release_pr_and_ignores_fork_or_wrong_base`. What was checked:
+
+- The test's `run_runner` sets `CODEO_PROGRESS=0`, so `ui_spin_start` returns before it starts a
+  spinner, and the changed block in `ui_spin_stop` runs only when a spinner exists. The assertion
+  reads stdout; the spinner writes stderr.
+- The case passed five times out of five here (Linux), with `rc=0 failures=0`.
+- The assertion rejects a bare `901` anywhere in the output. The output holds the base and head
+  commits (12 hex), the tree (40), the `install.sh` checksum (64) and the published commit (40).
+  Base, head and published commit changed on every run; the tree and checksum did not, and neither
+  holds `901`.
+- In the gate log, base and head are visible and hold no `901`, so it was in a redacted value.
+  A chance hit in a commit id is about 1 to 2% per run, estimated from the number of positions.
+
+Not run: the case on macOS. The same test is on `main`, so this can fail any branch's gate.
+It is outside this plan's footprint, so changing it here needs a new `/codeo:plan` round.
+
+**Options:** no code change: `/codeo:qc`, `/codeo:close`, queue again · fix the assertion on this
+branch (through `/codeo:plan`) · hold #733 until the test is fixed under its own issue.
+**Suggested:** no code change. A repeat is unlikely, and the test fix belongs in its own issue.
+
+**Answer:**
+
 ## Notes
+
+- Out of scope, to be filed with `/codeo:issue` (it cannot run in this container):
+  `tests/release-runner.test.sh:786` asserts that `901` appears nowhere in output that carries
+  commit ids, so it fails by chance.
 
 - Out of scope, to be filed with `/codeo:issue` (it cannot run in this container): the same
   unguarded `read -t <tick> <> <(:)` form is at `scripts/gate.sh:453` and `:713`,
@@ -80,3 +109,4 @@ beside #733.
 - 2026-12-30 — Q1 raised · cost: codeo 1.14.0 · 0m · sonnet-5-6 19k in + 628k cached / 3k out · time: model 0m07s · tools 0m03s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m24s · on linux-x86_64
 - 2026-12-30 — built both plan tasks · cost: codeo 1.14.0 · 30m · sonnet-5-6 451k in + 11.1M cached / 59k out · time: model 29m35s · tools 0m09s · network 0m14s · engineer 0m10s · idle 0m00s · wall 30m08s · on linux-x86_64
 - 2026-12-30 — round 2: fixed qc F1, F3, F4 · cost: codeo 1.14.0 · 5m · sonnet-5-6 133k in + 2.6M cached / 14k out · time: model 5m10s · tools 0m03s · network 0m03s · engineer 0m00s · idle 0m00s · wall 5m16s · on linux-x86_64
+- 2026-12-30 — round 3 (close.md round 2): Q2 raised, no code change · cost: codeo 1.14.0 · 1m · sonnet-5-6 26k in + 1.5M cached / 6k out · time: model 0m45s · tools 0m36s · network 0m03s · engineer 0m00s · idle 0m00s · wall 1m24s · on linux-x86_64
