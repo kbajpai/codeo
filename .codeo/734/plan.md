@@ -20,6 +20,8 @@ The overlap is `glob:changelog.d/**`. This plan only creates `changelog.d/734.md
 **Options:** proceed and coordinate (recommended: each issue adds its own changelog file, so they merge cleanly) · sequence after #733 · re-scope (drop the changelog entry).
 
 **Answer:**
+Proceed and Coordinate
+(given in the conversation, 2026-12-30)
 
 ## Notes
 
@@ -33,7 +35,7 @@ The overlap is `glob:changelog.d/**`. This plan only creates `changelog.d/734.md
 files:      scripts/doctor.sh, tests/doctor-3.test.sh, docs/troubleshooting.md, changelog.d/734.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #733 — glob:changelog.d/** (Q1)
 ```
 
 ## Outcome
