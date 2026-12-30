@@ -43,8 +43,19 @@ The release flow only; other skills as a follow-up.
 **Options:** paste the last lines of the terminal, the process list and the step logs.
 
 **Answer:**
+Pasted from the host: `release.sh v1.14.0 --dry-run`, at step 5, running `tests/run.sh`; `tests/init.test.sh` for 33m, in `codeo-init.sh` then `doctor.sh`.
+
+### Q5 — What is the hung `doctor.sh` waiting on, and is the hang its own issue?
+
+**Why it matters:** the process list was cut off above the blocked command. A hang and missing progress have different acceptance criteria.
+**Options:** two issues, progress here and the hang separately (recommended) · one issue for both.
+
+**Answer:**
 
 ## Notes
+
+- `--dry-run` with no open PR runs containers check, shellcheck and `tests/run.sh` directly on the host, not through `codeo gate`. It stops the spinner and leaves `CODEO_TEST_PROGRESS` unset, so `run.sh` prints nothing for passing files.
+- `tests/run.sh` has no per-file timeout (the `180` in the process list is the file count), so one hung file blocks the release indefinitely.
 
 - 2026-12-30T02:21Z, read from GitHub during the stuck run: no open release PR and no `release/*` or `chore/pin-sha-*` branch on origin; latest release v1.13.2. So that run had not pushed, and the gate had not started.
 - `release.sh` sends the output of pins (`pins.log`), docs check (`docs.log`) and prepare (`prepare.log`) to files under `${TMPDIR:-/tmp}/codeo-release-run.*`, so a slow or blocked command there shows nothing of its own.
@@ -67,3 +78,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-30 — Q1-Q3 raised · cost: codeo 1.13.2 · 1m · opus-5-6 123k in + 497k cached / 5k out
 - 2026-12-30 — Q1-Q3 answered, Q4 raised · cost: codeo 1.13.2 · 8m · opus-5-6 124k in + 639k cached / 5k out · sonnet-5-6 139k in + 466k cached / 4k out
+- 2026-12-30 — Q4 answered, Q5 raised · cost: codeo 1.13.2 · 10m · opus-5-6 124k in + 639k cached / 5k out · sonnet-5-6 157k in + 950k cached / 9k out
