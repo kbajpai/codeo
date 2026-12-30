@@ -127,7 +127,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #726, approved by the engineer.
 
 ## Log
 
