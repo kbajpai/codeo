@@ -1,8 +1,8 @@
-# Issue (new) — issue
+# Issue #726 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/726 |
 | Updated | 2026-12-30 |
 
 ## Where this stands
