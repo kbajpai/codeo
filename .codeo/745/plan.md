@@ -118,6 +118,15 @@ Round 2 (send-back from `qc.md` round 2), assumed unless you object:
 - The footprint gains `docs/quickstart.md`, `tests/codeo-help.test.sh` and `tests/env-allow.tsv` (F3).
 - The plan file is amended in place with a round 2 section. Nothing is tried on a real worker or a Mac here; the plan says so.
 
+### Footprint
+
+```
+files: templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, docs/updating.md, docs/quickstart.md, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, tests/env-allow.tsv, changelog.d/**, docs/plans/2026-12-30-update-pool-workers-745.md
+wiki: none
+exclusive: none
+sequenced: none
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-30-update-pool-workers-745.md` (an executable plan, four tasks, one pull request; no separate reference doc). Approved by the engineer, 2026-12-30.
@@ -131,15 +140,6 @@ Decisions:
 - `CODEO_UPDATE_REMOTE=1` stops recursion; `--host <worker>` refuses under `CODEO_RAW_URL`.
 
 Documentation the plan changes: `codeo.1`, `codeo help update`, `docs/updating.md`, `.devcontainer/README.md`, `changelog.d/745.md`. Intake left nothing open.
-
-### Footprint
-
-```
-files: templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, docs/updating.md, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, tests/completion.test.sh, changelog.d/**, docs/plans/2026-12-30-update-pool-workers-745.md
-wiki: none
-exclusive: none
-sequenced: none
-```
 
 ## Log
 - 2026-12-30 — Q1-Q5 raised · cost: codeo 1.14.1 · 2m · fable-5-2 96k in + 632k cached / 9k out · time: model 1m30s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
