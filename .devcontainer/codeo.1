@@ -1,4 +1,4 @@
-.\" codeo-template: 142
+.\" codeo-template: 148
 .TH CODEO 1 "2026-12-30" "codeo 1.14.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -719,7 +719,7 @@ so they work from macOS and dev containers.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] \c
 [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] \c
-[\fB\-\-cli\-only\fR]
+[\fB\-\-cli\-only\fR] [\fB\-\-host\fR \fIname\fR]
 Download codeo, its seven helper scripts
 (including \fBcodeo\-worktree.sh\fR) and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
@@ -821,10 +821,49 @@ each when it is clean on the base branch
 (unless \fBCODEO_HOME_SYNC=off\fR),
 and prints drift hints, not with \fB\-q\fR,
 when the running home container's image needs
-\fBcodeo home \-\-rebuild\fR
-or a pool worker runs another codeo version.
+\fBcodeo home \-\-rebuild\fR.
 Any failure in these post-CLI steps is a non-fatal note
 and never rolls back the CLI update.
+.IP
+On a pool controller, in codeo's own repository,
+\fBcodeo update\fR then updates every worker in \fBpool.conf\fR
+to the same release, one at a time, over your ssh login.
+Each worker runs its own \fBcodeo update\fR
+and downloads its own files with its own token;
+the controller sends no file and no token.
+A worker on v1.9.x or v1.10.x is sent
+\fBcodeo \-\-project codeo update\fR.
+A worker needs codeo v1.1.0 or later: an older one fails.
+With \fB\-\-cli\-only\fR, a worker older than v1.6.0 is sent nothing and fails.
+It prints one line per worker (failures also under \fB\-q\fR)
+and, for more than one, a summary.
+A worker's error output follows its line,
+after a success too unless \fB\-q\fR is given.
+A worker that cannot be reached or fails,
+an invalid \fBpool.conf\fR line or an unreadable \fBpool.conf\fR
+makes the exit status 1.
+A worker needs \fBcodeo\fR in \fB$HOME/.local/bin\fR,
+\fB/opt/homebrew/bin\fR or \fB/usr/local/bin\fR,
+or on its login \fBPATH\fR.
+Every worker ssh sends keepalives,
+and each command of a worker update is limited to 300 seconds;
+the limit stops only the controller's ssh,
+so the worker's update may still be running: wait before you run it again.
+With \fBCODEO_RAW_URL\fR set, workers are left alone.
+.IP
+\fB\-\-host\fR \fIname\fR updates one machine.
+\fBlocal\fR is this host alone.
+A worker's name updates only that worker,
+to the release \fB\-\-version\fR names or else this host's version,
+and downloads nothing here;
+only a controller can, for a worker that \fBpool.conf\fR lists,
+and not with \fBCODEO_RAW_URL\fR set.
+A host that has a \fBpool.conf\fR but no role,
+a controller under \fB\-\-host local\fR,
+and an adopted project's controller after a plain update
+without \fBCODEO_RAW_URL\fR
+only name (not with \fB\-q\fR)
+the workers running another codeo version.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output;
@@ -836,6 +875,8 @@ list what would change (\fBWould get:\fR\fIN\fR for a file that differs
 or is missing,
 plus host plugin and home checkout status), write nothing,
 and exit 100 when an update would change something and 0 when nothing differs.
+On a pool controller they check each worker too:
+a worker that fails gives exit 1, which beats 100.
 They fetch nothing into a home checkout,
 and report one only when it has no local changes or untracked files
 and is behind the origin branch it last fetched.
@@ -1109,7 +1150,14 @@ and there is no pool to query and no worktree directory).
 For \fBserve check\fR, something missing or wrong.
 For \fBrm\fR also nothing to remove (see \fBcodeo rm\fR);
 for \fBgate\fR a failed gate, a trial merge that conflicts,
-or \fBconfig get\fR of a key your own settings do not hold.
+or \fBconfig get\fR of a key your own settings do not hold;
+for \fBupdate\fR, also a pool worker that cannot be reached or fails,
+or a \fB\-\-host\fR that is refused,
+and, for a controller's plain update or \fB\-\-check\fR
+in codeo's own repository,
+an invalid or unreadable \fBpool.conf\fR, or workers and no \fBssh\fR
+(with \fBCODEO_RAW_URL\fR set, only \fBpool.conf\fR counts,
+in any project).
 .TP
 .B 2
 A usage error, or an engine in \fBCODEO_HOST_MODE\fR or saved
@@ -1151,17 +1199,22 @@ and behind the origin branch it last fetched
 (unless \fBCODEO_HOME_SYNC=off\fR),
 or (in codeo's own repository) a host plugin at another version
 (without \fB\-\-cli\-only\fR or \fBCODEO_RAW_URL\fR)
-or a host ahead of the latest release, which \fBupdate\fR moves back;
+or a host ahead of the latest release, which \fBupdate\fR moves back,
+or a pool worker that would change;
 nothing is installed.
 \fBupdate\fR \fB\-\-check\fR exits 0 when nothing differs.
 .TP
 .B 130
 Interrupted by SIGINT
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .TP
 .B 143
 Interrupted by SIGTERM
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT

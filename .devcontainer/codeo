@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 292
+# codeo-template: 319
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2189,7 +2189,7 @@ NAME
   codeo update - update codeo and its scripts
 
 SYNOPSIS
-  codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check] [--cli-only]
+  codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check] [--cli-only] [--host <name>]
 
 DESCRIPTION
   Download codeo and its seven helper scripts (including codeo-worktree.sh), check each is a non-empty script, and only then move them into
@@ -2228,10 +2228,26 @@ DESCRIPTION
   when the CLI or the plugin is absent). With or without --cli-only, it fast-forwards your running home
   container's checkout and the CODEO_HOME_CLONE checkout, each when clean on the base branch (unless
   CODEO_HOME_SYNC=off), and prints drift hints (not with -q) when the running home container's image needs
-  codeo home --rebuild or a pool worker runs another codeo version; any failure in these post-CLI steps is a non-fatal note and never rolls back
+  codeo home --rebuild; any failure in these post-CLI steps is a non-fatal note and never rolls back
   the CLI update.
+  On a pool controller, in codeo's own repository, update then updates every worker in pool.conf to the same
+  release, one at a time, over your ssh login: each runs its own codeo update and downloads its own files with
+  its own token; this host sends no file and no token. A worker on v1.9.x or v1.10.x is sent
+  codeo --project codeo update; with --cli-only, a worker older than v1.6.0 is sent nothing and fails. A worker
+  needs codeo v1.1.0 or later: an older one fails. It prints
+  one line per worker (failures also under -q) and, for more than one, a summary; a worker's error output follows
+  its line, after a success too unless -q is given. A worker that cannot be reached or fails, an invalid pool.conf
+  line or an unreadable pool.conf makes the exit status 1.
+  --host local updates only this host; --host <worker> updates only that worker, to --version's release or else
+  this host's version, and downloads nothing here. With CODEO_RAW_URL set, workers are left alone and
+  --host <worker> refuses. A worker needs codeo in $HOME/.local/bin, /opt/homebrew/bin or /usr/local/bin, or
+  on its login PATH. Every worker ssh sends keepalives, and each command of a worker update is limited to 300 s;
+  the limit stops only this host's ssh, so the worker's update may still be running: wait before you run it again.
+  A host that has a pool.conf but no role, a controller under --host local, and an adopted project's controller
+  after a plain update without CODEO_RAW_URL only name (not with -q) the workers running another codeo version.
   --check also reports a missing or differing completion (when the eight files are identical), a host
-  plugin or home checkout that would update, and any drift hints, without writing anything to disk;
+  plugin or home checkout that would update, and any drift hints, without writing anything to disk; on a
+  controller it checks each worker too (a failed worker gives 1, else a worker that would change gives 100);
   a home checkout is reported only when it has no local changes or untracked files and is behind the
   origin branch it last fetched.
   The global option --project <codename> (see codeo help) names the registered project to act on.
@@ -2247,6 +2263,7 @@ OPTIONS
                       is missing or differs), plus host plugin and home checkout status, write nothing
                       and install nothing; the same option under two names
   --cli-only          skip the host plugin sync (home checkouts are still fast-forwarded)
+  --host <name>       update only that machine: local is this one, or a worker in pool.conf (controller only)
   -h, --help          print this help and exit
   --                  end of options; an argument after it that begins with - is a usage error
 
@@ -2254,16 +2271,22 @@ EXIT STATUS
   0    success
   1    a failed download or check (nothing changed), a SHA256SUMS that cannot be fetched, an unknown
        release or releases that cannot be read, or a failed install (the files already moved are put
-       back; if one cannot be, the message names the files that are new and those still old)
+       back; if one cannot be, the message names the files that are new and those still old); a pool
+       worker that cannot be reached or fails, or a --host that is refused; for a controller's plain update
+       or --check in codeo's own repository, also an invalid or unreadable pool.conf, or workers and no ssh
+       (with CODEO_RAW_URL set, only pool.conf counts, in any project)
   2    usage error
   100  --check found that an update would change something: a newer release, the same version with a
        differing file, a missing or differing completion, a home checkout, or a running home
        container's, on the base branch with no local changes or untracked files and behind the origin
        branch it last fetched (unless CODEO_HOME_SYNC=off), or (in codeo's own repository) a host plugin
        at another version (without --cli-only or CODEO_RAW_URL) or a host ahead of the latest release,
-       which update moves back (nothing is installed); 0 with --check means nothing differs
-  130  interrupted by SIGINT (nothing was changed unless the install had finished)
-  143  interrupted by SIGTERM (nothing was changed unless the install had finished)
+       which update moves back, or a pool worker that would change (nothing is installed); a failure
+       (1) beats 100; 0 with --check means nothing differs
+  130  interrupted by SIGINT (nothing was changed unless the install had finished; with a pool, workers
+       already done stay updated and the current one may still be updating)
+  143  interrupted by SIGTERM (nothing was changed unless the install had finished; with a pool, workers
+       already done stay updated and the current one may still be updating)
 
 ENVIRONMENT
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/codeo, or ~/codeo when that already exists and is not a git checkout)
@@ -5276,12 +5299,26 @@ upd_man_note() {
     if [[ -n "$upd_check" ]]; then upd_note "$1; the man page would not be updated"; else upd_note "$1; the man page was not updated"; fi
 }
 
-# upd_version upd_quiet upd_color upd_check upd_cli_only: the options of codeo update (set by upd_parse_args).
+# upd_version upd_quiet upd_color upd_check upd_cli_only upd_host: the options of codeo update (set by
+# upd_parse_args).
 upd_version=""
 upd_quiet=""
 upd_color=auto
 upd_check=""
 upd_cli_only=""
+upd_host=""
+# upd_host_entry: the pool.conf entry of the worker --host names, else "" (set by upd_host_check).
+upd_host_entry=""
+# UPD_WORKER_LIMIT: the seconds one command on a pool worker may take. UPD_PROBE_LIMIT: the same for the hint's
+# codeo --version.
+readonly UPD_WORKER_LIMIT=300
+readonly UPD_PROBE_LIMIT=20
+# upd_env (set by upd_worker_env), upd_worker_state (set by upd_worker), upd_workers_failed and upd_workers_would (set
+# by upd_workers).
+upd_env=""
+upd_worker_state=""
+upd_workers_failed=0
+upd_workers_would=0
 # upd_mode: "releases" for codeo's own repository, else "branch".
 upd_mode() {
     if [[ "$upd_codename" == codeo ]]; then echo releases; else echo branch; fi
@@ -5291,11 +5328,12 @@ upd_mode() {
 upd_tag=""
 upd_base=""
 
-# upd_parse_args <args...>: set upd_version (vX.Y.Z or empty), upd_quiet, upd_color, upd_check and upd_cli_only
-# from the arguments of codeo update; anything else is a usage error, before anything is fetched. --dry-run and
-# --check are synonyms. CODEO_RAW_URL names the whole source, so --version with it is a usage error.
+# upd_parse_args <args...>: set upd_version (vX.Y.Z or empty), upd_quiet, upd_color, upd_check, upd_cli_only and
+# upd_host (empty, local or a worker's name) from the arguments of codeo update; anything else is a usage error,
+# before anything is fetched. --dry-run and --check are synonyms. CODEO_RAW_URL names the whole source, so
+# --version with it is a usage error.
 upd_parse_args() {
-    upd_version="" upd_quiet="" upd_color=auto upd_check="" upd_cli_only=""
+    upd_version="" upd_quiet="" upd_color=auto upd_check="" upd_cli_only="" upd_host=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --version)
@@ -5308,6 +5346,13 @@ upd_parse_args() {
             --color=auto | --color=always | --color=never) upd_color=${1#--color=} ;;
             --dry-run | --check) upd_check=1 ;;
             --cli-only) upd_cli_only=1 ;;
+            --host)
+                [[ $# -ge 2 ]] || short_usage "--host needs a pool host name"
+                serve_valid_name "$2" || short_usage "bad host name '$2'"
+                [[ -z "$upd_host" ]] || short_usage "--host can be given once"
+                upd_host=$2
+                shift
+                ;;
             *) short_usage ;;
         esac
         shift
@@ -5316,6 +5361,28 @@ upd_parse_args() {
         short_usage "--version cannot be used with CODEO_RAW_URL, which already names the source"
     [[ -z "$upd_version" || "$(upd_mode)" == releases ]] ||
         short_usage "this project does not publish codeo releases; --version is for codeo's own command"
+}
+
+# upd_host_check: for --host <worker>, set upd_host_entry to its pool.conf entry, or die before anything is fetched
+# or sent: only a controller updates another host, and only one that pool.conf lists. Nothing for local or no --host.
+upd_host_check() {
+    upd_host_entry=""
+    [[ -n "$upd_host" && "$upd_host" != local ]] || return 0
+    local name rest
+    [[ "$(upd_mode)" == releases ]] ||
+        die "--host $upd_host: this project does not publish codeo releases; nothing changed"
+    [[ "$(serve_role)" == controller ]] ||
+        die "--host $upd_host: only a pool controller can update another host; nothing changed"
+    while read -r name rest; do
+        if [[ "$name" == '!' ]]; then
+            upd_note "$(upd_bad_pool "${rest%% *}" "${rest#* }")"
+        elif [[ "$name" == "$upd_host" && -z "$upd_host_entry" ]]; then
+            upd_host_entry="$name $rest"
+        fi
+    done <<<"$(upd_pool_entries)"
+    [[ -n "$upd_host_entry" ]] || die "--host $upd_host: no such host in pool.conf; nothing changed"
+    [[ -z "${CODEO_RAW_URL:-}" ]] ||
+        die "--host $upd_host: CODEO_RAW_URL is set and is not used for workers; nothing changed"
 }
 
 # upd_git <args...>: git against the network, never prompting, never reading from stdin, giving up after 20 s
@@ -5375,6 +5442,12 @@ upd_resolve() {
 upd_note() {
     [[ -z "$upd_quiet" ]] || return 0
     echo "codeo: note: $1" >&2 || true
+}
+
+# upd_plugin_note <text>: upd_note for a failed host plugin update, which a controller's run of this command
+# (CODEO_UPDATE_REMOTE) reports even under -q: the run exits 0, so the line is all the controller learns.
+upd_plugin_note() {
+    if [[ -n "${CODEO_UPDATE_REMOTE:-}" ]]; then echo "codeo: note: $1" >&2 || true; else upd_note "$1"; fi
 }
 
 # upd_say <text>: one line on stdout, none under -q. A closed stdout or a broken pipe never fails the update.
@@ -5589,7 +5662,7 @@ upd_sync_plugin() {
             echo "codeo: could not download install.sh to update the host plugins to $tag" >&2 || true
             upd_plugin_failed=1
         else
-            upd_note "could not download install.sh to update the host plugin to $tag"
+            upd_plugin_note "could not download install.sh to update the host plugin to $tag"
         fi
         return 0
     fi
@@ -5670,11 +5743,11 @@ upd_sync_plugin() {
             upd_say "host agy plugin v$agy → $tag"
             upd_say "restart any agy sessions already open to load the plugins"
         elif [[ -n "$agy" ]]; then
-            upd_note "host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)"
+            upd_plugin_note "host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)"
         fi
     else
         last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
-        upd_note "could not update host plugin to $tag${last:+: $last}"
+        upd_plugin_note "could not update host plugin to $tag${last:+: $last}"
     fi
     return 0
 }
@@ -5785,47 +5858,474 @@ upd_sync_homes() {
     return 0
 }
 
-# upd_drift_summary <new-version>: print concise post-update drift hints only when action is still needed:
-# (1) a running home container whose image Dockerfile hash mismatches, and (2) reachable pool workers running
-# a different codeo version. Unreachable workers produce one non-fatal note; never fails the update.
+# upd_pool_entries: print "name user address port" for each valid line of pool.conf in the serve home and
+# "! <line-number> <first-word>" for each invalid one, or "! 0 -" when pool.conf exists but is not a readable file;
+# blank and comment lines are skipped. Nothing with no pool.conf. Every caller handles the "!" lines.
+upd_pool_entries() {
+    local conf line wname wuser waddr wport n=0
+    conf="$(serve_home)/pool.conf"
+    [[ -e "$conf" || -L "$conf" ]] || return 0
+    [[ -r "$conf" && -f "$conf" ]] || { echo '! 0 -'; return 0; }
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        n=$((n + 1))
+        line=${line//$'\r'/}
+        [[ -n "${line//[[:space:]]/}" && "$line" != \#* ]] || continue
+        wname="" wuser="" waddr="" wport=""
+        read -r wname wuser waddr wport _ <<<"$line" || true
+        wport=${wport:-22}
+        if ! serve_valid_name "$wname" || [[ "$wname" == local ]] ||
+            [[ ! "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] ||
+            [[ ! "$waddr" =~ ^[A-Za-z0-9._:-]+$ || "$waddr" == -* ]] ||
+            [[ ! "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$wport > 65535)); then
+            printf '! %s %s\n' "$n" "$wname"
+            continue
+        fi
+        printf '%s %s %s %s\n' "$wname" "$wuser" "$waddr" "$wport"
+    done <"$conf"
+}
+
+# upd_bad_pool <line-number> <first-word>: what to say about a "!" line of upd_pool_entries; line 0 is a pool.conf
+# that cannot be read.
+upd_bad_pool() {
+    if [[ "$1" -eq 0 ]]; then
+        printf 'cannot read %s; pool workers %s updated' "$(serve_home)/pool.conf" "$([[ -n "$upd_check" ]] && echo "would not be" || echo "were not")"
+    else
+        printf 'pool.conf line %s (%s): invalid, worker not %s' "$1" "$(printf '%s' "$2" | upd_printable)" "$([[ -n "$upd_check" ]] && echo checked || echo updated)"
+    fi
+}
+
+# upd_bad_fail <line-number> <first-word>: a "!" line as a failed worker: say so on stderr, under -q too.
+upd_bad_fail() {
+    echo "codeo: $(upd_bad_pool "$1" "$2")" >&2 || true
+    upd_workers_failed=1
+}
+
+# upd_job_tree <pid>: print <pid> and the pids of its descendants on one line; fail when ps cannot list them.
+upd_job_tree() {
+    local all pid ppid tree=" $1 " grew=1
+    all=$(ps -A -o pid=,ppid= 2>/dev/null) || return 1
+    while ((grew)); do
+        grew=0
+        while read -r pid ppid; do
+            [[ -n "$ppid" && "$tree" == *" $ppid "* && "$tree" != *" $pid "* ]] || continue
+            tree+="$pid "
+            grew=1
+        done <<<"$all"
+    done
+    printf '%s' "$tree"
+}
+
+# upd_stop_job <pid>: end a background job of this shell and wait for it. One TERM is not enough: bash 4.3 and 4.4
+# discard one that reaches a job before it has reset this shell's traps, so it is repeated until the job is gone. After
+# 1 s it goes to the job's descendants too (a timeout that is past passing it on), and after 5 s KILL goes to all of
+# them at once, so that none is left without its parent; where ps cannot list them there is no KILL, for that reason.
+upd_stop_job() {
+    local n=0 sig=TERM all
+    local -a tree=()
+    kill "$1" 2>/dev/null || true
+    while kill -0 "$1" 2>/dev/null; do
+        sleep 0.2
+        n=$((n + 1))
+        if ((n < 5)); then
+            kill "$1" 2>/dev/null || true
+        elif ((n % 5 == 0)); then
+            ((n < 25)) || sig=KILL
+            if all=$(upd_job_tree "$1"); then
+                read -r -a tree <<<"$all"
+                kill -s "$sig" "${tree[@]}" 2>/dev/null || true
+            else
+                kill "$1" 2>/dev/null || true
+            fi
+        fi
+    done
+    wait "$1" 2>/dev/null || true
+}
+
+# upd_bounded <seconds> <command...>: run the command and return its status, or 124 when it ran past the limit and
+# was stopped; on TERM stop it and return 143. For a host with neither timeout nor gtimeout (macOS);
+# the watchdog is that of bounded in codeo-pool.sh. It is run only as a background job, so its traps and its exit are
+# its own, and it ends only when the command, the watchdog and the watchdog's sleep have. Its body is not a ( )
+# subshell, which could put a second process between the caller's kill and these traps.
+upd_bounded() {
+    local secs pid wd sig fired rc n
+    secs=$1
+    shift
+    trap - EXIT
+    pid="" wd="" sig="" fired="" rc=0
+    # Ctrl-C is the run's to act on, and it sends TERM. SIGINT is ignored by name, as the wait builtin takes it
+    # otherwise, even in a background job, and would end this shell and leave the command running.
+    trap '' INT
+    # A signal that arrives before both pids are known is acted on once they are.
+    trap 'sig=143' TERM
+    # The command ignores Ctrl-C too, so the trap below has to stop it.
+    "$@" &
+    pid=$!
+    # The watchdog is a fresh bash, not a fork of this script, and it is signalled only once it has said it is up (its
+    # pid, on fd 9); it says "fired" before it kills. "kill $!" reaches the sleep from the moment there is one.
+    exec 9< <("${BASH:-bash}" -c '
+        trap "while kill \$! 2>/dev/null; do sleep 0.1; done; exit 1" INT TERM
+        sleep "$1" &
+        echo "$$"
+        wait "$!" || exit 1
+        echo fired
+        kill "$2" 2>/dev/null
+        exit 0
+    ' watchdog "$secs" "$pid" 2>/dev/null)
+    # Read again when a signal, which upd_stop_job repeats, cut the read short.
+    for ((n = 0; n < 50; n++)); do ! read -r wd <&9 || break; done
+    # upd_bounded_end <status>: stop the command and the watchdog, wait for both and the sleep, and exit.
+    upd_bounded_end() {
+        trap '' INT TERM
+        upd_stop_job "$pid"
+        [[ -z "$wd" ]] || kill "$wd" 2>/dev/null || true
+        # The end of the file is the watchdog and its sleep both gone.
+        while read -r fired <&9; do :; done
+        exit "$1"
+    }
+    trap 'upd_bounded_end 143' TERM
+    [[ -z "$sig" ]] || upd_bounded_end "$sig"
+    wait "$pid" 2>/dev/null || rc=$?
+    [[ -z "$wd" ]] || kill "$wd" 2>/dev/null || true
+    read -r fired <&9 || true
+    [[ "$fired" != fired ]] || rc=124
+    exit "$rc"
+}
+
+# upd_remote_job <command...>: what upd_remote runs in the background. bash has such a job ignore Ctrl-C, so for an
+# external command SIGINT and SIGQUIT get their defaults back first: they reach ssh and timeout as they would in the
+# foreground, and it replaces the job's shell, so that a kill of the job reaches it. upd_bounded keeps them ignored and
+# is stopped by the run's TERM alone: bash 3.2 can crash in a job that takes Ctrl-C itself, leaving ssh running.
+upd_remote_job() {
+    [[ "$1" != upd_bounded ]] || "$@"
+    trap - INT QUIT
+    exec "$@"
+}
+
+# upd_remote_stop <pid> <status>: stop the worker call upd_remote waits for, wait until it and the poll's sleep have
+# ended and exit. The sleep is read from $!, which names it even when the signal came before upd_remote could note it.
+upd_remote_stop() {
+    local nap=$!
+    trap '' INT TERM
+    upd_stop_job "$1"
+    [[ "$nap" == "$1" ]] || wait "$nap" 2>/dev/null || true
+    exit "$2"
+}
+
+# upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
+# engineer's own ssh login, with codeo's usual install directories on PATH, no man page written by a codeo command
+# there and no optional git lock taken, and return ssh's status, or 124 past the limit. <command> must hold no single
+# quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
+# --foreground so that it signals ssh alone, by a timeout without that option (BusyBox), else by upd_bounded.
+#
+# The call is a background job, because bash holds a trap back while a foreground command or a $(...) runs: call it
+# from the run's own shell, never inside $(...). The job is polled rather than waited for, as a signal that arrives just
+# as bash starts to wait can go unnoticed until the job ends; the poll's sleep is a background job too, as bash can
+# drop a Ctrl-C that arrives while it runs a foreground command. On INT or TERM the call is stopped and the run exits
+# 130 or 143; on return they are trapped as cmd_update and upd_host_run trap them.
+upd_remote() {
+    local rc=0 began=$SECONDS busybox="" pid="" sig=""
+    local -a limit=()
+    if [[ -n "$5" ]]; then
+        # The probe's limit is generous: a slow start on a loaded host must not pass for BusyBox.
+        if timeout --foreground 60 "${BASH:-bash}" -c : >/dev/null 2>&1; then
+            limit=(timeout --foreground "$5")
+        elif command -v gtimeout >/dev/null 2>&1; then
+            limit=(gtimeout --foreground "$5")
+        elif command -v timeout >/dev/null 2>&1; then
+            limit=(timeout "$5") busybox=1
+        else
+            limit=(upd_bounded "$5")
+        fi
+    fi
+    # A signal that arrives before the job's pid is known is acted on once it is.
+    trap 'sig=130' INT
+    trap 'sig=143' TERM
+    upd_remote_job ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+        -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
+        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $4'" </dev/null &
+    pid=$!
+    trap 'upd_remote_stop "$pid" 130' INT
+    trap 'upd_remote_stop "$pid" 143' TERM
+    [[ -z "$sig" ]] || upd_remote_stop "$pid" "$sig"
+    # 2>/dev/null drops bash's message about a job that a signal ended.
+    {
+        while kill -0 "$pid"; do
+            sleep 0.1 &
+            wait "$!" || true
+        done
+        wait "$pid" || rc=$?
+    } 2>/dev/null
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    # BusyBox's timeout returns the status of the command it stopped, not 124: 143, or 255 from an ssh that caught TERM.
+    if [[ -n "$busybox" && ("$rc" -eq 143 || "$rc" -eq 255) ]] && ((SECONDS - began >= $5)); then rc=124; fi
+    return "$rc"
+}
+
+# upd_conf_read: print the command --check sends to a worker in place of codeo serve env, which would create the
+# worker's home directory and download missing helper scripts: it prints the worker's serve.conf, nothing when there
+# is none, and writes nothing. The file is found as serve_home finds it there for the built-in codename (keep in
+# step). No single quote (see upd_remote).
+upd_conf_read() {
+    local c='h=${CODEO_SERVE_HOME:-${CODEO_HOME:-}}; if [ -z "$h" ]; then h=${HOME:-}/@CN@; '
+    c+='if [ -z "${HOME:-}" ] || [ ! -d "$h" ] || [ -e "$h/.git" ]; then '
+    c+='case ${XDG_DATA_HOME:-} in /*) h=$XDG_DATA_HOME ;; *) h=${HOME:-}/.local/share ;; esac; h=$h/@CN@; fi; fi; '
+    c+='[ ! -f "$h/serve.conf" ] || cat "$h/serve.conf"'
+    printf '%s' "${c//@CN@/$proj_builtin_codename}"
+}
+
+# upd_worker_env <user> <address> <port>: set upd_env to the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each
+# with a trailing space) that the worker's codeo serve env asks for, or under --check its serve.conf, read without
+# writing.
+# Values are checked as valid_conf_path and valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a
+# login banner, another key) is ignored. In serve env's output the last line of a key wins, past any banner, and a bad
+# value is left out. In serve.conf the first line wins and one bad value means no settings, as codeo serve env reads
+# the file and fails on it.
+upd_worker_env() {
+    local out k v seen=" " ask="codeo serve env" path="" host="" config=""
+    upd_env=""
+    [[ -z "$upd_check" ]] || ask=$(upd_conf_read)
+    upd_remote "$1" "$2" "$3" "$ask" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
+    out=$(<"$upd_tmp/worker.out")
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+        case "$k" in path | docker_host | docker_config) ;; *) continue ;; esac
+        if [[ -n "$upd_check" ]]; then
+            [[ "$seen" != *" $k "* ]] || continue
+            seen+="$k "
+        else
+            v=${v//$'\r'/}
+        fi
+        if [[ -n "$v" ]]; then
+            if [[ "$k" == path ]]; then
+                [[ "$v" =~ ^/[A-Za-z0-9._/+:-]*$ && "$v" != *::* && "$v" != *:- && "$v" != *:/ && "$v" != *:-* ]]
+            else
+                [[ "$v" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
+            fi || { [[ -z "$upd_check" ]] || return 0; continue; }
+        fi
+        case "$k" in
+            path) path=$v ;;
+            docker_host) host=$v ;;
+            docker_config) config=$v ;;
+        esac
+    done <<<"$out"
+    [[ -z "$path" ]] || upd_env+="PATH=$path:\$PATH "
+    [[ -z "$host" ]] || upd_env+="DOCKER_HOST=$host "
+    [[ -z "$config" ]] || upd_env+="DOCKER_CONFIG=$config "
+}
+
+# upd_printable: copy stdin to stdout without terminal control characters (C0 but tab and newline, DEL, and the
+# UTF-8 encoded C1 range). The C1 removal repeats, as removing one can join the bytes around it into another.
+upd_printable() {
+    LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed -e ':a' -e $'s/\xc2[\x80-\x9f]//g' -e 'ta'
+}
+
+# upd_version_of <output>: the version on the first "codeo <version>" line of a worker's codeo --version output,
+# without a leading v, else nothing. Any other line (a login banner) is ignored.
+upd_version_of() {
+    local v
+    v=$(LC_ALL=C sed -n 's/^codeo v\{0,1\}\([0-9][0-9A-Za-z._+-]*\).*/\1/p' <<<"$1")
+    printf '%s' "${v%%$'\n'*}"
+}
+
+# upd_worker_stderr <name> <file>: a worker's stderr on stderr, each line prefixed "  <name>: ".
+upd_worker_stderr() {
+    local line
+    upd_printable <"$2" | while IFS= read -r line || [[ -n "$line" ]]; do
+        printf '  %s: %s\n' "$1" "$line" >&2 || true
+    done
+}
+
+# upd_worker <name> <user> <address> <port> <tag>: run the worker's own codeo update to <tag> (with this run's
+# --cli-only and --check), set upd_worker_state to updated, current, would or failed, and print the worker's line.
+# A failure goes to stderr, under -q too, with the worker's own stderr, which a success shows too unless this run is
+# under -q. Nothing of this host's token is sent.
+upd_worker() {
+    local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err" step="codeo --version" cli=codeo
+    upd_worker_state=failed
+    : >"$errf"
+    upd_worker_env "$2" "$3" "$4"
+    env=$upd_env
+    upd_remote "$2" "$3" "$4" "${env}codeo --version" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+        out=$(<"$upd_tmp/worker.out")
+        old=$(upd_version_of "$out")
+        # codeo update has had --cli-only since v1.6.0, so an older worker is sent nothing.
+        if [[ -n "$upd_cli_only" && "$old" =~ ^(0|1\.[0-5])\. ]]; then
+            echo "$name: failed: its codeo v$old has no --cli-only; update it without --cli-only" >&2 || true
+            return 0
+        fi
+        # v1.9.x and v1.10.x choose a project before update; older releases reject --project, newer need none.
+        [[ ! "$old" =~ ^1\.(9|10)\. ]] || cli="codeo --project $proj_builtin_codename"
+        # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
+        cmd="${env}CODEO_UPDATE_REMOTE=1 $cli update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
+        step="codeo update"
+        upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >/dev/null 2>"$errf" || rc=$?
+        if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
+            upd_worker_state=would
+            if [[ "v$old" == "$tag" ]]; then
+                upd_say "$name: $tag, files, plugin or home checkout would change"
+            else
+                upd_say "$name: codeo v${old:-?} → $tag (would update)"
+            fi
+            [[ -n "$upd_quiet" ]] || upd_worker_stderr "$name" "$errf"
+            return 0
+        fi
+    fi
+    if [[ "$rc" -eq 0 ]]; then
+        # Under --check, status 0 says nothing differs, whatever version line the worker printed.
+        if [[ -n "$upd_check" || "v$old" == "$tag" ]]; then
+            upd_worker_state=current
+            if [[ -n "$upd_check" ]]; then upd_say "$name: already $tag"; else upd_say "$name: $tag, no version change"; fi
+        else
+            upd_worker_state=updated
+            upd_say "$name: codeo v${old:-?} → $tag"
+        fi
+        [[ -n "$upd_quiet" ]] || upd_worker_stderr "$name" "$errf"
+        return 0
+    fi
+    case $rc in
+        255)
+            # The version command already connected, so a 255 from the update is a connection that dropped.
+            if [[ "$step" != "codeo update" ]]; then reason="could not connect"
+            elif [[ -n "$upd_check" ]]; then reason="connection lost"
+            else reason="connection lost; the update may still be running"
+            fi
+            ;;
+        127) reason="codeo not found on its PATH" ;;
+        124) reason="timed out after $UPD_WORKER_LIMIT s" ;;
+        *) reason="$step exited $rc" ;;
+    esac
+    echo "$name: failed: $reason" >&2 || true
+    upd_worker_stderr "$name" "$errf"
+}
+
+# upd_workers <tag> <entries>: upd_worker for each line of upd_pool_entries, one at a time in pool.conf order, a "!"
+# line counting as a failed worker named "line <n>"; set upd_workers_failed and upd_workers_would (0 or 1) and, for
+# more than one entry, print a summary of the workers updated and unchanged, or under --check of those that would
+# change.
+upd_workers() {
+    local tag=$1 name user address port total=0 updated=0 unchanged=0 would=0 summary
+    local -a failed=()
+    while read -r name user address port; do
+        total=$((total + 1))
+        if [[ "$name" == '!' ]]; then
+            upd_bad_fail "$user" "$address"
+            failed+=("line $user")
+            continue
+        fi
+        upd_worker "$name" "$user" "$address" "$port" "$tag"
+        case "$upd_worker_state" in
+            failed) failed+=("$name") upd_workers_failed=1 ;;
+            updated) updated=$((updated + 1)) ;;
+            current) unchanged=$((unchanged + 1)) ;;
+            would) would=$((would + 1)) upd_workers_would=1 ;;
+        esac
+    done <<<"$2"
+    [[ "$total" -gt 1 ]] || return 0
+    if [[ -n "$upd_check" ]]; then
+        summary="$would of $total workers would change"
+    else
+        summary="$total workers: $updated updated, $unchanged unchanged"
+    fi
+    if ((${#failed[@]} > 0)); then
+        echo "$summary; failed: $(upd_join "${failed[@]}")" >&2 || true
+    else
+        upd_say "$summary"
+    fi
+}
+
+# upd_exit_status <local-status>: the status of the whole run: 1 when a worker failed or <local-status> is 1, else
+# UPD_AVAILABLE when <local-status> is that or a worker would change, else 0.
+upd_exit_status() {
+    [[ "$upd_workers_failed" -eq 0 && "$1" -ne 1 ]] || return 1
+    [[ "$1" -ne "$UPD_AVAILABLE" && "$upd_workers_would" -eq 0 ]] || return "$UPD_AVAILABLE"
+}
+
+# upd_host_run: codeo update --host <worker>: run only upd_host_entry's own update, to --version's release, else
+# this host's version. This host downloads nothing and looks up no release.
+upd_host_run() {
+    local rc=0
+    command -v ssh >/dev/null 2>&1 ||
+        die "ssh is not installed; pool workers $([[ -n "$upd_check" ]] && echo "would not be" || echo "were not") updated"
+    upd_color_resolve
+    trap upd_cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap '' PIPE
+    upd_tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-host.XXXXXX") ||
+        die "could not create a temporary directory in ${TMPDIR:-/tmp}"
+    upd_workers_failed=0
+    upd_workers_would=0
+    upd_workers "${upd_version:-v$CODEO_VERSION}" "$upd_host_entry"
+    upd_exit_status 0 || rc=$?
+    return "$rc"
+}
+
+# upd_drift_summary <new-version>: what follows this host's own update. A running home container whose image
+# Dockerfile hash mismatches gets a hint (not under -q). On a pool controller the workers in pool.conf are updated
+# to upd_tag (under -q too), or under --check only checked against it, and an invalid pool.conf line fails the run.
+# On an unconfigured host with a pool.conf, on a controller under --host local and after a plain update by an adopted
+# project's controller, which cannot update workers, workers running a different codeo version get a hint (not under
+# -q), and an unreachable one or an invalid line a non-fatal note.
 upd_drift_summary() {
-    local want=${1#v} fresh conf line wname wuser waddr wport wout wver
+    local want=${1#v} fresh role entries wname wuser waddr wport wout wver valid="" advice="run codeo update on each"
     local -a behind=()
-    [[ -z "$upd_quiet" ]] || return 0
-    if [[ -n "$upd_home_c" ]]; then
+    if [[ -z "$upd_quiet" && -n "$upd_home_c" ]]; then
         fresh=$(docker exec "$upd_home_c" bash "/workspaces/$proj_codename-home/.devcontainer/scripts/image-check.sh" 2>/dev/null </dev/null) || fresh=""
         if [[ "${fresh%% *}" == mismatch ]]; then
             upd_say "codeo: home container $upd_home_c image is out of date; run codeo home --rebuild"
         fi
     fi
-    conf="$(serve_home)/pool.conf"
-    if [[ "$(serve_role)" != worker && -r "$conf" && -s "$conf" ]] && command -v ssh >/dev/null 2>&1; then
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            line=${line//$'\r'/}
-            [[ -n "${line//[[:space:]]/}" && "$line" != \#* ]] || continue
-            wname="" wuser="" waddr="" wport=""
-            read -r wname wuser waddr wport _ <<<"$line" || true
-            wport=${wport:-22}
-            if ! serve_valid_name "$wname" || [[ "$wname" == local ]] ||
-                [[ ! "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] ||
-                [[ ! "$waddr" =~ ^[A-Za-z0-9._:-]+$ || "$waddr" == -* ]] ||
-                [[ ! "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$wport > 65535)); then
-                upd_note "skipping invalid pool.conf entry"
-                continue
+    role=$(serve_role)
+    if [[ "$role" == controller && "$upd_host" != local ]]; then
+        [[ -z "${CODEO_UPDATE_REMOTE:-}" ]] || return 0
+        if [[ -n "${CODEO_RAW_URL:-}" || -n "$upd_tag" ]]; then
+            entries=$(upd_pool_entries)
+            [[ -n "$entries" ]] || return 0
+            if [[ -z "${CODEO_RAW_URL:-}" ]] && command -v ssh >/dev/null 2>&1; then
+                upd_workers "$upd_tag" "$entries"
+                return 0
             fi
-            if wout=$(ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" 'codeo --version' 2>/dev/null </dev/null); then
-                wout=${wout%%$'\n'*}
-                wver=${wout#codeo }
-                wver=${wver#v}
+            # Nothing is sent to any worker; an invalid line still fails the run.
+            while read -r wname wuser waddr wport; do
+                if [[ "$wname" == '!' ]]; then upd_bad_fail "$wuser" "$waddr"; else valid=1; fi
+            done <<<"$entries"
+            [[ -n "$valid" ]] || return 0
+            if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+                if [[ -n "$upd_check" ]]; then upd_note "CODEO_RAW_URL is set; pool workers would not be updated"; else upd_note "CODEO_RAW_URL is set; pool workers were not updated"; fi
+            else
+                if [[ -n "$upd_check" ]]; then
+                    echo "codeo: ssh is not installed; pool workers would not be updated" >&2 || true
+                else
+                    echo "codeo: ssh is not installed; pool workers were not updated" >&2 || true
+                fi
+                upd_workers_failed=1
+            fi
+            return 0
+        fi
+        # An adopted project's command looks up no release to send: after a plain update, the hint below.
+        [[ -z "$upd_check" ]] || return 0
+    fi
+    if [[ ( "$role" == unconfigured || "$role" == controller ) && -z "$upd_quiet" ]] && command -v ssh >/dev/null 2>&1; then
+        [[ "$role" != controller || "$(upd_mode)" != releases || -n "${CODEO_RAW_URL:-}" ]] ||
+            advice="run codeo update --host <name> to update one"
+        entries=$(upd_pool_entries)
+        [[ -n "$entries" ]] || return 0
+        while read -r wname wuser waddr wport; do
+            if [[ "$wname" == '!' ]]; then
+                upd_note "$(upd_bad_pool "$wuser" "$waddr")"
+            elif upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "$UPD_PROBE_LIMIT" >"$upd_tmp/probe.out" 2>/dev/null; then
+                wout=$(<"$upd_tmp/probe.out")
+                wver=$(upd_version_of "$wout")
                 if [[ -n "$wver" && "$wver" != "$want" ]]; then
                     behind+=("$wname (v$wver)")
                 fi
             else
                 upd_note "could not check pool worker $wname"
             fi
-        done <"$conf"
+        done <<<"$entries"
         if ((${#behind[@]} > 0)); then
-            upd_say "codeo: pool worker(s) behind v$want: $(upd_join "${behind[@]}"); run codeo update on each"
+            upd_say "codeo: pool worker(s) on another version than v$want: $(upd_join "${behind[@]}"); $advice"
         fi
     fi
     return 0
@@ -6183,11 +6683,18 @@ cmd_update() {
     proj_base_branch=main
     upd_codename=$proj_builtin_codename
     upd_parse_args "$@"
+    upd_host_check
+    if [[ -n "$upd_host_entry" ]]; then
+        upd_host_run
+        return
+    fi
     # Before upd_plugin_line and the home sync; a set CODEO_HOST_MODE is left to upd_plugin_root, as in cmd_gate.
     [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve "" ${upd_quiet:+--quiet}
     local dir self self_dir f name new_ver rc fnum=0
     upd_extra_changes=0
     upd_plugin_failed=0
+    upd_workers_failed=0
+    upd_workers_would=0
     upd_home_c=""
     dir=$(script_home)
     SECONDS=0
@@ -6315,14 +6822,18 @@ cmd_update() {
             fi
             upd_drift_summary "$new_ver"
             upd_plugin_line "$new_ver"
-            exit "$UPD_AVAILABLE"
+            rc=0
+            upd_exit_status "$UPD_AVAILABLE" || rc=$?
+            exit "$rc"
         fi
         upd_sync_plugin "$upd_tag"
         upd_sync_homes
         if [[ "$upd_extra_changes" -ne 0 ]]; then
             upd_drift_summary "$new_ver"
             upd_plugin_line "$new_ver"
-            exit "$UPD_AVAILABLE"
+            rc=0
+            upd_exit_status "$UPD_AVAILABLE" || rc=$?
+            exit "$rc"
         fi
     fi
     if [[ "$gets" -eq 0 ]]; then
@@ -6335,11 +6846,10 @@ cmd_update() {
         fi
         upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
-        if [[ "$upd_plugin_failed" -ne 0 ]]; then
-            return 1
-        fi
-        [[ -n "$upd_quiet" || -n "$upd_check" ]] || prog_done_summary "$SECONDS"
-        return 0
+        rc=0
+        upd_exit_status "$upd_plugin_failed" || rc=$?
+        [[ "$rc" -ne 0 || -n "$upd_quiet" || -n "$upd_check" ]] || prog_done_summary "$SECONDS"
+        return "$rc"
     fi
     if [[ -n "$upd_check" ]]; then
         # --check stops here: list what update would do, change nothing, and exit UPD_AVAILABLE.
@@ -6366,7 +6876,9 @@ cmd_update() {
         upd_sync_homes
         upd_drift_summary "$new_ver"
         upd_plugin_line "$new_ver"
-        exit "$UPD_AVAILABLE"
+        rc=0
+        upd_exit_status "$UPD_AVAILABLE" || rc=$?
+        exit "$rc"
     fi
     if [[ -z "${upd_hit[codeo]-}" ]]; then
         upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"
@@ -6399,10 +6911,10 @@ cmd_update() {
     upd_sync_homes
     upd_drift_summary "$new_ver"
     upd_plugin_line "$new_ver"
-    if [[ "$upd_plugin_failed" -ne 0 ]]; then
-        return 1
-    fi
-    [[ -n "$upd_quiet" ]] || prog_done_summary "$SECONDS"
+    rc=0
+    upd_exit_status "$upd_plugin_failed" || rc=$?
+    [[ "$rc" -ne 0 || -n "$upd_quiet" ]] || prog_done_summary "$SECONDS"
+    return "$rc"
 }
 
 # keychain_locked: succeeds when this host is a Mac whose login keychain file exists and is locked. Any other OS, no
@@ -7942,7 +8454,7 @@ so they work from macOS and dev containers.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] \c
 [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] \c
-[\fB\-\-cli\-only\fR]
+[\fB\-\-cli\-only\fR] [\fB\-\-host\fR \fIname\fR]
 Download codeo, its seven helper scripts
 (including \fBcodeo\-worktree.sh\fR) and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
@@ -8044,10 +8556,49 @@ each when it is clean on the base branch
 (unless \fBCODEO_HOME_SYNC=off\fR),
 and prints drift hints, not with \fB\-q\fR,
 when the running home container's image needs
-\fBcodeo home \-\-rebuild\fR
-or a pool worker runs another codeo version.
+\fBcodeo home \-\-rebuild\fR.
 Any failure in these post-CLI steps is a non-fatal note
 and never rolls back the CLI update.
+.IP
+On a pool controller, in codeo's own repository,
+\fBcodeo update\fR then updates every worker in \fBpool.conf\fR
+to the same release, one at a time, over your ssh login.
+Each worker runs its own \fBcodeo update\fR
+and downloads its own files with its own token;
+the controller sends no file and no token.
+A worker on v1.9.x or v1.10.x is sent
+\fBcodeo \-\-project codeo update\fR.
+A worker needs codeo v1.1.0 or later: an older one fails.
+With \fB\-\-cli\-only\fR, a worker older than v1.6.0 is sent nothing and fails.
+It prints one line per worker (failures also under \fB\-q\fR)
+and, for more than one, a summary.
+A worker's error output follows its line,
+after a success too unless \fB\-q\fR is given.
+A worker that cannot be reached or fails,
+an invalid \fBpool.conf\fR line or an unreadable \fBpool.conf\fR
+makes the exit status 1.
+A worker needs \fBcodeo\fR in \fB$HOME/.local/bin\fR,
+\fB/opt/homebrew/bin\fR or \fB/usr/local/bin\fR,
+or on its login \fBPATH\fR.
+Every worker ssh sends keepalives,
+and each command of a worker update is limited to 300 seconds;
+the limit stops only the controller's ssh,
+so the worker's update may still be running: wait before you run it again.
+With \fBCODEO_RAW_URL\fR set, workers are left alone.
+.IP
+\fB\-\-host\fR \fIname\fR updates one machine.
+\fBlocal\fR is this host alone.
+A worker's name updates only that worker,
+to the release \fB\-\-version\fR names or else this host's version,
+and downloads nothing here;
+only a controller can, for a worker that \fBpool.conf\fR lists,
+and not with \fBCODEO_RAW_URL\fR set.
+A host that has a \fBpool.conf\fR but no role,
+a controller under \fB\-\-host local\fR,
+and an adopted project's controller after a plain update
+without \fBCODEO_RAW_URL\fR
+only name (not with \fB\-q\fR)
+the workers running another codeo version.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output;
@@ -8059,6 +8610,8 @@ list what would change (\fBWould get:\fR\fIN\fR for a file that differs
 or is missing,
 plus host plugin and home checkout status), write nothing,
 and exit 100 when an update would change something and 0 when nothing differs.
+On a pool controller they check each worker too:
+a worker that fails gives exit 1, which beats 100.
 They fetch nothing into a home checkout,
 and report one only when it has no local changes or untracked files
 and is behind the origin branch it last fetched.
@@ -8332,7 +8885,14 @@ and there is no pool to query and no worktree directory).
 For \fBserve check\fR, something missing or wrong.
 For \fBrm\fR also nothing to remove (see \fBcodeo rm\fR);
 for \fBgate\fR a failed gate, a trial merge that conflicts,
-or \fBconfig get\fR of a key your own settings do not hold.
+or \fBconfig get\fR of a key your own settings do not hold;
+for \fBupdate\fR, also a pool worker that cannot be reached or fails,
+or a \fB\-\-host\fR that is refused,
+and, for a controller's plain update or \fB\-\-check\fR
+in codeo's own repository,
+an invalid or unreadable \fBpool.conf\fR, or workers and no \fBssh\fR
+(with \fBCODEO_RAW_URL\fR set, only \fBpool.conf\fR counts,
+in any project).
 .TP
 .B 2
 A usage error, or an engine in \fBCODEO_HOST_MODE\fR or saved
@@ -8374,17 +8934,22 @@ and behind the origin branch it last fetched
 (unless \fBCODEO_HOME_SYNC=off\fR),
 or (in codeo's own repository) a host plugin at another version
 (without \fB\-\-cli\-only\fR or \fBCODEO_RAW_URL\fR)
-or a host ahead of the latest release, which \fBupdate\fR moves back;
+or a host ahead of the latest release, which \fBupdate\fR moves back,
+or a pool worker that would change;
 nothing is installed.
 \fBupdate\fR \fB\-\-check\fR exits 0 when nothing differs.
 .TP
 .B 130
 Interrupted by SIGINT
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .TP
 .B 143
 Interrupted by SIGTERM
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT

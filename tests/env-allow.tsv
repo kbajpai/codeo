@@ -45,3 +45,4 @@ CODEO_STATUS_TIMEOUT	test seam: seconds `review.sh status` allows the `agy usage
 CODEO_TEST_BASH_VERSION	test seam: replaces `BASH_VERSINFO` in `install.sh`, for the tests only
 CODEO_TODAY	test seam: replaces today's date in `inflight.sh` and `intake.sh`
 CODEO_TRACK_TTY	test seam: makes `codeo-track.sh confirm` read stdin instead of a terminal; named in that script's own `--help`
+CODEO_UPDATE_REMOTE	set by a pool controller on a worker's `codeo update`, so the worker does not update a pool in turn; not a setting
