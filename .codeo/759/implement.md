@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Plan Tasks 1 and 2 are built, reviewed and pushed. Tasks 3-5 run on the engineer's hosts and have not been run. Ready for `/codeo:qc`.
+Round 2 (the fixes for `qc.md` round 1) is committed and pushed. Plan Tasks 3-5 run on the engineer's hosts and have not been run. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -31,6 +31,10 @@ None.
 - 2026-12-31 — deferred minor: `--pool` cannot express an IPv6 address with a port, and one test does not prove the mirrored `ssh` is the stub.
 - 2026-12-31 — deferred minor: worker versions are not read again after a restore, so "restored" rests on the exit status.
 
+- 2026-12-31 — deferred minor from the round 2 review: the header says a busy or unprobeable worker "is not restored", but `codeo update` is still sent to it; it is only never reported restored.
+- 2026-12-31 — deferred minor: a worker that goes idle after the 300 s wait still ends the run as a FAIL.
+- 2026-12-31 — deferred minor: an unreachable worker costs 300 s per wait, up to three waits, and during a restore Ctrl-C is only logged, so stopping it takes `kill` from another terminal.
+
 ## Outcome
 
 Built, as `docs/plans/2026-12-31-update-live-run-759.md` describes (commits `f9903e22`..`0ffc45ac`):
@@ -50,6 +54,24 @@ Reviews: Task 1 was not approved at first (a dead output pipe skipped the restor
 
 Deviations from the plan: the worker's install directories are held in a variable, which keeps `tests/system-path.test.sh` from matching the remote `PATH`.
 
+### Round 2
+
+2026-12-31
+(send-back from qc.md round 1)
+
+Built (commit `76cc5e2a`), covering the findings `qc.md` assigns to implement:
+- F1: the run waits (up to 300 s) until no step back is still running on a worker, and says "restored" only after every worker reports the controller's release.
+- F2: the restore runs in its own process group, so a second Ctrl-C or a hangup does not end it.
+- F3: the signal tests skip, visibly, where SIGINT is ignored at entry.
+- F5-F11: `--from` below v1.1.0 is refused; the restore command is quoted; the log is appended to; the controller role and `CODEO_RAW_URL` are checked first; the version read has a time limit and applies the worker's `path=`; the privacy warning is complete; `--no-timeout` also checks `claude`, `agy` and `docker`.
+
+F4 (the pool runs, plan Tasks 3-5) needs the engineer's hosts and is not done. F12 is assigned to `/codeo:plan`.
+
+Build: every suite's build command is `true`. The implementer agent reports `bash tests/run.sh` and `bash tools/shellcheck.sh` exiting 0, and `run.sh '^update-live'` passing with `timeout` and `gtimeout` masked; grading is `/codeo:qc`'s. A scoped review found every finding addressed and three minor points (in `## Notes`). The `mac` suite was not run.
+
+Base: `origin/main` was already contained; no overlaps.
+
 ## Log
 
 - 2026-12-31 — built plan Tasks 1-2 and the review fixes · cost: codeo 1.15.0 · 29m · sonnet-5-6 580k in + 8.7M cached / 100k out · time: model 28m37s · tools 0m04s · network 0m04s · engineer 0m00s · idle 0m00s · wall 28m45s · on macos-arm64
+- 2026-12-31 — round 2: fixed F1-F3, F5-F11 · cost: codeo 1.15.0 · 41m · sonnet-5-6 270k in + 6.9M cached / 81k out · time: model 41m40s · tools 0m04s · network 0m02s · engineer 0m00s · idle 0m00s · wall 41m46s · on macos-arm64
