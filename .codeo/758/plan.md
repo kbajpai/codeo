@@ -36,6 +36,15 @@ Round 2, after `qc.md` round 1. My calls, made without a question:
 - The round is appended to the same plan file as `## Round 2 (after QC round 1)`, Task 3, as #745's plan did.
 - `tests/run.sh` fails on `origin/main` too (`agy-spike-fixtures.test.sh`, F29), so Task 3's proof is "no other file fails".
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/758.md, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/codeo-command-update-3.test.sh, docs/updating.md (implement.md Q1); beside #759 — changelog.d/759.md (qc.md Q1)
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, approved by the engineer 2026-12-31 as drafted. Shape: an implementation plan, two tasks, one pull request; no reference doc.
@@ -47,15 +56,6 @@ Decisions:
 - Left out of scope: the exit status and the skipped second removal when a cleanup command itself fails (see Notes).
 
 Documentation: `docs/updating.md` (one sentence replaced) and `changelog.d/758.md`. `codeo help update` and `codeo.1` do not change. Intake left nothing open.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/**, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 
