@@ -1,0 +1,240 @@
+# `codeo update`: `--check` leaves git's index alone, and an interrupt keeps cleanup errors (#758) Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** `codeo update --check` never rewrites a git index it reads, and an error from cleanup after Ctrl-C or TERM during a worker call reaches stderr.
+
+**Architecture:** The two `git status` calls that `--check` makes (host home checkout, home container's checkout) get git's `--no-optional-locks`. The run's stderr is kept on a spare descriptor before the first worker call, and `upd_cleanup` (the EXIT trap) puts it back before it does anything else, so a redirect that was in effect at the exit no longer swallows what cleanup prints.
+
+**Tech Stack:** bash (`.devcontainer/codeo` needs 4.3+, BSD tools), git, the stubbed-host tests in `tests/fixtures/codeo-command-lib.sh`.
+
+**Spec:** issue #758 and `.codeo/758/plan.md` (Notes); the findings are F34 and F36 in `.codeo/done/745/qc.md`.
+
+## Decision
+
+```mermaid
+sequenceDiagram
+    participant U as engineer (Ctrl-C / TERM)
+    participant R as codeo update (run's shell)
+    participant J as worker call (background ssh)
+    R->>R: keep stderr on upd_err_fd
+    R->>J: upd_remote … 2>/dev/null (or 2>errf)
+    U->>R: INT or TERM
+    R->>J: upd_remote_stop: stop the job, wait
+    R->>R: exit 130 / 143, stderr still redirected
+    R->>R: EXIT trap upd_cleanup: exec 2>&upd_err_fd, then remove
+    R-->>U: any cleanup error, on stderr
+```
+
+**Fault 1 (the index).**
+- **Chosen:** `git --no-optional-locks status --porcelain` on the two calls. It is the form `codeo list` already uses, it travels inside `docker exec` without an `-e`, and only `status` refreshes an index (`symbolic-ref`, `rev-parse` and `merge-base` do not).
+- **Rejected:** `export GIT_OPTIONAL_LOCKS=0` for the whole `--check` run. `docker exec` does not pass the host's environment on, so the container call would still need its own change; two mechanisms for one rule.
+
+**Fault 2 (the lost errors).** Reproduced in a plain script of the same shape: nothing from the EXIT trap without the fix, the line with it (bash 5.3).
+- **Chosen:** restore stderr in `upd_cleanup`, from a descriptor opened once per run. One place covers every exit under a redirect: the poll loop's `{ … } 2>/dev/null` in `upd_remote` (F36) and the redirect on each of its four call sites (`2>/dev/null` twice, `2>"$errf"` twice), which F36 did not name but which lose the same output.
+- **Rejected:** removing the group redirect in `upd_remote` and silencing `kill -0` and `wait` one by one. It leaves the four call-site redirects, so the criterion would hold for none of the real calls, and it risks bringing back bash's `Terminated` job message that the group exists to drop.
+- **Rejected:** restoring in `upd_remote_stop` only. It fixes the same exits today, but a later exit path under a redirect would lose its errors again.
+- **Consequence:** the descriptor is inherited by the run's children (ssh, the watchdog, the sleeps). They are all stopped before the run exits, which `expect_nothing_left` already checks.
+
+## Global Constraints
+
+- Edit `templates/containers/.devcontainer/codeo`, never the copy in `.devcontainer/`. After every template edit, in order: `bash scripts/containers.sh --stamp`, `bash scripts/containers.sh --force`, `bash scripts/containers.sh --check`. (`codeo.1` does not change, so `tools/man-embed.sh` is not needed.) Commit the template, `templates/containers.manifest` and the copy together.
+- Plain bash, no Python. `.devcontainer/codeo` may use bash 4.3 forms (`exec {var}>&2`); the tests must stay Bash 3.2, BSD and `set -euo pipefail` safe: no `sed -i`, `stat -c`, `date -d`; no pipe into `grep -q` (use `grep -q … <<<"$v"` or a file); no system directory in a `PATH`.
+- A fixed timestamp makes a file stat-dirty: `touch -t 202001010000 <file>`. No `sleep` for that.
+- Exit statuses do not change: 130 for INT, 143 for TERM, 100 and 0 for `--check`.
+- Out of scope: worker result reporting (#757); the real update's home sync (`home-sync.sh`); the exit status of a run whose cleanup itself fails (see `.codeo/758/plan.md` Notes).
+- #757 is in flight and will edit the same files, `upd_remote`'s command line among them. Keep each edit to the lines named here so the two merge cleanly.
+- No invariants document and no shared environment: no lease, every task is proved in this checkout.
+- Release note: `changelog.d/758.md`, never `CHANGELOG.md`.
+- Documentation moved: `docs/updating.md` (Task 1). `codeo help update` and `codeo.1` already say `--check` writes nothing, which becomes true; they do not change.
+
+## Review Focus
+
+- A home checkout that is stat-dirty but has no real change (the usual case after a `touch` or a restore): `--check` must still call it clean and report `Would fast-forward` when it is behind (Task 1's test asserts the line).
+- A home checkout with a real change: still not reported as would-fast-forward (Task 1's second assertion block).
+- An interrupt during each kind of worker call, not only the poll loop: the serve env read, the version read, the update, `--host <worker>`, and the hint's probe under `--host local` (Task 2's test loops over all five).
+- A normal run and a run whose cleanup succeeds: stderr gains nothing (`t_watchdog_leaves_nothing_after_a_normal_run` and `t_signal_stops_the_worker_call_at_once` already assert an empty stderr and no `Terminated`; they must still pass).
+- `codeo update 2>&1 | tee log`: the kept descriptor must not hold the pipe open after the run ends (Task 2's test reads stderr through a pipe for one spec).
+
+---
+
+### Task 1: `--check` takes no optional git lock
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo` (`upd_clone_behind`, `upd_sync_homes`)
+- Modify: `.devcontainer/codeo`, `templates/containers.manifest` (by `containers.sh --stamp` and `--force`)
+- Modify: `tests/codeo-command-update-2.test.sh` (two new cases, added to `cases=( )`)
+- Modify: `docs/updating.md`
+- Create: `changelog.d/758.md`
+
+- [ ] **Step 1: Write the failing tests** in `tests/codeo-command-update-2.test.sh`, beside `t_update_syncs_home_clone_and_reports_worker_drift`.
+
+`t_check_leaves_the_home_checkouts_index_alone`:
+
+```bash
+t_check_leaves_the_home_checkouts_index_alone() {
+    local c before
+    update_setup "$current"
+    update_codeo_body 1.0.14 >"$cm_dir/body_codeo"
+    c="$cm_dir/clone"
+    # A clean checkout of main, one commit behind origin/main, with a tracked file whose stat data is stale.
+    git init -q "$c"
+    git -C "$c" symbolic-ref HEAD refs/heads/main
+    echo a >"$c/f"
+    git -C "$c" add f
+    git -C "$c" -c user.name=t -c user.email=t@example.test commit -q -m one
+    git -C "$c" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m two
+    git -C "$c" update-ref refs/remotes/origin/main HEAD
+    git -C "$c" reset -q --hard HEAD~1
+    touch -t 202001010000 "$c/f"
+    before=$(cksum <"$c/.git/index")
+    CODEO_HOME_CLONE="$c" cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status, want 100: $cm_err"
+    grep -qF "Would fast-forward home checkout ($c)" <<<"$cm_out" || fail "no would-fast-forward line: $cm_out"
+    [[ "$(cksum <"$c/.git/index")" == "$before" ]] || fail "--check rewrote .git/index"
+    # The guard: this checkout is one whose index a plain git status does rewrite.
+    git -C "$c" status --porcelain >/dev/null
+    [[ "$(cksum <"$c/.git/index")" != "$before" ]] || fail "the fixture's index was never stale"
+    # A real change is still not a fast-forward.
+    echo b >"$c/f"
+    CODEO_HOME_CLONE="$c" cm_run update --check
+    ! grep -qF "Would fast-forward home checkout" <<<"$cm_out" || fail "a dirty checkout was reported: $cm_out"
+}
+```
+
+(If `git reset --hard` leaves `f`'s stat data fresh enough that the guard fails, keep the `touch -t` after it, as written; the guard is what proves the fixture.)
+
+`t_check_takes_no_optional_lock_in_the_home_container`: `update_setup`; `echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"` (as `t_update_passes_the_agy_engine_to_the_home_container_sync` does); replace `$cm_dir/bin/docker` with a stub that logs `docker <args>` to `calls`, prints `main` when its arguments hold `symbolic-ref`, prints nothing for `status`, `rev-parse` and `merge-base`, and otherwise prints `docker_out`; `cm_run update --check --cli-only`. Assert:
+
+```bash
+grep -q '^docker exec codeo-alice-2bd806c9-home git -C /workspaces/codeo-home --no-optional-locks status --porcelain$' "$cm_dir/calls" ||
+    fail "status call: $(grep 'status' "$cm_dir/calls")"
+! grep -q 'home-sync\.sh' "$cm_dir/calls" || fail "--check ran the sync"
+```
+
+Add both names to `cases=( )`.
+
+- [ ] **Step 2: Run them and see them fail**
+
+Run: `bash tests/codeo-command-update-2.test.sh`
+Expected: exit 1 with `FAIL t_check_leaves_the_home_checkouts_index_alone: --check rewrote .git/index` and `FAIL t_check_takes_no_optional_lock_in_the_home_container: status call: …`; no other `FAIL` line.
+
+- [ ] **Step 3: Change the two calls** in `templates/containers/.devcontainer/codeo`
+
+- `upd_clone_behind`: `git -C "$d" status --porcelain` becomes `git -C "$d" --no-optional-locks status --porcelain`. Its header comment gains: `git status takes no optional lock, so the index is not refreshed.`
+- `upd_sync_homes`, the `--check` branch for `$upd_home_c`: `git -C "/workspaces/$proj_codename-home" status --porcelain` becomes `git -C "/workspaces/$proj_codename-home" --no-optional-locks status --porcelain`.
+
+No other line of either function changes.
+
+- [ ] **Step 4: Sync the copies**
+
+Run: `bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check`
+Expected: the last command exits 0 and reports no drift.
+
+- [ ] **Step 5: Run the tests and see them pass**
+
+Run: `bash tests/codeo-command-update-2.test.sh`
+Expected: `all cases passed`, exit 0.
+
+- [ ] **Step 6: Documentation**
+
+- `docs/updating.md`, the paragraph that starts ``` `codeo update --check` checks the workers too ```: delete the sentence `Git's index cache in a running home container's checkout may be refreshed.` and put in its place: `No git index is refreshed, on the host or in a home container: every git status it runs takes no optional lock.` No diagram changes.
+- Create `changelog.d/758.md`, with the two header lines `changelog.d/745.md` had, a blank line, then the bullet:
+
+```markdown
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- `codeo update --check` no longer refreshes git's index in the home checkout or in a running home container's checkout (#758).
+```
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add templates/containers/.devcontainer/codeo templates/containers.manifest .devcontainer/codeo tests/codeo-command-update-2.test.sh docs/updating.md changelog.d/758.md
+git commit -m "fix(update): --check takes no optional git lock (#758)"
+```
+
+**Proof of done:** suite `tests`, `bash tests/run.sh` exits 0 with `all cases passed`; suite `containers`, `bash scripts/containers.sh --check` exits 0. While working, `bash tests/codeo-command-update-2.test.sh` prints `all cases passed`.
+
+---
+
+### Task 2: An interrupted run keeps its cleanup errors
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo` (`upd_cleanup` and the variables above it, `cmd_update`, `upd_host_run`, the comment above `upd_remote`)
+- Modify: `.devcontainer/codeo`, `templates/containers.manifest` (by `containers.sh`)
+- Modify: `tests/codeo-command-update-3.test.sh` (one new case, added to `cases=( )` after `t_signal_stops_the_worker_call_at_once`)
+- Modify: `changelog.d/758.md`
+
+**Interfaces:**
+- Produces: `upd_err_fd` — a global, `""` until `cmd_update` or `upd_host_run` opens it with `exec {upd_err_fd}>&2`; `upd_cleanup` reads it.
+
+- [ ] **Step 1: Write the failing test** `t_interrupt_shows_a_cleanup_error` in `tests/codeo-command-update-3.test.sh`, built from `t_signal_stops_the_worker_call_at_once` (same `pool_setup`, `limit_workers "$own_limit"`, `run` wrapper that records `codeo_pid`, stall loop, `start_group`, `wait_group 10`).
+
+- Loops: `sig` in `TERM INT`; `spec` in the same five as that case (`'|update'`, `'codeo --version|update'`, `'codeo update|update'`, `'codeo update|update --host w1'`, `'codeo --version|update --host local'`). The watchdog limiter only.
+- Make cleanup fail, visibly: after `pool_setup`, write `$cm_dir/bin/rm`:
+
+```bash
+cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in *"/.update."* | *"/codeo-check."* | *"/codeo-host."*) echo "rm: stub: cannot remove" >&2; exit 1 ;; esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+chmod +x "$cm_dir/bin/rm"
+```
+
+- Signal as that case does (TERM to `codeo_pid`, INT to the group), then assert:
+
+```bash
+grep -qxF 'rm: stub: cannot remove' "$cm_dir/err" || fail "$sig '$spec': the cleanup error is not on stderr: $cm_err"
+! grep -q 'Terminated' <<<"$cm_err" || fail "$sig '$spec': a job message: $cm_err"
+! grep -q '10\.0\.0\.3' "$cm_dir/ssh_calls" || fail "$sig '$spec': the run went on to w2"
+left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+[[ -z "$left" ]] || fail "$sig '$spec': left behind: $left"
+```
+
+Do not assert the exit status here: a cleanup command that fails ends the EXIT trap under `set -e` with its own status, today and after this change (out of scope, noted in the dossier). The status with a working cleanup stays asserted by `t_signal_stops_the_worker_call_at_once`.
+
+- All five specs have a staging directory for cleanup to remove: `cmd_update` makes `.update.*` (or `codeo-check.*`), `upd_host_run` makes `codeo-host.*`; the stub matches all three.
+- Once, for `TERM` and `'codeo update|update'`, also run with stderr through a pipe and assert it ends: replace `cm_run` for that iteration with a `run` wrapper line `exec "${BASH}" "$cm_dir/inst/codeo" "$@" 2> >(cat >"$cm_dir/piped_err")`, and after `wait_group 10` assert `grep -qxF 'rm: stub: cannot remove' "$cm_dir/piped_err"` within the same 10 s (a held pipe shows as `still running after 10 s` or a missing line).
+
+- [ ] **Step 2: Run it and see it fail**
+
+Run: `bash tests/codeo-command-update-3.test.sh`
+Expected: exit 1 with `FAIL t_interrupt_shows_a_cleanup_error: TERM '|update': the cleanup error is not on stderr:` (and the same for the other specs); no other `FAIL` line.
+
+- [ ] **Step 3: Keep stderr and restore it** in `templates/containers/.devcontainer/codeo`
+
+- Beside `upd_tmp=""` and `upd_new=""`: add `upd_err_fd=""`, and extend the comment: `upd_err_fd: the run's own stderr, kept so that upd_cleanup can report under a redirect (a worker call's 2>/dev/null is still in effect when an INT or TERM trap exits).`
+- `upd_cleanup`: its first line becomes `[[ -z "$upd_err_fd" ]] || exec 2>&"$upd_err_fd"`; `prog_spin_stop` and the two removals follow unchanged.
+- `cmd_update` and `upd_host_run`: immediately before each `trap upd_cleanup EXIT`, add `exec {upd_err_fd}>&2`.
+- The comment above `upd_remote`: append to its last sentence's paragraph `What the EXIT trap prints after such an exit still reaches stderr: upd_cleanup restores it.` Leave `upd_remote`'s body, `upd_remote_stop` and the `{ … } 2>/dev/null` group as they are.
+
+- [ ] **Step 4: Sync the copies**
+
+Run: `bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check`
+Expected: the last command exits 0 and reports no drift.
+
+- [ ] **Step 5: Run the tests and see them pass**
+
+Run: `bash tests/codeo-command-update-3.test.sh`
+Expected: `all cases passed`, exit 0 (the new case, and `t_signal_stops_the_worker_call_at_once`, `t_interrupt_stops_the_worker_call_and_its_watchdog`, `t_watchdog_leaves_nothing_after_a_normal_run` unchanged).
+
+- [ ] **Step 6: Release note** — add to `changelog.d/758.md`:
+
+```markdown
+- `codeo update`: an error from cleanup after Ctrl-C or TERM during a worker call is now printed on stderr instead of being discarded (#758).
+```
+
+- [ ] **Step 7: Lint and commit**
+
+Run: `bash tools/shellcheck.sh`
+Expected: exit 0, no finding.
+
+```bash
+git add templates/containers/.devcontainer/codeo templates/containers.manifest .devcontainer/codeo tests/codeo-command-update-3.test.sh changelog.d/758.md
+git commit -m "fix(update): an interrupted run keeps its cleanup errors (#758)"
+```
+
+**Proof of done:** suite `tests`, `bash tests/run.sh` exits 0 with `all cases passed`; suite `shellcheck`, `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` exits 0; suite `containers`, `bash scripts/containers.sh --check` exits 0. While working, `bash tests/codeo-command-update-3.test.sh` prints `all cases passed`. The `mac` suite (`bash tests/mac-check.sh`) runs on a macOS runner, not in this container; `/codeo:qc` reads its result from CI.
