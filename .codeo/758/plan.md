@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-The draft plan is written to `.codeo/758/plan-draft.md` (uncommitted, by rule) and waits for the engineer's approval, a change request or a rejection. No question is open. After approval it becomes `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, and the footprint check and the outcome follow.
+Planned and approved. The plan is `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, unstaged for the engineer to commit. No overlap and no lock. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -28,6 +28,18 @@ My calls, made without a question:
 - No invariants document, no shared environment, no `wiki` module, no overlay for `plan-shape`, `proof-of-done` or `wiki-rules`. The `tests` suite has no `filter`, so each task's proof is the suite's whole `test` command.
 - No agy review: no cue was typed and `CODEO_REVIEW_DEFAULT` is unset.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, approved by the engineer 2026-12-31 as drafted. Shape: an implementation plan, two tasks, one pull request; no reference doc.
+
+Decisions:
+
+- `--check` uses `git --no-optional-locks status` in the host home checkout and in the home container's. Rejected: exporting `GIT_OPTIONAL_LOCKS=0`, which `docker exec` does not pass on.
+- The run's stderr is kept on a spare descriptor and restored in `upd_cleanup`. Rejected: removing the group redirect in `upd_remote` (leaves the four call-site redirects), and restoring in `upd_remote_stop` only (a later exit path could lose errors again).
+- Left out of scope: the exit status and the skipped second removal when a cleanup command itself fails (see Notes).
+
+Documentation: `docs/updating.md` (one sentence replaced) and `changelog.d/758.md`. `codeo help update` and `codeo.1` do not change. Intake left nothing open.
+
 ### Footprint
 
 ```
@@ -37,10 +49,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-31 — draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 4m · fable-5-2 130k in + 1.6M cached / 22k out · time: model 3m41s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m49s · on linux-x86_64
+- 2026-12-31 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md; engineering skills not needed · cost: codeo 1.15.0 · 9m · fable-5-2 134k in + 2.2M cached / 25k out · sonnet-5-6 128k in + 167k cached / 2k out · time: model 4m24s · tools 0m08s · network 0m10s · engineer 4m47s · idle 0m00s · wall 9m29s · on linux-x86_64
