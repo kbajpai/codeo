@@ -19,6 +19,12 @@ bash_abs=$(command -v bash)
 failures=0
 current=""
 
+# A background bash inherits SIGINT as ignored, as under tests/run.sh with neither timeout nor gtimeout, and a
+# signal ignored at entry cannot be trapped.
+int_probe=0
+bash -c 'trap "exit 42" INT; kill -INT $$; exit 0' || int_probe=$?
+((int_probe == 42)) || echo "skip: SIGINT is ignored here, the INT cases cannot run"
+
 # fail <message>: record one failure against the running case.
 fail() {
     printf 'FAIL %s: %s\n' "$current" "$1"
@@ -34,9 +40,11 @@ system_mirror "$mirror"
 # each on v1.15.0. Sets dir.
 setup() {
     dir="$scratch/$1"
+    script="$repo/tests/update-live.sh"
     shift
     mkdir -p "$dir/bin" "$dir/serve" "$dir/state" "$dir/run"
     : >"$dir/calls"
+    echo role=controller >"$dir/serve/serve.conf"
     printf '# pool\n\n' >"$dir/serve/pool.conf"
     local w
     for w in "$@"; do
@@ -49,15 +57,32 @@ new=${STUB_NEW:-1.15.0}
 if [[ "$*" == --version ]]; then echo "codeo $new"; exit 0; fi
 echo "codeo $*" >>"$STUB_DIR/calls"
 echo "${CODEO_SERVE_HOME:-}" >>"$STUB_DIR/homes"
-for f in serve.conf pool.conf; do [[ ! -f "${CODEO_SERVE_HOME:-}/$f" ]] || cat "$CODEO_SERVE_HOME/$f" >"$STUB_DIR/seen.$f"; done
+h=${CODEO_SERVE_HOME:-${CODEO_HOME:-}}
+for f in serve.conf pool.conf; do [[ ! -f "$h/$f" ]] || cat "$h/$f" >"$STUB_DIR/seen.$f"; done
 { command -v timeout; command -v gtimeout; } >>"$STUB_DIR/limits"
 command -v ssh >"$STUB_DIR/ssh.path"
 echo "out: $*"
 echo "err: $*" >&2
+# A step back that goes on on its worker after the call for it has ended, and finishes a second later.
+late=""
+if [[ -n "${STUB_LATE:-}" && "$*" == "update --host $STUB_LATE "* ]]; then
+    late=1 v=$5
+    : >"$STUB_DIR/busy.$3"
+    (sleep 1; echo "${v#v}" >"$STUB_DIR/state/$3"; rm "$STUB_DIR/busy.$3") >/dev/null 2>&1 &
+fi
 if [[ -n "${STUB_FAIL:-}" && "$*" == $STUB_FAIL ]]; then exit 1; fi
 if [[ -n "${STUB_SIGNAL:-}" && "$*" == $STUB_SIGNAL_AT && ! -e "$STUB_DIR/signalled" ]]; then
     : >"$STUB_DIR/signalled"
     kill -"$STUB_SIGNAL" "$(<"$STUB_DIR/pid")"
+fi
+# Signals to the run's whole process group during the restore, as a second Ctrl-C or a hangup sends them.
+if [[ -n "${STUB_AGAIN:-}" && "$*" == update ]]; then
+    pid=$(<"$STUB_DIR/pid")
+    [[ "$(ps -o pgid= -p "$pid" | tr -d ' ')" == "$pid" ]] || { echo 'stub: the run leads no group' >&2; exit 9; }
+    for s in $STUB_AGAIN; do
+        kill -s "$s" -- "-$pid"
+        sleep 0.3
+    done
 fi
 # Break the run's stdout pipe mid-run: kill its reader.
 if [[ -n "${STUB_BREAK_AT:-}" && "$*" == $STUB_BREAK_AT && ! -e "$STUB_DIR/broken" ]]; then
@@ -66,7 +91,7 @@ if [[ -n "${STUB_BREAK_AT:-}" && "$*" == $STUB_BREAK_AT && ! -e "$STUB_DIR/broke
     sleep 0.5
 fi
 case "$*" in
-    "update --host "*) v=$5; [[ "$3" == "${STUB_NOSTEP:-}" ]] || echo "${v#v}" >"$STUB_DIR/state/$3" ;;
+    "update --host "*) v=$5; [[ -n "$late" || "$3" == "${STUB_NOSTEP:-}" ]] || echo "${v#v}" >"$STUB_DIR/state/$3" ;;
     "update --check")
         [[ -z "${STUB_CHECK_RC:-}" ]] || exit "$STUB_CHECK_RC"
         for f in "$STUB_DIR"/state/*; do [[ "$(<"$f")" == "$new" ]] || exit 100; done
@@ -86,23 +111,58 @@ for a in "$@"; do
     case $a in *@*.lan) w=${a#*@}; w=${w%.lan} ;; esac
 done
 if [[ "$w" == "${STUB_DOWN:-}" ]]; then echo "ssh: connect to host $w.lan: refused" >&2; exit 255; fi
+last=${!#}
 echo "Welcome to $w"
-echo "codeo $(<"$STUB_DIR/state/$w")"
+case $last in
+    *pgrep*)
+        # STUB_REAL_PROBE runs the probe here, against the processes of this machine.
+        [[ -z "${STUB_REAL_PROBE:-}" ]] || exec bash -c "$last"
+        if [[ "$w" == "${STUB_NOPGREP:-}" ]]; then echo update-live-probe=127
+        elif [[ -e "$STUB_DIR/busy.$w" ]]; then echo update-live-probe=0
+        else echo update-live-probe=1
+        fi
+        ;;
+    *serve.conf*) [[ ! -f "$STUB_DIR/conf.$w" ]] || cat "$STUB_DIR/conf.$w" ;;
+    *)
+        [[ "$w" != "${STUB_HANG:-}" ]] || exec sleep 30
+        # A worker's path= puts another codeo first.
+        if [[ "$last" == *'PATH=/opt/w/bin:$PATH codeo --version'* ]]; then echo 'codeo 9.9.9'
+        else echo "codeo $(<"$STUB_DIR/state/$w")"
+        fi
+        ;;
+esac
 STUB
     chmod +x "$dir/bin/codeo" "$dir/bin/ssh"
 }
 
 # live [VAR=value ...] -- [<args>...]: run tests/update-live.sh in $dir/run; sets out, rc and log (the default
-# log's content).
+# log's content). With group=1 the run leads a process group of its own.
+group=""
 live() {
     local -a vars=()
     while [[ $# -gt 0 && "$1" != -- ]]; do vars+=("$1"); shift; done
     shift
-    out=$(cd "$dir/run" && env -i PATH="$dir/bin:$mirror" HOME="$dir" STUB_DIR="$dir" CODEO_BIN="$dir/bin/codeo" \
-        CODEO_SERVE_HOME="$dir/serve" ${vars[@]+"${vars[@]}"} \
-        "$bash_abs" -c 'echo $$ >"$STUB_DIR/pid"; exec "$0" "$@"' "$bash_abs" "$repo/tests/update-live.sh" "$@" 2>&1) && rc=0 || rc=$?
+    local -a cmd=(env -i PATH="$dir/bin:$mirror" HOME="$dir" STUB_DIR="$dir" CODEO_BIN="$dir/bin/codeo"
+        CODEO_SERVE_HOME="$dir/serve" ${vars[@]+"${vars[@]}"}
+        "$bash_abs" -c 'echo $$ >"$STUB_DIR/pid"; exec "$0" "$@"' "$bash_abs" "$script" "$@")
+    # Job control gives a background job a group of its own; without it the job would ignore SIGINT, so only the
+    # case that signals the group runs the script that way.
+    out=$(
+        cd "$dir/run" || exit
+        if [[ -z "$group" ]]; then exec "${cmd[@]}" 2>&1; fi
+        set -m
+        "${cmd[@]}" 2>&1 &
+        wait "$!"
+    ) && rc=0 || rc=$?
     log=""
     if [[ -f "$dir/run/update-live.log" ]]; then log=$(<"$dir/run/update-live.log"); fi
+}
+
+# quick_limits: run a copy of the script whose time limits are seconds, not minutes.
+quick_limits() {
+    script="$dir/update-live.sh"
+    sed -e 's/^drain_limit=.*/drain_limit=2/' -e 's/^drain_step=.*/drain_step=0.2/' -e 's/^read_limit=.*/read_limit=2/' \
+        "$repo/tests/update-live.sh" >"$script"
 }
 
 has() { grep -qF -- "$1" <<<"$log" || fail "log lacks '$1': $log"; }
@@ -181,6 +241,7 @@ t_last_check_must_exit_0() {
 
 t_failing_worker_does_not_stop_the_others() {
     setup down spark studio ubuntu
+    quick_limits
     live STUB_DOWN=studio 'STUB_FAIL=update --host studio *' -- --from v1.14.1
     want_rc 1
     want_calls "$(step spark)" "$(step studio)" "$(step ubuntu)" 'codeo update --check' 'codeo update' 'codeo update --check'
@@ -200,8 +261,9 @@ t_failed_update_restores_and_names_the_command() {
 }
 
 t_interrupted_run_restores() {
-    local sig want
-    for sig in INT:130 TERM:143 HUP:129; do
+    local sig want sigs="TERM:143 HUP:129"
+    ((int_probe != 42)) || sigs="INT:130 $sigs"
+    for sig in $sigs; do
         want=${sig#*:}
         sig=${sig%:*}
         setup "sig$sig" spark ubuntu
@@ -213,7 +275,24 @@ t_interrupted_run_restores() {
     done
 }
 
-# The run's stdout and stderr are a pipe whose reader dies during the first step back, then Ctrl-C arrives.
+t_more_signals_do_not_stop_the_restore() {
+    local sigs="TERM HUP"
+    ((int_probe != 42)) || sigs="INT INT $sigs"
+    pool_setup again
+    group=1
+    live "TMPDIR=$dir/tmp" "STUB_AGAIN=$sigs" STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- "${pool_args[@]}"
+    group=""
+    want_rc 143
+    has 'received SIGTERM'
+    has 'received SIGHUP'
+    ((int_probe != 42)) || has 'received SIGINT'
+    has 'restored: codeo update succeeded'
+    has 'summary:'
+    [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail 'spark not restored'
+    want_tmp_empty
+}
+
+# The run's stdout and stderr are a pipe whose reader dies during the first step back, then SIGTERM arrives.
 t_broken_stdout_pipe_still_restores() {
     setup pipe spark ubuntu
     mkfifo "$dir/fifo"
@@ -222,12 +301,12 @@ t_broken_stdout_pipe_still_restores() {
     disown
     rc=0
     (cd "$dir/run" && exec env -i PATH="$dir/bin:$mirror" HOME="$dir" STUB_DIR="$dir" CODEO_BIN="$dir/bin/codeo" \
-        CODEO_SERVE_HOME="$dir/serve" STUB_SIGNAL=INT "STUB_SIGNAL_AT=update --host spark *" \
+        CODEO_SERVE_HOME="$dir/serve" STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" \
         "STUB_BREAK_AT=update --host spark *" \
         "$bash_abs" -c 'echo $$ >"$STUB_DIR/pid"; exec "$0" "$@"' "$bash_abs" "$repo/tests/update-live.sh" \
         --from v1.14.1 >"$dir/fifo" 2>&1) || rc=$?
     log=$(<"$dir/run/update-live.log")
-    [[ "$rc" -eq 130 ]] || fail "exit $rc, expected 130"
+    [[ "$rc" -eq 143 ]] || fail "exit $rc, expected 143"
     want_calls "$(step spark)" 'codeo update'
     has 'restored'
     has 'summary:'
@@ -250,6 +329,49 @@ t_failed_after_check_gives_the_restore_command() {
     grep -qF -- "$dir/bin/codeo update" <<<"$after" || fail "no restore command after the failed checks: $log"
 }
 
+# Relative paths and spaces: the printed command is run from another directory.
+t_restore_command_is_quoted_and_absolute() {
+    local home var cmd
+    for var in CODEO_SERVE_HOME CODEO_HOME; do
+        setup "quoted$var" spark
+        home="serve home; x"
+        mv "$dir/serve" "$dir/$home"
+        live CODEO_SERVE_HOME= "$var=../$home" CODEO_BIN=../bin/codeo STUB_FAIL=update -- --from v1.14.1
+        want_rc 1
+        cmd=$(sed -n 's/^FAIL restore: .*; run: //p' <<<"$log")
+        : >"$dir/calls"
+        rm -f "$dir/seen.pool.conf"
+        (cd / && env -i PATH="$dir/bin:$mirror" HOME="$dir" STUB_DIR="$dir" "$bash_abs" -c "$cmd") >/dev/null 2>&1 ||
+            fail "$var: the restore command failed: $cmd"
+        want_calls 'codeo update'
+        [[ "$(<"$dir/seen.pool.conf")" == *'spark dev spark.lan'* ]] || fail "$var: no pool.conf: $cmd"
+    done
+}
+
+# codeo update runs the codeo of the worker's serve.conf path=, so that one's version is read; the first line wins,
+# and a bad value means no settings.
+t_version_is_read_with_the_workers_path() {
+    setup wpath spark
+    printf 'role=worker\npath=/opt/w/bin\r\npath=/opt/other\n' >"$dir/conf.spark"
+    live -- --from v1.14.1
+    has 'worker spark before: codeo 9.9.9'
+    printf 'path=/opt/w/bin\ndocker_host=a b\n' >"$dir/conf.spark"
+    rm "$dir/run/update-live.log"
+    live -- --from v1.14.1
+    has 'worker spark before: codeo 1.15.0'
+}
+
+# No timeout or gtimeout is on this PATH.
+t_version_read_has_a_time_limit() {
+    setup hang spark
+    quick_limits
+    local began=$SECONDS
+    live STUB_HANG=spark -- --from v1.14.1
+    want_rc 1
+    has 'FAIL worker spark before: could not read codeo --version over ssh (exit status 124)'
+    ((SECONDS - began < 45)) || fail "took $((SECONDS - began)) s"
+}
+
 t_step_back_that_does_nothing_fails() {
     setup nostep spark studio
     live STUB_NOSTEP=studio -- --from v1.14.1
@@ -263,12 +385,59 @@ t_usage_errors_run_nothing() {
     local -a args
     local a
     for a in '' '--from' '--from latest' '--out x.log' '--from v1.14.1 --bogus' '--from v1.14.1 --out' \
-        '--from v1.14.1 --out /nonexistent/x.log'; do
+        '--from v1.14.1 --out /nonexistent/x.log' '--from v1.0.13' '--from 0.9.0'; do
         read -r -a args <<<"$a"
         live -- ${args[@]+"${args[@]}"}
         want_rc 2
         [[ -z "$(<"$dir/calls")" && ! -e "$dir/sshcalls" ]] || fail "'$a' ran something"
     done
+}
+
+# v1.1.0 is the oldest release whose codeo update can be brought forward again.
+t_oldest_release_that_can_update_is_accepted() {
+    setup oldest spark
+    live -- --from v1.1.0
+    want_rc 0
+}
+
+# want_refused <detail>: exit 2 with nothing run and no log.
+want_refused() {
+    want_rc 2
+    [[ -z "$(<"$dir/calls")" && ! -e "$dir/sshcalls" && ! -e "$dir/run/update-live.log" ]] || fail "$1 ran something"
+}
+
+# The role is the one serve_role of codeo decides; codeo refuses --host elsewhere, yet its plain update would
+# still change the host.
+t_only_a_controller_runs_without_pool() {
+    local how
+    for how in role=worker name=laptop ''; do
+        setup "role$how" spark
+        printf '%s\n' "$how" >"$dir/serve/serve.conf"
+        live -- --from v1.14.1
+        want_refused "serve.conf '$how'"
+    done
+    setup noconf spark
+    rm "$dir/serve/serve.conf"
+    live -- --from v1.14.1
+    want_refused 'no serve.conf'
+    : >"$dir/serve/serve.conf"
+    : >"$dir/serve/serve.known_hosts"
+    live -- --from v1.14.1
+    want_rc 0
+    for how in kind=installed name=local; do
+        setup "role$how" spark
+        echo "$how" >"$dir/serve/serve.conf"
+        live -- --from v1.14.1
+        want_rc 0
+    done
+}
+
+t_raw_url_is_refused() {
+    setup rawurl spark
+    live CODEO_RAW_URL=https://example.invalid/x -- --from v1.14.1
+    want_refused CODEO_RAW_URL
+    live CODEO_RAW_URL=https://example.invalid/x -- --from v1.14.1 --pool spark=dev@spark.lan
+    want_refused 'CODEO_RAW_URL with --pool'
 }
 
 t_no_workers_runs_nothing() {
@@ -283,6 +452,18 @@ t_no_workers_runs_nothing() {
     [[ -z "$(<"$dir/calls")" ]] || fail "ran: $(<"$dir/calls")"
 }
 
+# After SIGKILL the log is the only record of the restore command.
+t_rerun_keeps_the_earlier_log() {
+    setup rerun spark
+    echo 'keep me' >"$dir/run/update-live.log"
+    live -- --from v1.14.1
+    want_rc 0
+    live -- --from v1.14.1
+    want_rc 0
+    [[ "$log" == 'keep me'$'\n'* ]] || fail "the earlier log is gone: $log"
+    [[ "$(grep -c '^===== codeo update live run, ' <<<"$log")" -eq 2 ]] || fail "no header for each run: $log"
+}
+
 t_invalid_pool_line_fails() {
     setup badline spark
     echo 'broken' >>"$dir/serve/pool.conf"
@@ -295,10 +476,10 @@ t_invalid_pool_line_fails() {
 t_pool_conf_is_found_as_codeo_finds_it() {
     setup homes spark
     mkdir -p "$dir/.local/share/codeo"
-    mv "$dir/serve/pool.conf" "$dir/.local/share/codeo/pool.conf"
+    mv "$dir/serve/pool.conf" "$dir/serve/serve.conf" "$dir/.local/share/codeo/"
     live CODEO_SERVE_HOME= -- --from v1.14.1
     want_rc 0
-    mv "$dir/.local/share/codeo/pool.conf" "$dir/serve/pool.conf"
+    mv "$dir/.local/share/codeo/pool.conf" "$dir/.local/share/codeo/serve.conf" "$dir/serve/"
     live CODEO_SERVE_HOME= "CODEO_HOME=$dir/serve" -- --from v1.14.1
     want_rc 0
 }
@@ -319,6 +500,7 @@ pool_setup() {
     setup "$1"
     mkdir -p "$dir/tmp"
     printf 'other dev other.lan\n' >"$dir/serve/pool.conf"
+    rm "$dir/serve/serve.conf"
     echo 1.15.0 >"$dir/state/spark"
     echo 1.15.0 >"$dir/state/mac"
 }
@@ -344,8 +526,8 @@ t_pool_builds_a_temporary_serve_home() {
 
 t_pool_home_is_removed_after_the_restore() {
     pool_setup poolint
-    live "TMPDIR=$dir/tmp" STUB_SIGNAL=INT "STUB_SIGNAL_AT=update --host spark *" -- "${pool_args[@]}"
-    want_rc 130
+    live "TMPDIR=$dir/tmp" STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- "${pool_args[@]}"
+    want_rc 143
     want_calls "$(step spark)" 'codeo update'
     has 'restored'
     [[ "$(tail -n1 "$dir/homes")" == "$dir/tmp/"* ]] || fail "restore home: $(<"$dir/homes")"
@@ -422,6 +604,21 @@ t_no_timeout_masks_both() {
     want_tmp_empty
 }
 
+# path_without splits PATH on spaces, so a program in a directory with one is missing from the masked PATH.
+t_no_timeout_keeps_the_programs_codeo_runs() {
+    local tool
+    for tool in claude agy docker; do
+        setup "lost$tool" spark
+        mkdir -p "$dir/with space" "$dir/tmp"
+        printf '#!/usr/bin/env bash\nexit 0\n' >"$dir/with space/$tool"
+        chmod +x "$dir/with space/$tool"
+        live "TMPDIR=$dir/tmp" "PATH=$dir/with space:$dir/bin:$mirror" -- --from v1.14.1 --no-timeout
+        want_rc 1
+        has "FAIL --no-timeout: the masked PATH does not find the same $tool as"
+        [[ -z "$(<"$dir/calls")" && ! -e "$dir/sshcalls" ]] || fail "$tool: ran something"
+    done
+}
+
 # A BASH_ENV file puts gtimeout back on the PATH of every bash, codeo's included.
 t_no_timeout_still_found_changes_nothing() {
     setup stillfound spark
@@ -437,6 +634,82 @@ t_no_timeout_still_found_changes_nothing() {
     want_tmp_empty
 }
 
+# The step back goes on on the worker after the interrupted call: a restore run at once would be undone by it.
+t_restore_waits_for_a_step_back_still_running() {
+    setup late spark
+    live STUB_LATE=spark STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+    want_rc 143
+    sleep 1.5
+    [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail "spark was left on $(<"$dir/state/spark")"
+    has 'restored'
+}
+
+t_failed_step_back_is_waited_for_before_the_update() {
+    setup latefail spark
+    live STUB_LATE=spark 'STUB_FAIL=update --host spark *' -- --from v1.14.1
+    want_rc 1
+    sleep 1.5
+    [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail "spark was left on $(<"$dir/state/spark")"
+    has 'ok worker spark after: 1.15.0'
+    lacks 'FAIL restore'
+}
+
+t_worker_still_busy_or_unprobeable_is_not_restored() {
+    local how
+    for how in busy nopgrep; do
+        setup "$how" spark ubuntu
+        quick_limits
+        [[ "$how" != busy ]] || : >"$dir/busy.spark"
+        live "STUB_NOPGREP=$([[ "$how" != nopgrep ]] || echo spark)" STUB_SIGNAL=TERM \
+            "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+        want_rc 143
+        has 'FAIL worker spark'
+        has 'FAIL restore: '
+        grep -q '^FAIL restore: .*not restored: spark;.*; run: .* update$' <<<"$log" || fail "$how: $log"
+        lacks 'restored: codeo update succeeded'
+    done
+    # The same in a run that is not interrupted, where the plain update succeeds.
+    setup busyfail spark
+    quick_limits
+    : >"$dir/busy.spark"
+    live 'STUB_FAIL=update --host spark *' -- --from v1.14.1
+    want_rc 1
+    grep -q '^FAIL restore: .*not restored: spark;.*; run: .* update$' <<<"$log" || fail "normal path: $log"
+}
+
+t_restore_reads_every_version_again() {
+    setup stuckrestore spark ubuntu
+    echo 1.14.1 >"$dir/state/ubuntu"
+    live STUB_STUCK=ubuntu STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+    want_rc 143
+    has 'ok worker spark restored: 1.15.0'
+    has 'FAIL worker ubuntu restored: codeo 1.14.1, expected 1.15.0'
+    grep -q '^FAIL restore: .*not restored: ubuntu;.*; run: .* update$' <<<"$log" || fail "$log"
+    lacks 'restored: codeo update succeeded'
+}
+
+# The probe runs for real here: it finds a process such as a worker's update, through bash, and not itself. The
+# release is one no other run on this machine names.
+t_probe_finds_a_running_step_back_and_not_itself() {
+    setup probe spark
+    quick_limits
+    local v="v9.$$.$RANDOM" decoy
+    echo 'sleep 30; :' >"$dir/codeo"
+    bash "$dir/codeo" --project codeo update --version "$v" -q &
+    decoy=$!
+    live STUB_REAL_PROBE=1 'STUB_FAIL=update --host spark *' -- --from "$v"
+    has 'FAIL worker spark: still runs'
+    pkill -P "$decoy" 2>/dev/null || true
+    kill "$decoy" 2>/dev/null || true
+    wait "$decoy" 2>/dev/null || true
+    echo 1.15.0 >"$dir/state/spark"
+    rm "$dir/run/update-live.log"
+    live STUB_REAL_PROBE=1 'STUB_FAIL=update --host spark *' -- --from "$v"
+    lacks 'still runs update'
+    lacks 'cannot be probed'
+    lacks 'FAIL restore'
+}
+
 cases=(
     t_clean_run_calls_in_order_and_logs
     t_ssh_uses_the_options_codeo_uses
@@ -447,12 +720,20 @@ cases=(
     t_failing_worker_does_not_stop_the_others
     t_failed_update_restores_and_names_the_command
     t_interrupted_run_restores
+    t_more_signals_do_not_stop_the_restore
     t_broken_stdout_pipe_still_restores
     t_restore_command_is_logged_before_the_step_back
     t_failed_after_check_gives_the_restore_command
+    t_restore_command_is_quoted_and_absolute
     t_step_back_that_does_nothing_fails
+    t_version_is_read_with_the_workers_path
+    t_version_read_has_a_time_limit
     t_usage_errors_run_nothing
+    t_oldest_release_that_can_update_is_accepted
     t_no_workers_runs_nothing
+    t_only_a_controller_runs_without_pool
+    t_raw_url_is_refused
+    t_rerun_keeps_the_earlier_log
     t_invalid_pool_line_fails
     t_pool_conf_is_found_as_codeo_finds_it
     t_out_names_the_log_and_no_environment_is_logged
@@ -462,7 +743,13 @@ cases=(
     t_bad_pool_options_run_nothing
     t_log_names_bash_and_time_limit
     t_no_timeout_masks_both
+    t_no_timeout_keeps_the_programs_codeo_runs
     t_no_timeout_still_found_changes_nothing
+    t_restore_waits_for_a_step_back_still_running
+    t_failed_step_back_is_waited_for_before_the_update
+    t_worker_still_busy_or_unprobeable_is_not_restored
+    t_restore_reads_every_version_again
+    t_probe_finds_a_running_step_back_and_not_itself
 )
 
 for current in "${cases[@]}"; do
