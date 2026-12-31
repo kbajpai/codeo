@@ -5,11 +5,11 @@
 | Issue | https://github.com/kbajpai/codeo/issues/745 |
 | Branch | `feat/745-feat-update-update-pool-workers` |
 | Owner | kbajpai |
-| Updated | 2026-12-30 |
+| Updated | 2026-12-31 |
 
 ## Where this stands
 
-Approved and written at `docs/plans/2026-12-30-update-pool-workers-745.md`, unstaged for the engineer to commit. No overlap and no lock. Next: `/codeo:implement`.
+Sent back by `qc.md` round 2 (F16). Round 2 of the plan waits on Q6 and Q7; the assumptions for it are in `## Notes`.
 
 ## Questions
 
@@ -70,6 +70,27 @@ The failure wins: exit `1` (pick accepted, 2026-12-30).
 **Answer:**
 One line per worker plus a summary line (pick accepted, 2026-12-30).
 
+### Q6 — On a controller, what happens when a `pool.conf` line is invalid, or the file cannot be read?
+
+**Why it matters:** round 1 assumed such a line is skipped with a note, and you accepted that. QC found the result (`qc.md` F2): the worker on that line is not updated, the run exits 0, and under `-q` nothing is printed at all. The exit status then says the pool is on one release when it is not.
+
+**Options:**
+- *Count it as a failed worker* (recommended): the controller names the bad line (its number and first word) on stderr, under `-q` too, still updates the valid workers, and exits 1. An unreadable `pool.conf` is one failure with exit 1. `--check` treats both the same way, and the failure beats 100.
+- *Keep skipping:* as today, but the note names the line. Exit 0, silent under `-q`.
+
+**Answer:**
+
+### Q7 — How should the controller deal with a worker that stops answering after it has connected?
+
+**Why it matters:** the 300 s limit needs `timeout` or `gtimeout`, and a stock Mac has neither (`qc.md` F7). On a Mac controller, a worker that goes to sleep or loses its network in the middle of an update holds the run forever: later workers are never reached and no exit status comes back. Round 1 fixed the SSH options verbatim, so adding one is your call.
+
+**Options:**
+- *Keepalive, and a limit that needs no extra program* (recommended): add `-o ServerAliveInterval=30 -o ServerAliveCountMax=3` to every worker `ssh`, so a dead connection ends after about 90 s and is reported as `connection lost`. Where neither `timeout` nor `gtimeout` exists, the 300 s limit is kept by a small watchdog in bash, the one `codeo-pool.sh` already has (`bounded`). The version probe behind the `--host local` hint gets a 20 s limit. A BusyBox `timeout`, which has no `--foreground`, is used without that flag (`qc.md` F15).
+- *Keepalive only:* the two SSH options and nothing else. A worker that is reachable but whose update hangs still blocks a Mac controller.
+- *Leave it:* documented as "unlimited with neither", as today.
+
+**Answer:**
+
 ## Notes
 
 Assumed unless you object, each recorded as a decision in the plan:
@@ -83,6 +104,17 @@ Assumed unless you object, each recorded as a decision in the plan:
 - A worker whose `codeo` is too old to have `update --version`, or has no `codeo` on its non-interactive `PATH`, is reported as a failed worker with the error it printed.
 - No wiki module is configured, so no wiki page is named.
 - 2026-12-30 — engineer accepted every assumption above. Added: the remote command puts `$HOME/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` on the worker's `PATH`, so a macOS worker (`studio.lan`) finds `codeo`, Homebrew bash 4.3+ and `flock` under non-interactive SSH.
+
+Round 2 (send-back from `qc.md` round 2), assumed unless you object:
+
+- F16, the blocking finding: codeo v1.9.0 and v1.10.0 choose a project before `update` runs, so a worker on either whose default or only registered project is not codeo refuses `update --version`. The controller already reads the worker's version, so for a worker on v1.9.x or v1.10.x it sends `codeo --project codeo update …`. Checked against each release's own script: that works on v1.9.0 and later, v1.8.0 and earlier reject `--project` and do not need it, and v1.11.0 and later do not need it either. Rejected: sending it to every worker (older ones fail on it); telling the engineer to update such workers by hand (the first criterion says they end on the release).
+- `--cli-only` with a worker older than v1.6.0, which does not know the option (F9): that worker fails before anything is sent, with the reason `its codeo v<x> has no --cli-only; update it without --cli-only`.
+- Worker lines and summary (F8): a worker already on the tag prints `w1: v1.0.14, no version change`, since any file that differed was refreshed. The summary counts both kinds: `2 workers: 1 updated, 1 unchanged`.
+- The hint after `--host local` (F11, F23): workers on another version are listed as `on another version than v<x>`, and the advice is `run codeo update --host <name> to update one`. Where a controller cannot update workers (an adopted project's command, `CODEO_RAW_URL`), it reads `run codeo update on each`.
+- A controller running an adopted project's command (F13) prints that same hint after a plain update, as it did before this change.
+- The implement-owned findings from `qc.md` round 2 (F17 to F22) become one task, so the next QC pass sees them fixed: the control-character filter loops until nothing changes; the exit 130/143 help text covers the worker phase; under `--check` one bad `serve.conf` value means no settings are passed, as in a real update; the last `path=` line wins again when `codeo serve env` is read; `docs/updating.md` says a worker's stderr is shown; the remote command exports `GIT_OPTIONAL_LOCKS=0`, and the docs say exactly what `--check` leaves untouched.
+- The footprint gains `docs/quickstart.md`, `tests/codeo-help.test.sh` and `tests/env-allow.tsv` (F3).
+- The plan file is amended in place with a round 2 section. Nothing is tried on a real worker or a Mac here; the plan says so.
 
 ## Outcome
 
@@ -111,3 +143,4 @@ sequenced: none
 - 2026-12-30 — Q1-Q5 raised · cost: codeo 1.14.1 · 2m · fable-5-2 96k in + 632k cached / 9k out · time: model 1m30s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
 - 2026-12-30 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 151k in + 1.2M cached / 23k out · time: model 4m06s · tools 0m06s · network 0m03s · engineer 1m33s · idle 0m00s · wall 5m48s · on linux-x86_64
 - 2026-12-30 — planned: docs/plans/2026-12-30-update-pool-workers-745.md · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 165k in + 1.7M cached / 25k out · time: model 4m26s · tools 0m08s · network 0m07s · engineer 1m47s · idle 0m00s · wall 6m28s · on linux-x86_64
+- 2026-12-31 — Q6-Q7 raised (send-back from qc.md round 2) · cost: codeo 1.14.1 · 2m · fable-5-2 266k in + 569k cached / 8k out · time: model 1m28s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m44s · on linux-x86_64
