@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Sent back by `qc.md` round 2 (F16). Round 2 of the plan waits on Q6 and Q7; the assumptions for it are in `## Notes`.
+Sent back by `qc.md` round 2 (F16). Q6 and Q7 answered; the round 2 draft (`plan-draft.md`, not committed) awaits approval.
 
 ## Questions
 
@@ -79,6 +79,7 @@ One line per worker plus a summary line (pick accepted, 2026-12-30).
 - *Keep skipping:* as today, but the note names the line. Exit 0, silent under `-q`.
 
 **Answer:**
+Count it as a failed worker and exit 1 (recommended pick accepted, engineer, in the conversation, 2026-12-31).
 
 ### Q7 — How should the controller deal with a worker that stops answering after it has connected?
 
@@ -90,6 +91,7 @@ One line per worker plus a summary line (pick accepted, 2026-12-30).
 - *Leave it:* documented as "unlimited with neither", as today.
 
 **Answer:**
+Keepalive plus a 300 s bash watchdog where `timeout` is absent (recommended pick accepted, 2026-12-31). Engineer added: the watchdog cleans up its child timer and process when the ssh finishes. The assumptions in `## Notes` are accepted.
 
 ## Notes
 
@@ -144,3 +146,4 @@ sequenced: none
 - 2026-12-30 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 151k in + 1.2M cached / 23k out · time: model 4m06s · tools 0m06s · network 0m03s · engineer 1m33s · idle 0m00s · wall 5m48s · on linux-x86_64
 - 2026-12-30 — planned: docs/plans/2026-12-30-update-pool-workers-745.md · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 165k in + 1.7M cached / 25k out · time: model 4m26s · tools 0m08s · network 0m07s · engineer 1m47s · idle 0m00s · wall 6m28s · on linux-x86_64
 - 2026-12-31 — Q6-Q7 raised (send-back from qc.md round 2) · cost: codeo 1.14.1 · 2m · fable-5-2 266k in + 569k cached / 8k out · time: model 1m28s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m44s · on linux-x86_64
+- 2026-12-31 — Q6-Q7 answered, round 2 draft presented · cost: codeo 1.14.1 · 12m · fable-5-2 271k in + 855k cached / 9k out · sonnet-5-6 46k in + 851k cached / 11k out · time: model 2m45s · tools 0m16s · network 0m05s · engineer 9m08s · idle 0m00s · wall 12m14s · on linux-x86_64
