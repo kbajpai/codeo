@@ -313,6 +313,94 @@ t_host_usage_errors() {
     grep -qF "bad host name 'Bad Name'" <<<"$cm_err" || fail "bad name: $cm_err"
 }
 
+t_check_asks_workers_about_the_latest_release() {
+    pool_setup "$current"
+    echo 100 >"$cm_dir/rc_10.0.0.2"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF 'codeo update --version v1.0.14 -q --check' "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    grep -qxF 'w1: codeo v1.0.10 → v1.0.14 (would update)' <<<"$cm_out" || fail "line: $cm_out"
+    grep -qxF 'w2: already v1.0.14' <<<"$cm_out" || fail "w2 line: $cm_out"
+    grep -qxF '1 of 2 workers would change' <<<"$cm_out" || fail "summary: $cm_out"
+    cmp -s "$script" "$cm_dir/inst/codeo" || fail "--check wrote"
+    [[ "$(worker_versions)" == "1.0.10 1.0.10" ]] || fail "a worker changed: $(worker_versions)"
+}
+
+t_check_names_a_same_version_worker_that_would_change() {
+    pool_setup "$current"
+    echo 1.0.14 >"$cm_dir/ver_10.0.0.2"
+    echo 100 >"$cm_dir/rc_10.0.0.2"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'w1: v1.0.14, files, plugin or home checkout would change' <<<"$cm_out" || fail "line: $cm_out"
+}
+
+# current_controller: update this machine alone, so that --check finds nothing to change on it, with both
+# workers at the release.
+current_controller() {
+    pool_setup "$1"
+    cp "$script" "$cm_dir/body_codeo"
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "$1 setup: exit $cm_status: $cm_err"
+    echo 1.0.14 >"$cm_dir/ver_10.0.0.2"
+    echo 1.0.14 >"$cm_dir/ver_10.0.0.3"
+}
+
+t_check_exits_0_when_nothing_would_change() {
+    current_controller "$current"
+    cm_run update --check
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_out $cm_err"
+    grep -qxF 'w1: already v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
+    grep -qxF '0 of 2 workers would change' <<<"$cm_out" || fail "summary: $cm_out"
+}
+
+t_check_exits_100_for_a_worker_alone() {
+    current_controller "$current"
+    echo 100 >"$cm_dir/rc_10.0.0.3"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_out $cm_err"
+    grep -qF 'codeo is already the newest version' <<<"$cm_out" || fail "controller not current: $cm_out"
+}
+
+t_check_failure_beats_would_change() {
+    pool_setup "$current"
+    touch "$cm_dir/down_10.0.0.2"
+    echo 100 >"$cm_dir/rc_10.0.0.3"
+    cm_run update --check
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    grep -qxF 'w1: failed: could not connect' <<<"$cm_err" || fail "w1 line: $cm_err"
+    grep -qxF '1 of 2 workers would change; failed: w1' <<<"$cm_err" || fail "summary: $cm_err"
+}
+
+t_check_host_worker() {
+    local rc
+    for rc in 100 0; do
+        pool_setup "$current-$rc"
+        echo "$rc" >"$cm_dir/rc_10.0.0.2"
+        cm_run update --check --host w1
+        [[ "$cm_status" -eq "$rc" ]] || fail "exit $cm_status, want $rc: $cm_err"
+        grep -qF "codeo update --version v$installed -q --check" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+        ! grep -qF '10.0.0.3' "$cm_dir/ssh_calls" || fail "w2 was asked"
+        ! grep -q 'workers would change' <<<"$cm_out" || fail "a summary was printed: $cm_out"
+    done
+}
+
+t_pool_update_reads_the_version_line_not_a_build_banner() {
+    pool_setup "$current"
+    echo 'codeo build host' >"$cm_dir/banner_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
+}
+
+t_pool_update_passes_path_and_docker_config_from_serve_env() {
+    pool_setup "$current"
+    printf 'path=/opt/tools/bin\ndocker_config=/home/eng/.docker-pool\n' >"$cm_dir/env_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF 'PATH=/opt/tools/bin:$PATH DOCKER_CONFIG=/home/eng/.docker-pool CODEO_UPDATE_REMOTE=1 codeo update' "$cm_dir/ssh_calls" || fail "settings not passed: $(cat "$cm_dir/ssh_calls")"
+}
+
 cases=(
     t_pool_update_brings_both_workers_to_the_release
     t_pool_update_says_a_current_worker_is_current
@@ -335,6 +423,14 @@ cases=(
     t_host_local_hint_reads_the_version_line_not_a_banner
     t_host_refusals_change_nothing
     t_host_usage_errors
+    t_check_asks_workers_about_the_latest_release
+    t_check_names_a_same_version_worker_that_would_change
+    t_check_exits_0_when_nothing_would_change
+    t_check_exits_100_for_a_worker_alone
+    t_check_failure_beats_would_change
+    t_check_host_worker
+    t_pool_update_reads_the_version_line_not_a_build_banner
+    t_pool_update_passes_path_and_docker_config_from_serve_env
 )
 for current in "${cases[@]}"; do
     "$current"

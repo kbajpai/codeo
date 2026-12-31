@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 296
+# codeo-template: 297
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5885,7 +5885,7 @@ upd_printable() {
 # without a leading v, else nothing. Any other line (a login banner) is ignored.
 upd_version_of() {
     local v
-    v=$(sed -n 's/^codeo v\{0,1\}\([0-9A-Za-z._+-]\{1,\}\).*/\1/p' <<<"$1")
+    v=$(sed -n 's/^codeo v\{0,1\}\([0-9][0-9A-Za-z._+-]*\).*/\1/p' <<<"$1")
     printf '%s' "${v%%$'\n'*}"
 }
 
@@ -5905,11 +5905,17 @@ upd_worker() {
         upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >/dev/null 2>"$errf" || rc=$?
         if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
             upd_worker_state=would
+            if [[ "v$old" == "$tag" ]]; then
+                upd_say "$name: $tag, files, plugin or home checkout would change"
+            else
+                upd_say "$name: codeo v${old:-?} → $tag (would update)"
+            fi
             return 0
         fi
     fi
     if [[ "$rc" -eq 0 ]]; then
-        if [[ "v$old" == "$tag" ]]; then
+        # Under --check, status 0 says nothing differs, whatever version line the worker printed.
+        if [[ -n "$upd_check" || "v$old" == "$tag" ]]; then
             upd_worker_state=current
             upd_say "$name: already $tag"
         else
@@ -5931,24 +5937,29 @@ upd_worker() {
 }
 
 # upd_workers <tag> <entries>: upd_worker for each line of upd_pool_entries, one at a time in pool.conf order; set
-# upd_workers_failed and upd_workers_would (0 or 1) and, for more than one worker, print a summary (not under
-# --check).
+# upd_workers_failed and upd_workers_would (0 or 1) and, for more than one worker, print a summary of the workers
+# updated, or under --check of those that would change.
 upd_workers() {
-    local tag=$1 name user address port total=0
+    local tag=$1 name user address port total=0 would=0 summary
     local -a failed=()
     while read -r name user address port; do
         total=$((total + 1))
         upd_worker "$name" "$user" "$address" "$port" "$tag"
         case "$upd_worker_state" in
             failed) failed+=("$name") upd_workers_failed=1 ;;
-            would) upd_workers_would=1 ;;
+            would) would=$((would + 1)) upd_workers_would=1 ;;
         esac
     done <<<"$2"
-    [[ "$total" -gt 1 && -z "$upd_check" ]] || return 0
-    if ((${#failed[@]} > 0)); then
-        echo "$((total - ${#failed[@]})) of $total workers updated; failed: $(upd_join "${failed[@]}")" >&2 || true
+    [[ "$total" -gt 1 ]] || return 0
+    if [[ -n "$upd_check" ]]; then
+        summary="$would of $total workers would change"
     else
-        upd_say "$total of $total workers updated"
+        summary="$((total - ${#failed[@]})) of $total workers updated"
+    fi
+    if ((${#failed[@]} > 0)); then
+        echo "$summary; failed: $(upd_join "${failed[@]}")" >&2 || true
+    else
+        upd_say "$summary"
     fi
 }
 
