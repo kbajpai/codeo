@@ -417,6 +417,22 @@ team RBAC refusal.
    project's invariants and the code review all belong to `/codeo:qc` — running them here would
    duplicate its work and, worse, let the skill that wrote the code grade it.
 
+6a. **Run the fast mechanical pre-flight (before step 8).** Before writing `implement.md`'s
+    `## Outcome` and handing off to `/codeo:qc`, run these fast (<5 s), non-grading structural
+    checks from the project root and fix any mechanical gap within this skill's scope (never
+    editing another skill's dossier, never editing `plan.md`, and never running full test suites
+    or grading acceptance criteria — `implement-09` still holds):
+    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/dossier-check.sh" ".codeo/<N>"` — fix any formatting or
+      `## Log` drift in `.codeo/<N>/implement.md` (report drift in earlier skills' dossiers without
+      editing them).
+    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlap.sh" --outside <N>` — revert any unintended edit
+      outside `plan.md`'s footprint, or note any genuine footprint gap in `implement.md`'s
+      `## Outcome` so `/codeo:qc` and `/codeo:plan` see it upfront.
+    - When this branch touches `templates/containers/**` or `.devcontainer/**`, run
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/containers.sh" --check` (when the project manages
+      container templates) — if a container template was modified without stamping or syncing its
+      checked-in copy, stamp and sync it before handing off.
+
 7. **Don't claim the tasks are done on your own say-so.**
    `superpowers:verification-before-completion` applies to what this skill asserts — that the
    plan's tasks were dispatched and the tree builds — not to the change's quality. Evidence before

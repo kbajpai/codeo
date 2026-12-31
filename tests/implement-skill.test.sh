@@ -182,6 +182,14 @@ must_contain 'implement confirm-live only on the engineer'\''s words' '--confirm
 
 must_contain 'implement skill names where a hosted session records the override its lease verbs need' 'In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.'
 
+# Step 6a (#750): fast mechanical pre-flight before step 8, preserving implement-09.
+must_contain 'implement step 6a runs dossier-check.sh' 'scripts/dossier-check.sh" ".codeo/<N>"'
+must_contain 'implement step 6a runs overlap.sh --outside' 'scripts/overlap.sh" --outside <N>'
+must_contain 'implement step 6a checks container templates conditionally' 'scripts/containers.sh" --check'
+must_contain 'implement step 6a preserves implement-09' 'implement-09` still holds'
+must_precede 'implement step 6a sits after build and before step 8' '6. **Confirm it builds' '6a. **Run the fast mechanical pre-flight'
+must_precede 'implement step 6a sits before step 8 Outcome' '6a. **Run the fast mechanical pre-flight' '8. **Write `implement.md`'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

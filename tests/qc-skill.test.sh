@@ -321,6 +321,10 @@ must_contain 'qc no Behind line when the branch already contained base' 'already
 
 must_contain 'qc skill names where a hosted session records the override its lease verbs need' 'In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.'
 
+# Step 7 (#750): reviewer suite-contention guard.
+in_step7 'qc step 7 forbids independent reviewer from running full tests/run.sh concurrently' 'not** to run the full test suite (`tests/run.sh`'
+in_step7 'qc step 7 limits reviewer to diff, criteria, invariants, and targeted checks' 'targeted single-file or read-only'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

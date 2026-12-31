@@ -320,7 +320,11 @@ team RBAC refusal.
      other dossier. A reviewer handed the implementer's account of the change grades the account.
 
    Tell it to find defects, and documentation that says something untrue, not matters of style.
-   This is an independent opinion on the same diff, not a re-run of steps 3-6. The review skill's
+   This is an independent opinion on the same diff, not a re-run of steps 3-6. Explicitly instruct
+   the independent reviewer **not** to run the full test suite (`tests/run.sh` or any full
+   configured suite test command) concurrently while step 4 is running — keep the reviewer focused
+   on the diff, acceptance criteria, invariants, and at most targeted single-file or read-only
+   checks, so it never doubles worker contention or induces suite timeouts. The review skill's
    *Act on feedback* section does not apply here: its findings go to step 8 for classification,
    nothing is fixed, and a finding the engineer would reject is recorded with the evidence, not
    argued.
