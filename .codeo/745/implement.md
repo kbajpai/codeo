@@ -22,6 +22,8 @@ None.
 - 2026-12-31 — deferred minor findings from round 3: an adopted project's controller never fails, and `--check` says nothing, on a bad `pool.conf` line; no hint after a plain update under `CODEO_RAW_URL`; `--host` with an unreadable `pool.conf` also says "no such host"; no test for no-ssh with a bad line or for the version-match boundaries; the watchdog's INT trap has no effect (its parent stops it with TERM); SIGQUIT is not handled in `upd_bounded`; SIGTERM sent only to the controller's process waits for the current call; `docs/updating.md` has one comma splice in "Each worker gets one line"; the test fixture now passes `LC_ALL` through.
 - 2026-12-31 — nothing was tried against a real worker or macOS bash 3.2; the tests stub `ssh`.
 
+- 2026-12-31 — two more deferred minors from round 3: `docs/updating.md` says an invalid `pool.conf` line is named `line 3` in the summary, which holds only with more than one entry; `codeo help update` says `--check` writes nothing, although git may refresh its index cache.
+
 ## Outcome
 
 Built, as `docs/plans/2026-12-30-update-pool-workers-745.md` describes (commits `bb669217`..`3344d5a0`):
