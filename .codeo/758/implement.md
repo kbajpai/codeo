@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Both tasks are built, reviewed and committed. No environment, so no deployment. Next: `/codeo:qc`.
+Round 2 (Task 3) is built, reviewed and committed. No environment, so no deployment. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -62,6 +62,31 @@ Deviations from the plan:
 
 Overlap: #757 as answered in Q1. `overlap.sh` now also prints `759` `glob:changelog.d/759.md`, only because the footprint says `changelog.d/**`; this branch writes `changelog.d/758.md` alone.
 
+### Round 2
+
+2026-12-31
+(after plan.md round 2)
+
+Built Task 3, which answers qc.md round 1:
+
+- F1: the kept stderr descriptor exists only around the worker calls, and the call's job closes its copy before `ssh` starts (`ae5faf06`). The later-work note above about children inheriting it is covered by this and needs no issue.
+- F2: the sentence in `docs/updating.md` is limited to the machine the check runs on (`ae5faf06`).
+- A race the branch review found: a signal between closing the descriptor and emptying its variable skipped cleanup. `upd_err_drop` now empties it first (`d122a976`). No test: the window cannot be hit on purpose.
+
+`changelog.d/758.md` is unchanged.
+
+Build: every configured suite's `build` is `true`; `containers.sh --check` shows no drift.
+
+Tests run while building: `tests/run.sh` passed at `ae5faf06` (`all cases passed`; the F29 case did not fail). At `d122a976` only the `codeo-command-update-2` and `-3` test files, `tools/shellcheck.sh` and `containers.sh --check` were run. The `mac` suite was not run.
+
+Deviations:
+
+- The new test redirects stderr with its own `exec 2> >(…)` line. The plan's form, a redirect on the `exec`ed command, leaves the pipe on a second descriptor (bash 5.3), so the case failed with any code.
+- The pipe iteration of `t_interrupt_shows_a_cleanup_error` keeps the old form, as the plan gave it, so its held-pipe check says nothing about the kept descriptor; the new case covers that.
+- No test fails if the `upd_err_drop` calls are removed.
+- `superpowers:receiving-code-review` was not invoked for this send-back.
+
 ## Log
 
 - 2026-12-31 — implemented: Tasks 1-2, 90046786..bd9072f6 · cost: codeo 1.15.0 · 33m · sonnet-5-6 522k in + 10.5M cached / 64k out · time: model 31m52s · tools 0m07s · network 0m07s · engineer 0m31s · idle 0m00s · wall 32m37s · on linux-x86_64
+- 2026-12-31 — implemented (round 2): Task 3, ae5faf06..d122a976 · cost: codeo 1.15.0 · 29m · sonnet-5-6 453k in + 5.3M cached / 40k out · time: model 28m35s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m49s · on wsl2-x86_64
