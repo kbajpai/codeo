@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 324
+# codeo-template: 325
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5294,7 +5294,7 @@ cmd_rm() {
 
 # upd_tmp and upd_new: what cmd_update's cleanup removes. upd_err_fd: the run's own stderr, kept so that upd_cleanup
 # can report under a redirect (a worker call's 2>/dev/null is still in effect when an INT or TERM trap exits).
-# It stays empty when the run starts with stderr closed: the exec would fail there and end the run.
+# It is open only between upd_err_keep and upd_err_drop, and stays empty when the run has no stderr.
 upd_tmp=""
 upd_new=""
 upd_err_fd=""
@@ -5303,6 +5303,18 @@ upd_cleanup() {
     prog_spin_stop
     [[ -z "$upd_tmp" ]] || rm -rf "$upd_tmp"
     [[ -z "$upd_new" ]] || rm -f "$upd_new"
+}
+
+# upd_err_keep / upd_err_drop: open and close upd_err_fd around the worker calls. It is not kept for the whole run: a
+# process that outlives the run (git's detached maintenance after a home sync, an ssh control master) would hold the
+# caller's stderr pipe open through it.
+upd_err_keep() {
+    [[ -z "$upd_err_fd" ]] || return 0
+    if true >&2; then exec {upd_err_fd}>&2; fi
+}
+upd_err_drop() {
+    [[ -z "$upd_err_fd" ]] || exec {upd_err_fd}>&-
+    upd_err_fd=""
 }
 
 # upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
@@ -6008,7 +6020,10 @@ upd_bounded() {
 # external command SIGINT and SIGQUIT get their defaults back first: they reach ssh and timeout as they would in the
 # foreground, and it replaces the job's shell, so that a kill of the job reaches it. upd_bounded keeps them ignored and
 # is stopped by the run's TERM alone: bash 3.2 can crash in a job that takes Ctrl-C itself, leaving ssh running.
+# It closes its copy of upd_err_fd first, so that neither the command nor anything it leaves behind holds the run's
+# stderr.
 upd_remote_job() {
+    [[ -z "$upd_err_fd" ]] || exec {upd_err_fd}>&-
     [[ "$1" != upd_bounded ]] || "$@"
     trap - INT QUIT
     exec "$@"
@@ -6220,6 +6235,7 @@ upd_worker() {
 upd_workers() {
     local tag=$1 name user address port total=0 updated=0 unchanged=0 would=0 summary
     local -a failed=()
+    upd_err_keep
     while read -r name user address port; do
         total=$((total + 1))
         if [[ "$name" == '!' ]]; then
@@ -6235,6 +6251,7 @@ upd_workers() {
             would) would=$((would + 1)) upd_workers_would=1 ;;
         esac
     done <<<"$2"
+    upd_err_drop
     [[ "$total" -gt 1 ]] || return 0
     if [[ -n "$upd_check" ]]; then
         summary="$would of $total workers would change"
@@ -6262,7 +6279,6 @@ upd_host_run() {
     command -v ssh >/dev/null 2>&1 ||
         die "ssh is not installed; pool workers $([[ -n "$upd_check" ]] && echo "would not be" || echo "were not") updated"
     upd_color_resolve
-    if true >&2; then exec {upd_err_fd}>&2; fi
     trap upd_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -6326,6 +6342,7 @@ upd_drift_summary() {
             advice="run codeo update --host <name> to update one"
         entries=$(upd_pool_entries)
         [[ -n "$entries" ]] || return 0
+        upd_err_keep
         while read -r wname wuser waddr wport; do
             if [[ "$wname" == '!' ]]; then
                 upd_note "$(upd_bad_pool "$wuser" "$waddr")"
@@ -6339,6 +6356,7 @@ upd_drift_summary() {
                 upd_note "could not check pool worker $wname"
             fi
         done <<<"$entries"
+        upd_err_drop
         if ((${#behind[@]} > 0)); then
             upd_say "codeo: pool worker(s) on another version than v$want: $(upd_join "${behind[@]}"); $advice"
         fi
@@ -6714,7 +6732,6 @@ cmd_update() {
     dir=$(script_home)
     SECONDS=0
     upd_color_resolve
-    if true >&2; then exec {upd_err_fd}>&2; fi
     trap upd_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM

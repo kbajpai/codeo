@@ -916,11 +916,19 @@ STUB
                 fi
                 ! grep -q '10\.0\.0\.3' "$cm_dir/ssh_calls" || fail "$sig '$spec': the run went on to w2"
                 left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+                # The >(...) that writes piped_end is in the run's process group and may not have been reaped yet.
+                i=0
+                while [[ "$via" == pipe && -n "$left" ]] && ((i < 10)); do
+                    sleep 0.1
+                    i=$((i + 1))
+                    left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+                done
                 [[ -z "$left" ]] || fail "$sig '$spec': left behind: $left"
                 kill -KILL -- "-$run_pid" 2>/dev/null || true
             done
         done
     done
+    cm_tmp=""
 }
 
 # Keeping stderr for cleanup must not stop a run that has none. The wrapper closes it and sources codeo: "2>&-" on
@@ -938,6 +946,47 @@ t_closed_stderr_does_not_stop_the_run() {
         [[ "$args" == update ]] || want="1.15.0 1.0.10"
         [[ "$(worker_versions)" == "$want" ]] || fail "'$args': versions: $(worker_versions)"
     done
+}
+
+# A process that outlives the run, left behind by the home sync (git's detached maintenance) or by a worker call (an
+# ssh control master), must not hold the caller's stderr pipe open through the descriptor kept for cleanup (#758).
+t_no_child_holds_stderr_after_the_run() {
+    local from i pid
+    for from in sync ssh; do
+        pool_setup "$current-$from"
+        cm_tmp="$cm_dir/tmp"
+        mkdir -p "$cm_tmp"
+        # Redirected by an exec of its own: on the command's line, bash would leave it the >(...) pipe on a second descriptor.
+        printf '#!/bin/bash\nexec 2> >(cat >"%s/piped_err"; : >"%s/piped_end")\nexec "${BASH}" "%s/inst/codeo" "$@"\n' \
+            "$cm_dir" "$cm_dir" "$cm_dir" >"$cm_dir/run"
+        cm_script="$cm_dir/run"
+        if [[ "$from" == sync ]]; then
+            mkdir -p "$cm_dir/clone/.devcontainer/scripts"
+            printf '#!/bin/bash\nsleep 20 </dev/null >/dev/null 2>&1 &\necho $! >>"%s/linger_pids"\n' "$cm_dir" \
+                >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+            CODEO_HOME_CLONE="$cm_dir/clone" cm_run update
+        else
+            mv "$cm_dir/bin/ssh" "$cm_dir/bin/ssh.real"
+            printf '#!/bin/bash\nsleep 20 </dev/null >/dev/null 2>&1 &\necho $! >>"%s/linger_pids"\nexec "%s/bin/ssh.real" "$@"\n' \
+                "$cm_dir" "$cm_dir" >"$cm_dir/bin/ssh"
+            chmod +x "$cm_dir/bin/ssh"
+            cm_run update
+        fi
+        [[ "$cm_status" == 0 ]] || fail "$from: exit $cm_status: $cm_out"
+        [[ -s "$cm_dir/linger_pids" ]] || fail "$from: nothing was left behind"
+        i=0
+        while [[ ! -e "$cm_dir/piped_end" ]] && ((i < 30)); do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        [[ -e "$cm_dir/piped_end" ]] || fail "$from: a process left behind holds the stderr pipe"
+        kill -0 "$(tail -n 1 "$cm_dir/linger_pids")" 2>/dev/null || fail "$from: the process left behind had already ended"
+        [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "$from: versions: $(worker_versions)"
+        while read -r pid; do
+            kill "$pid" 2>/dev/null || true
+        done <"$cm_dir/linger_pids"
+    done
+    cm_tmp=""
 }
 
 # bash 4.3 and 4.4 lose a signal sent to a job that has not yet reset the run's traps, and any child can be slow or
@@ -1078,6 +1127,7 @@ cases=(
     t_signal_stops_the_worker_call_at_once
     t_interrupt_shows_a_cleanup_error
     t_closed_stderr_does_not_stop_the_run
+    t_no_child_holds_stderr_after_the_run
     t_a_missed_signal_still_stops_the_run
     t_timeout_without_foreground_still_limits_a_worker
     t_hint_probe_has_a_short_limit
