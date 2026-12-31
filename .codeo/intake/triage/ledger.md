@@ -1611,3 +1611,28 @@
 | `scan:734` | every item decided | scanned | 2026-12-30 |
 | `scan:735` | every item decided | scanned | 2026-12-30 |
 | `issue:745` | Filed 2026-12-30, update pool workers from the controller, board Status Backlog | ready | 2026-12-30 |
+| `implement:733:other-spinner-stops` | Other spinner stops still use kill then wait | filed #746 | 2026-12-31 |
+| `implement:733:unguarded-read-ticks` | Unguarded read -t ticks on <(:) | filed #746 | 2026-12-31 |
+| `qc:733:F6` | Comment and changelog name only Bash 5.2 | filed #746 | 2026-12-31 |
+| `qc:739:sighup-ignored-test` | Gate test fails when the parent shell ignores SIGHUP | filed #747 | 2026-12-31 |
+| `qc:739:doctor-3-contention` | doctor-3 test timed out under two full runs at once | dismissed — as suggested: the timeout needs no work of its own | 2026-12-31 |
+| `qc:733:F2` | Without pgrep a sleep can outlive the stop by one tick | dismissed — as suggested: the plan accepts it | 2026-12-31 |
+| `qc:733:F8` | A killed caller can leave a stopped spinner | dismissed — as suggested: current callers trap INT and TERM | 2026-12-31 |
+| `qc:733:F5` | Spinner test exits before its own failure message | dismissed — as suggested: it cannot pass falsely | 2026-12-31 |
+| `qc:733:F7` | Spinner tick test has no watchdog | dismissed — as suggested: the runner has a per-file limit | 2026-12-31 |
+| `implement:733:tmpdir-refused-open-test` | Refused-open test breaks on a TMPDIR with spaces | dismissed — as suggested: unusual setup | 2026-12-31 |
+| `qc:739:F1` | git-env test assumes an absolute TMPDIR | dismissed — as suggested: unusual setup | 2026-12-31 |
+| `qc:739:F2` | git-env regression case has loose redirect and cd guard | dismissed — as suggested: minor | 2026-12-31 |
+| `qc:739:F3` | release-runner test does not check bare 901 | dismissed — as suggested: nothing today | 2026-12-31 |
+| `qc:739:F4` | 739 plan wording drifts from the code | dismissed — as suggested: finished plan | 2026-12-31 |
+| `qc:740:F1` | docs/skills.md groups two doctor rows differently | dismissed — as suggested: the page qualifies it | 2026-12-31 |
+| `qc:740:F2` | troubleshooting.md omits null for plugin.sha | dismissed — as suggested: null reads as absent | 2026-12-31 |
+| `qc:740:F3` | Two small omissions in the doctor section of skills.md | dismissed — as suggested: minor | 2026-12-31 |
+| `qc:740:F4` | Quoted refusal message omits the unknown fallback | dismissed — as suggested: minor | 2026-12-31 |
+| `implement:733:release-runner-901` | release-runner test fails by chance on 901 | already #739 | 2026-12-31 |
+| `implement:733:review-deviations` | Deviations from the plan made in review | dismissed — as suggested: already built | 2026-12-31 |
+| `issue:746` | Filed 2026-12-31 from triage (Q1, Q2, Q6) | ready | 2026-12-31 |
+| `issue:747` | Filed 2026-12-31 from triage (Q3) | ready | 2026-12-31 |
+| `scan:733` | every item decided | scanned | 2026-12-31 |
+| `scan:739` | every item decided | scanned | 2026-12-31 |
+| `scan:740` | every item decided | scanned | 2026-12-31 |
