@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Planned and approved. The plan is `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, unstaged for the engineer to commit. No overlap and no lock. Next: `/codeo:implement`.
+Sent back by `qc.md` round 1 (F1, F2). The round 2 draft, one more task, is in `.codeo/758/plan-draft.md` (uncommitted, by rule) and waits for the engineer's approval. No question is open.
 
 ## Questions
 
@@ -27,6 +27,14 @@ My calls, made without a question:
 - #757 (`fix/757-fix-update-pool-update-can`, kbajpai) is at `init`, waiting on its Q1-Q3, and has no footprint and no changed file yet, so there is nothing for the footprint check to compare. It will almost certainly edit `.devcontainer/codeo` (its Q3 changes the command line inside `upd_remote`), `tests/codeo-command-update-3.test.sh` and `docs/updating.md`. This plan keeps its edits to named lines for that reason, and #757's own hand-off check will see this footprint.
 - No invariants document, no shared environment, no `wiki` module, no overlay for `plan-shape`, `proof-of-done` or `wiki-rules`. The `tests` suite has no `filter`, so each task's proof is the suite's whole `test` command.
 - No agy review: no cue was typed and `CODEO_REVIEW_DEFAULT` is unset.
+
+Round 2, after `qc.md` round 1. My calls, made without a question:
+
+- F1 holds and is the plan's: round 1 said every child is stopped before the run exits, which is true only of the worker call's own jobs. The descriptor is now opened in `upd_workers` and around the hint's probe loop, closed after, and closed in the worker call's job before `ssh` starts. Tried in a scratch script of that shape (bash 5.3): a piped stderr ends in 107 ms with a lingering child, 3007 ms when the job keeps its copy; an interrupted call still prints its cleanup error and exits 143.
+- F2 holds: the sentence in `docs/updating.md` is limited to the machine the check runs on, and says what a worker on v1.15.0 or older may still do.
+- Two small test repairs ride along in the same file: the interrupt case leaves `TMPDIR` set for later cases, and its pipe iteration can see its own unreaped subshell.
+- The round is appended to the same plan file as `## Round 2 (after QC round 1)`, Task 3, as #745's plan did.
+- `tests/run.sh` fails on `origin/main` too (`agy-spike-fixtures.test.sh`, F29), so Task 3's proof is "no other file fails".
 
 ## Outcome
 
@@ -53,3 +61,4 @@ sequenced:  none
 
 - 2026-12-31 — draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 4m · fable-5-2 130k in + 1.6M cached / 22k out · time: model 3m41s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m49s · on linux-x86_64
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md; engineering skills not needed · cost: codeo 1.15.0 · 9m · fable-5-2 134k in + 2.2M cached / 25k out · sonnet-5-6 128k in + 167k cached / 2k out · time: model 4m24s · tools 0m08s · network 0m10s · engineer 4m47s · idle 0m00s · wall 9m29s · on linux-x86_64
+- 2026-12-31 — round 2 draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 2m · fable-5-2 300k in + 955k cached / 11k out · time: model 1m56s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on linux-x86_64
