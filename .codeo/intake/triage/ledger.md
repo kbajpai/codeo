@@ -1636,3 +1636,39 @@
 | `scan:733` | every item decided | scanned | 2026-12-31 |
 | `scan:739` | every item decided | scanned | 2026-12-31 |
 | `scan:740` | every item decided | scanned | 2026-12-31 |
+| `qc:745:F26` | Controller reports a worker updated when an optional step failed | filed #757 | 2026-12-31 |
+| `qc:745:F33` | docs/updating.md overstates the worker error output shown | filed #757 | 2026-12-31 |
+| `qc:745:F29` | Worker version is not read back after an update | filed #757 | 2026-12-31 |
+| `qc:745:F28` | Controller may update a different codeo on a worker | filed #757 | 2026-12-31 |
+| `qc:745:F34` | --check can refresh a git index | filed #758 | 2026-12-31 |
+| `qc:745:F36` | Interrupt discards EXIT trap errors | filed #758 | 2026-12-31 |
+| `implement:745:no-real-worker` | Pool update not tried on a real worker or macOS Bash 3.2 | filed #759 | 2026-12-31 |
+| `qc:745:F32` | Nothing is printed while a worker updates | dismissed — as suggested: progress output only | 2026-12-31 |
+| `qc:745:F24` | v1.9.0 and v1.10.0 workers keep an old codeo-worktree.sh after one update | dismissed — as suggested: a second update finishes it | 2026-12-31 |
+| `qc:745:F27` | --cli-only fails on workers older than v1.6.0 | dismissed — as suggested: the plan chose the refusal | 2026-12-31 |
+| `implement:745:adopted-bad-pool-line` | Adopted project controller ignores a bad pool.conf line | dismissed — as suggested: only the hint is affected | 2026-12-31 |
+| `qc:745:F37` | sleep without fractions breaks worker-call polling | dismissed — as suggested: not on a supported platform | 2026-12-31 |
+| `implement:745:raw-url-no-hint` | Deferred minor in pool update: raw-url-no-hint | dismissed — as suggested: wording and edge cases | 2026-12-31 |
+| `implement:745:unreadable-pool-conf-no-host` | Deferred minor in pool update: unreadable-pool-conf-no-host | dismissed — as suggested: wording and edge cases | 2026-12-31 |
+| `implement:745:watchdog-int-trap` | Deferred minor in pool update: watchdog-int-trap | dismissed — as suggested: wording and edge cases | 2026-12-31 |
+| `implement:745:sigquit-unhandled` | Deferred minor in pool update: sigquit-unhandled | dismissed — as suggested: wording and edge cases | 2026-12-31 |
+| `implement:745:comma-splice` | Deferred minor in pool update: comma-splice | dismissed — as suggested: wording and edge cases | 2026-12-31 |
+| `implement:745:line-number-doc` | Deferred minor in pool update: line-number-doc | dismissed — as suggested: wording and edge cases | 2026-12-31 |
+| `qc:745:F35` | Wrong comment in the interrupt test | dismissed — as suggested: wording only | 2026-12-31 |
+| `implement:745:test-gaps` | Missing tests in pool update | dismissed — as suggested: add when the file is next touched | 2026-12-31 |
+| `implement:745:review-deviations` | Deviations from the 745 plan | dismissed — as suggested: built and graded | 2026-12-31 |
+| `qc:749:curl-csrf-header` | Antigravity CSRF token on the curl command line | dismissed — as suggested: single-user container | 2026-12-31 |
+| `qc:749:remote-control-equals` | agy wrapper does not match --remote-control=value | dismissed — as suggested: not reproduced, minor | 2026-12-31 |
+| `qc:749:session-title-header` | session-title.sh header comment could say more | dismissed — as suggested: comment only | 2026-12-31 |
+| `qc:747:F1` | SIGHUP test note F1 | dismissed — as suggested: test hygiene | 2026-12-31 |
+| `qc:747:F2` | SIGHUP test note F2 | dismissed — as suggested: test hygiene | 2026-12-31 |
+| `qc:747:F3` | SIGHUP test note F3 | dismissed — as suggested: test hygiene | 2026-12-31 |
+| `qc:750:gate-mac-flake` | gate-mac.test.sh flaked once on timing | dismissed — as suggested: file if it happens again | 2026-12-31 |
+| `issue:757` | Filed 2026-12-31 from triage | ready | 2026-12-31 |
+| `issue:758` | Filed 2026-12-31 from triage | ready | 2026-12-31 |
+| `issue:759` | Filed 2026-12-31 from triage | ready | 2026-12-31 |
+| `scan:745` | every item decided | scanned | 2026-12-31 |
+| `scan:746` | every item decided | scanned | 2026-12-31 |
+| `scan:747` | every item decided | scanned | 2026-12-31 |
+| `scan:749` | every item decided | scanned | 2026-12-31 |
+| `scan:750` | every item decided | scanned | 2026-12-31 |
