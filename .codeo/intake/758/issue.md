@@ -1,4 +1,4 @@
-# Draft — issue
+# Issue #758 — issue
 
 ## Questions
 
@@ -56,3 +56,5 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 - #745; `.codeo/done/745/qc.md` F34, F36
 - `.devcontainer/codeo`: `upd_sync_homes`, `upd_remote`
+
+Filed 2026-12-31 as #758; approved by the engineer.
