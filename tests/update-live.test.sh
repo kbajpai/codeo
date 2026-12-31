@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+# Guards tests/update-live.sh, the live pool update run, under a stub codeo and a stub ssh: the order of the
+# calls, what the log holds, the failures that give exit 1, the restore after an interrupted or failed run and
+# the usage errors that run nothing. Add a case by writing a t_* function and listing it in cases=( ... ).
+#
+#   bash tests/update-live.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>" line per
+# problem and exits 1 otherwise.
+set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=fixtures/system-mirror.sh
+source "$repo/tests/fixtures/system-mirror.sh"
+bash_abs=$(command -v bash)
+
+failures=0
+current=""
+
+# fail <message>: record one failure against the running case.
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mirror="$scratch/system"
+system_mirror "$mirror"
+
+# setup <name> [<worker>...]: a fresh directory with stubs and a pool.conf of the workers (at <worker>.lan),
+# each on v1.15.0. Sets dir.
+setup() {
+    dir="$scratch/$1"
+    shift
+    mkdir -p "$dir/bin" "$dir/serve" "$dir/state" "$dir/run"
+    : >"$dir/calls"
+    printf '# pool\n\n' >"$dir/serve/pool.conf"
+    local w
+    for w in "$@"; do
+        printf '%s dev %s.lan\n' "$w" "$w" >>"$dir/serve/pool.conf"
+        echo 1.15.0 >"$dir/state/$w"
+    done
+    cat >"$dir/bin/codeo" <<'STUB'
+#!/usr/bin/env bash
+new=${STUB_NEW:-1.15.0}
+if [[ "$*" == --version ]]; then echo "codeo $new"; exit 0; fi
+echo "codeo $*" >>"$STUB_DIR/calls"
+echo "out: $*"
+echo "err: $*" >&2
+if [[ -n "${STUB_FAIL:-}" && "$*" == $STUB_FAIL ]]; then exit 1; fi
+if [[ -n "${STUB_SIGNAL:-}" && "$*" == $STUB_SIGNAL_AT && ! -e "$STUB_DIR/signalled" ]]; then
+    : >"$STUB_DIR/signalled"
+    kill -"$STUB_SIGNAL" "$(<"$STUB_DIR/pid")"
+fi
+case "$*" in
+    "update --host "*) v=$5; echo "${v#v}" >"$STUB_DIR/state/$3" ;;
+    "update --check")
+        [[ -z "${STUB_CHECK_RC:-}" ]] || exit "$STUB_CHECK_RC"
+        for f in "$STUB_DIR"/state/*; do [[ "$(<"$f")" == "$new" ]] || exit 100; done
+        ;;
+    update)
+        for f in "$STUB_DIR"/state/*; do
+            [[ "${f##*/}" == "${STUB_STUCK:-}" ]] || echo "$new" >"$f"
+        done
+        ;;
+esac
+exit 0
+STUB
+    cat >"$dir/bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+echo "ssh $*" >>"$STUB_DIR/sshcalls"
+for a in "$@"; do
+    case $a in *@*.lan) w=${a#*@}; w=${w%.lan} ;; esac
+done
+if [[ "$w" == "${STUB_DOWN:-}" ]]; then echo "ssh: connect to host $w.lan: refused" >&2; exit 255; fi
+echo "Welcome to $w"
+echo "codeo $(<"$STUB_DIR/state/$w")"
+STUB
+    chmod +x "$dir/bin/codeo" "$dir/bin/ssh"
+}
+
+# live [VAR=value ...] -- [<args>...]: run tests/update-live.sh in $dir/run; sets out, rc and log (the default
+# log's content).
+live() {
+    local -a vars=()
+    while [[ $# -gt 0 && "$1" != -- ]]; do vars+=("$1"); shift; done
+    shift
+    out=$(cd "$dir/run" && env -i PATH="$dir/bin:$mirror" HOME="$dir" STUB_DIR="$dir" CODEO_BIN="$dir/bin/codeo" \
+        CODEO_SERVE_HOME="$dir/serve" ${vars[@]+"${vars[@]}"} \
+        "$bash_abs" -c 'echo $$ >"$STUB_DIR/pid"; exec "$0" "$@"' "$bash_abs" "$repo/tests/update-live.sh" "$@" 2>&1) && rc=0 || rc=$?
+    log=""
+    if [[ -f "$dir/run/update-live.log" ]]; then log=$(<"$dir/run/update-live.log"); fi
+}
+
+has() { grep -qF -- "$1" <<<"$log" || fail "log lacks '$1': $log"; }
+lacks() { if grep -qF -- "$1" <<<"$log"; then fail "log holds '$1': $log"; fi; }
+want_rc() { [[ "$rc" -eq "$1" ]] || fail "exit $rc, expected $1: $out"; }
+# want_calls <line>...: the codeo calls, --version aside, in order.
+want_calls() {
+    local want
+    want=$(printf '%s\n' "$@")
+    [[ "$(<"$dir/calls")" == "$want" ]] || fail "calls: $(<"$dir/calls") -- expected: $want"
+}
+step() { echo "codeo update --host $1 --version v1.14.1"; }
+
+t_clean_run_calls_in_order_and_logs() {
+    setup clean spark ubuntu
+    live -- --from v1.14.1
+    want_rc 0
+    want_calls "$(step spark)" "$(step ubuntu)" 'codeo update --check' 'codeo update' 'codeo update --check'
+    local s
+    for s in 'update --host spark --version v1.14.1' 'out: update --check' 'err: update --check' 'exit status: 100' \
+        'exit status: 0' 'worker spark before: codeo 1.15.0' 'worker spark stepped back: codeo 1.14.1' \
+        'worker ubuntu after: codeo 1.15.0' 'controller after: codeo 1.15.0'; do
+        has "$s"
+    done
+    lacks 'FAIL '
+    lacks 'restor'
+    [[ "$out" == "$log" ]] || fail "stdout differs from the log: $out"
+}
+
+t_ssh_uses_the_options_codeo_uses() {
+    setup sshopts spark
+    printf 'mac dev mac.lan 2222\r\n' >>"$dir/serve/pool.conf"
+    echo 1.15.0 >"$dir/state/mac"
+    live -- --from 1.14.1
+    want_rc 0
+    local calls
+    calls=$(<"$dir/sshcalls")
+    local s
+    for s in '-o BatchMode=yes' '-o ConnectTimeout=5' '-o ForwardAgent=no' '-o ClearAllForwardings=yes' \
+        '-p 2222 -- dev@mac.lan' '$HOME/.local/bin:/opt/homebrew/bin' 'codeo --version'; do
+        grep -qF -- "$s" <<<"$calls" || fail "ssh calls lack '$s': $calls"
+    done
+}
+
+t_newer_release_passes() {
+    setup newer spark
+    live STUB_NEW=1.16.0 -- --from v1.15.0
+    want_rc 0
+    has 'worker spark after: codeo 1.16.0'
+}
+
+t_worker_left_behind_fails() {
+    setup behind spark ubuntu
+    live STUB_STUCK=spark -- --from v1.14.1
+    want_rc 1
+    has 'FAIL worker spark'
+    has 'ok worker ubuntu'
+}
+
+t_first_check_must_exit_100() {
+    setup check1 spark
+    live STUB_CHECK_RC=0 -- --from v1.14.1
+    want_rc 1
+    has 'FAIL update --check before the update'
+    has 'ok update --check after the update'
+}
+
+t_last_check_must_exit_0() {
+    setup check2 spark
+    live STUB_CHECK_RC=100 -- --from v1.14.1
+    want_rc 1
+    has 'ok update --check before the update'
+    has 'FAIL update --check after the update'
+}
+
+t_failing_worker_does_not_stop_the_others() {
+    setup down spark studio ubuntu
+    live STUB_DOWN=studio 'STUB_FAIL=update --host studio *' -- --from v1.14.1
+    want_rc 1
+    want_calls "$(step spark)" "$(step studio)" "$(step ubuntu)" 'codeo update --check' 'codeo update' 'codeo update --check'
+    has 'FAIL worker studio before'
+    has 'refused'
+    has 'FAIL update --host studio'
+    has 'ok worker ubuntu after'
+}
+
+t_failed_update_restores_and_names_the_command() {
+    setup badupdate spark
+    live STUB_FAIL=update -- --from v1.14.1
+    want_rc 1
+    want_calls "$(step spark)" 'codeo update --check' 'codeo update' 'codeo update --check' 'codeo update'
+    has 'restore failed'
+    has "CODEO_SERVE_HOME=$dir/serve $dir/bin/codeo update"
+}
+
+t_interrupted_run_restores() {
+    local sig want
+    for sig in INT:130 TERM:143 HUP:129; do
+        want=${sig#*:}
+        sig=${sig%:*}
+        setup "sig$sig" spark ubuntu
+        live "STUB_SIGNAL=$sig" "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+        want_rc "$want"
+        want_calls "$(step spark)" 'codeo update'
+        has 'restored'
+        [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail "$sig: spark not restored"
+    done
+}
+
+t_usage_errors_run_nothing() {
+    setup usage spark
+    local -a args
+    local a
+    for a in '' '--from' '--from latest' '--out x.log' '--from v1.14.1 --bogus' '--from v1.14.1 --out' \
+        '--from v1.14.1 --out /nonexistent/x.log'; do
+        read -r -a args <<<"$a"
+        live -- ${args[@]+"${args[@]}"}
+        want_rc 2
+        [[ -z "$(<"$dir/calls")" && ! -e "$dir/sshcalls" ]] || fail "'$a' ran something"
+    done
+}
+
+t_no_workers_runs_nothing() {
+    setup noworkers
+    echo 'keep me' >"$dir/run/update-live.log"
+    live -- --from v1.14.1
+    want_rc 2
+    [[ "$log" == 'keep me' ]] || fail "the old log was overwritten: $log"
+    rm "$dir/serve/pool.conf"
+    live -- --from v1.14.1
+    want_rc 2
+    [[ -z "$(<"$dir/calls")" ]] || fail "ran: $(<"$dir/calls")"
+}
+
+t_invalid_pool_line_fails() {
+    setup badline spark
+    echo 'broken' >>"$dir/serve/pool.conf"
+    live -- --from v1.14.1
+    want_rc 1
+    has 'FAIL pool.conf line 4'
+    has 'ok worker spark after'
+}
+
+t_pool_conf_is_found_as_codeo_finds_it() {
+    setup homes spark
+    mkdir -p "$dir/.local/share/codeo"
+    mv "$dir/serve/pool.conf" "$dir/.local/share/codeo/pool.conf"
+    live CODEO_SERVE_HOME= -- --from v1.14.1
+    want_rc 0
+    mv "$dir/.local/share/codeo/pool.conf" "$dir/serve/pool.conf"
+    live CODEO_SERVE_HOME= "CODEO_HOME=$dir/serve" -- --from v1.14.1
+    want_rc 0
+}
+
+t_out_names_the_log_and_no_environment_is_logged() {
+    setup outfile spark
+    live GH_TOKEN=sekret-token -- --from v1.14.1 --out other.log
+    want_rc 0
+    [[ -f "$dir/run/other.log" && ! -e "$dir/run/update-live.log" ]] || fail 'the log is not where --out said'
+    log=$(<"$dir/run/other.log")
+    has 'exit status: 100'
+    lacks sekret-token
+}
+
+cases=(
+    t_clean_run_calls_in_order_and_logs
+    t_ssh_uses_the_options_codeo_uses
+    t_newer_release_passes
+    t_worker_left_behind_fails
+    t_first_check_must_exit_100
+    t_last_check_must_exit_0
+    t_failing_worker_does_not_stop_the_others
+    t_failed_update_restores_and_names_the_command
+    t_interrupted_run_restores
+    t_usage_errors_run_nothing
+    t_no_workers_runs_nothing
+    t_invalid_pool_line_fails
+    t_pool_conf_is_found_as_codeo_finds_it
+    t_out_names_the_log_and_no_environment_is_logged
+)
+
+for current in "${cases[@]}"; do
+    "$current"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"
