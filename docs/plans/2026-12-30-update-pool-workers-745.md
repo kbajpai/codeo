@@ -197,3 +197,111 @@ Each says: a controller's plain update also updates every worker to the same rel
 - [ ] **Step 1:** Write the text, then the template cycle.
 - [ ] **Step 2:** Run `bash tests/run.sh && bash scripts/containers.sh --check && grep -q -- '--host' docs/updating.md && bash tools/changelog.sh cat | grep -q '#745'`. Expected: exit 0.
 - [ ] **Step 3:** Commit `docs(update): document updating pool workers (#745)`.
+
+## Round 2 (after QC round 2)
+
+Tasks 1-4 are built (`bb669217`..`e0f424de`); only Tasks 5-7 remain. Where this section and an earlier one differ, this section holds.
+
+**Added decisions** (`.codeo/745/plan.md` Q6, Q7 and Notes):
+- A worker on codeo v1.9.x or v1.10.x is sent `codeo --project codeo update …`. Those releases choose a project before `update`; v1.8.0 and earlier reject `--project`, and v1.11.0 and later do not need it.
+- An invalid `pool.conf` line, or an unreadable file, is a failed worker (exit 1) on a controller.
+- Every worker `ssh` gets keepalives, and the time limit no longer depends on `timeout` being installed.
+
+```mermaid
+flowchart TD
+    V[read worker's codeo --version] --> C{--cli-only and older than v1.6.0?}
+    C -- yes --> F[failed: nothing sent]
+    C -- no --> P{v1.9.x or v1.10.x?}
+    P -- yes --> A[codeo --project codeo update]
+    P -- no --> B[codeo update]
+```
+
+**Changed constraints:**
+- SSH options, verbatim: `-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes`, `-p <port>`, `-- <user>@<address>`, stdin `/dev/null`.
+- Remote command, verbatim shape: `bash -lc 'PATH=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; <command>'`.
+- Template edits and bash 3.2 rules as before. Nothing here is tried on a real worker or a Mac; the tests stub `ssh`.
+
+### Task 5: Old workers, bad `pool.conf` lines, and what is reported
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo` (`upd_pool_entries`, `upd_host_check`, `upd_worker`, `upd_workers`, `upd_drift_summary`)
+- Modify: `tests/codeo-command-update-3.test.sh`, `tests/codeo-command-update-2.test.sh`
+
+**Interfaces:**
+- `upd_pool_entries` prints `name user address port` per valid line, and `! <line-number> <first-word>` per invalid one (`! 0 -` when `pool.conf` exists but is not a readable file). It prints no note itself; every caller handles the `!` lines. A missing file is no workers.
+
+**Behaviour:**
+- Plain fan-out and `--check`: each `!` line prints on stderr, under `-q` too, `codeo: pool.conf line <n> (<word>): invalid, worker not updated` (`not checked` under `--check`), or `codeo: cannot read <path>; pool workers were not updated` (`would not be updated`). It counts as a failed worker named `line <n>`. Valid workers still run. `<word>` goes through `upd_printable`.
+- `--host <worker>`, `--host local` and the hint: a bad line elsewhere is `upd_note` only, not a failure. `--host` naming a bad line keeps the `no such host` refusal.
+- Worker version `<old>` of `0.x` or `1.0`-`1.5` with `--cli-only`: nothing is sent; `<name>: failed: its codeo v<old> has no --cli-only; update it without --cli-only`.
+- Worker version `1.9.x` or `1.10.x`: the update command is `codeo --project <builtin codename> update …`. An unreadable version sends plain `codeo update`.
+- Already on the tag, without `--check`: `<name>: <tag>, no version change`. `--check` keeps `already <tag>`.
+- Summary (more than one entry): `2 workers: 1 updated, 1 unchanged`; with failures, `3 workers: 1 updated, 1 unchanged; failed: w3` on stderr. `--check` keeps `1 of 2 workers would change`.
+- Hint (`--host local`, a controller that cannot update workers, an unconfigured host): `codeo: pool worker(s) on another version than v<x>: <list>; <advice>`. Advice: `run codeo update --host <name> to update one` on a controller that can update workers, else `run codeo update on each`.
+- A controller running an adopted project's command (`upd_tag` empty) prints that hint after a plain update.
+
+- [ ] **Step 1: Write the failing tests:**
+
+```bash
+t_old_worker_with_projects_is_sent_the_codeo_project() {
+    pool_setup "$current"
+    echo 1.9.0 >"$cm_dir/ver_10.0.0.2"
+    echo 1.11.0 >"$cm_dir/ver_10.0.0.3"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^10\.0\.0\.2|.*codeo --project codeo update --version' "$cm_dir/ssh_calls" || fail "w1: $(cat "$cm_dir/ssh_calls")"
+    ! grep -q '^10\.0\.0\.3|.*--project' "$cm_dir/ssh_calls" || fail "w2 got --project"
+}
+t_bad_pool_line_fails_the_run_even_under_quiet() {
+    pool_setup "$current"
+    echo 'Build_2 eng 10.0.0.4 22' >>"$cm_home/pool.conf"
+    cm_run update -q
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    grep -qxF 'codeo: pool.conf line 3 (Build_2): invalid, worker not updated' <<<"$cm_err" || fail "$cm_err"
+    [[ "$(cat "$cm_dir/ver_10.0.0.2")" == 1.0.14 ]] || fail "valid worker skipped"
+}
+```
+
+The other cases, same style: `1.10.0` is sent `--project`, `1.8.0` is not; an unreadable `pool.conf` (skip when running as root) exits 1; a bad line with `--check` exits 1 over a worker's 100; a bad line with `--host w1` exits 0; `--cli-only` with `ver_10.0.0.2` at `1.5.1` fails w1 with the message, sends it no update and updates w2; the `no version change` and summary lines; each of the three hint advices; an adopted project's controller prints the hint.
+
+- [ ] **Step 2:** Run `bash tests/run.sh codeo-command-update`. Expected: the new cases FAIL.
+- [ ] **Step 3:** Implement, then the template cycle.
+- [ ] **Step 4:** Run `bash tests/run.sh && bash tools/shellcheck.sh && bash scripts/containers.sh --check`. Expected: exit 0.
+- [ ] **Step 5:** Commit `fix(update): cover old workers and bad pool.conf lines (#745)`.
+
+### Task 6: Stalled workers, `--check` and terminal safety
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo` (`upd_remote`, new `upd_bounded`, `upd_printable`, `upd_worker_env`, the drift probe, the `update` help EXIT STATUS), `templates/containers/.devcontainer/codeo.1` (EXIT STATUS)
+- Modify: `tests/codeo-command-update-3.test.sh`, `tests/codeo-command-update-2.test.sh` (the verbatim ssh arguments)
+
+**Interfaces:**
+- `upd_bounded <seconds> <command...>`: runs the command; status 124 when it ran past the limit, else its own status. Start from `bounded` in `codeo-pool.sh` (a watchdog in a fresh bash, stopped with its `sleep` when the command ends first). The whole body runs in a subshell, so its traps do not replace the caller's: on INT or TERM it kills the command and the watchdog and exits 130 or 143. This matters because a background command ignores Ctrl-C.
+
+**Behaviour:**
+- `upd_remote` with a limit: `timeout --foreground`, else `gtimeout --foreground`; where `timeout` rejects `--foreground` (BusyBox), `timeout` without it; with neither program, `upd_bounded`.
+- The `codeo --version` probe behind the hint has a limit of 20 s.
+- `upd_printable` repeats its C1 removal until nothing changes (`sed -e ':a' -e <substitution> -e 'ta'`, which BSD sed accepts).
+- Under `--check`, a `serve.conf` with any invalid `path`, `docker_host` or `docker_config` value passes no settings, as `codeo serve env` fails on it. When reading `codeo serve env`'s output, the last line for a key wins again.
+- EXIT STATUS for 130 and 143 adds: `with a pool, workers already done stay updated and the current one may still be updating`.
+
+- [ ] **Step 1: Write the failing tests.** For the watchdog, build a PATH without `timeout` or `gtimeout` as `t_pool_update_without_ssh_fails` does without `ssh`, run a copy of the script with `UPD_WORKER_LIMIT=2`, and make the ssh stub record its pid and `exec sleep 60` for one address.
+  - a stalled w1: exit 1, `w1: failed: timed out after 2 s`, w2 updated;
+  - nothing left behind, after a stall and after a normal run: the recorded pids are gone, and no `sleep` started by a watchdog is running (give the watchdog a distinctive limit and check `ps` for it);
+  - interrupt: start the run with `set -m` in its own process group, `kill -INT -- -<pgid>` once the stub has written its pid; status 130 and neither the stub nor the watchdog survives.
+  - Also: the two keepalive options are in the ssh arguments; doubled C1 lead bytes (`\302\302\233\233`) leave no `\302\233` in the output; one bad `serve.conf` value under `--check` sends no `PATH=` prefix; `GIT_OPTIONAL_LOCKS=0` is in the command.
+- [ ] **Step 2:** Run `bash tests/run.sh codeo-command-update`. Expected: the new cases FAIL.
+- [ ] **Step 3:** Implement, then the template cycle.
+- [ ] **Step 4:** Run `bash tests/run.sh && bash tools/shellcheck.sh && bash scripts/containers.sh --check`. Expected: exit 0.
+- [ ] **Step 5:** Commit `fix(update): bound and harden pool worker calls (#745)`.
+
+### Task 7: Documentation
+
+**Files:**
+- Modify: `docs/updating.md` ("Updating a pool"), `.devcontainer/README.md` (the `codeo update` row and pool paragraph), `docs/quickstart.md` if a sentence became untrue, `templates/containers/.devcontainer/codeo.1` and the `update` help DESCRIPTION, `changelog.d/745.md`
+
+"Updating a pool" says, in the present tense: which workers are sent `--project`, and that `--cli-only` needs a worker on v1.6.0 or later; an invalid or unreadable `pool.conf` exits 1; the keepalives, and that the 300 s limit applies on every controller (drop "unlimited with neither"); the new worker and summary lines and hint; a worker's error output is shown after a success too, unless `-q`; `--check` installs and downloads nothing on a worker, and git's index cache in a running home container's checkout may be refreshed. The diagram gains the version branch above. The sentence about the hint on a host with no role is updated.
+
+- [ ] **Step 1:** Write the text, then the template cycle.
+- [ ] **Step 2:** Run `bash tests/run.sh && bash tools/shellcheck.sh && bash scripts/containers.sh --check && ! grep -q 'unlimited with neither' docs/updating.md && grep -q -- '--project' docs/updating.md`. Expected: exit 0.
+- [ ] **Step 3:** Commit `docs(update): document old workers and pool failures (#745)`.
