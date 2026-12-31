@@ -1,4 +1,4 @@
-# Draft — issue
+# Issue #757 — issue
 
 ## Questions
 
@@ -64,3 +64,5 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 - #745; `.codeo/done/745/qc.md` F26, F28, F29, F33
 - `.devcontainer/codeo`: `upd_worker`, `upd_remote`, `upd_note`
+
+Filed 2026-12-31 as #757; approved by the engineer.
