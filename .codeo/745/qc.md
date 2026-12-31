@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 graded `8c258b6c`: one blocking finding (F25), back to `/codeo:implement`.
+Round 4 graded `0d8f5abc`: no blocking finding. Clear, ready for `/codeo:close`.
 
 ## Questions
 
@@ -202,9 +202,65 @@ Findings:
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-31
+
+Graded base: cc4393389fc742701342bea8cea4f99a3e2c5e59
+
+Sync (and again before the verdict): `sync-main: the branch already contains origin/main`. `overlap.sh 745` printed nothing. `overlap.sh --outside 745` printed nothing.
+
+Scope (`scope.sh origin/main HEAD`): `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true` (each also named `changelog.d/745.md` and the dossier files as unclassified paths).
+
+Build: every suite's `build` is `true`; nothing to compile.
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | `containers: ok .sbx/codeo-sandbox.sh` (last line), `exit=0` |
+| `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | `exit=0` |
+| `bash tests/run.sh` | `all cases passed`, `exit=0` |
+| `bash tests/codeo-command-update-3.test.sh` with bash 4.3.0 first on `PATH` | `all cases passed`, `exit=0` |
+| the same with bash 4.4.18 | `all cases passed`, `exit=0` |
+| `bash tests/mac-check.sh` (suite `mac`, runner `macos`) | not run: this checkout is Linux. Not counted as a pass; the gate runs it. |
+
+Acceptance criteria (the tests stub `ssh`; no real worker was used):
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| One `codeo update` leaves a controller and two older workers on one release | met | `t_pool_update_brings_both_workers_to_the_release`; F24 |
+| `--version <tag>` puts every machine on the tag, a newer worker included | met | `t_pool_update_version_moves_a_newer_worker_back` |
+| `--host <worker>` updates only that worker, to the controller's version | met | `t_host_worker_gets_the_controllers_version_and_nothing_else_changes` |
+| `--host local` updates only this machine | met | `t_host_local_updates_only_this_machine` |
+| One unreachable worker: others updated, it is named, non-zero exit | met | `t_pool_update_names_an_unreachable_worker` |
+| `--check` writes nothing on any machine; 100 when any would change, else 0 | met | `t_check_exits_0_when_nothing_would_change`, `t_check_exits_100_for_a_worker_alone`, `t_check_reads_serve_conf_without_serve_env`; no file content, ref or setting changes, but see F34 on git's index cache |
+| `--host` refusals exit non-zero, name the problem, change nothing | met | `t_host_refusals_change_nothing` |
+| Help, `codeo.1`, completions, `docs/updating.md` and tests cover it | met | the diff; `tests/completion.test.sh` lists `--host` (zsh is not installed here, so its zsh case is skipped) |
+
+Documentation: `codeo.1`, `codeo help update`, `docs/updating.md`, `docs/quickstart.md`, `.devcontainer/README.md` and `changelog.d/745.md` checked against the diff. F33, F34. The mermaid diagram was not rendered.
+
+Review: one independent reviewer (opus); it read no dossier, plan or commit message. It ran released workers v1.1.0, v1.5.1, v1.8.0, v1.9.0, v1.10.0, v1.11.0 and v1.14.1 under a stubbed `ssh`, and ran the update, help and completion test files. It reported nothing Critical or Important and answered "Ready to merge? Yes".
+
+Earlier findings:
+
+- F25 (blocking in round 3) — fixed by `82e5c5c5`: the fixture matches `origin/main`.
+- F30 — fixed by `82e5c5c5`: the example versions can occur, and the v1.1.0 minimum is stated.
+- F31 — fixed by `82e5c5c5` and `9f320557`: SIGINT or SIGTERM to the controller stops the worker call.
+- F24, F26-F29 and F32 — still open, non-blocking, `/codeo:plan`.
+
+Findings:
+
+- F33 — non-blocking, `/codeo:implement`. `docs/updating.md` says a worker's error output follows its line after a success too, but a released worker's optional-step failures (host plugin, home checkout, man page, completions) never reach it, because `-q` silences them there. This is the documentation side of F26; a worker on this code still loses the home-checkout note. Reproduced by the reviewer with v1.14.1.
+- F34 — non-blocking, `/codeo:implement`. The controller's own `--check` runs `git status` in `CODEO_HOME_CLONE` without `GIT_OPTIONAL_LOCKS=0`, so git may refresh that index, while `docs/updating.md` names only the running home container's checkout and `codeo help update` says nothing is written to disk. The code and the help phrase predate this change; the sentence in `docs/updating.md` is new. Reproduced by the reviewer.
+- F35 — non-blocking, `/codeo:implement`. The comment in `t_interrupt_stops_the_worker_call_and_its_watchdog` says the first worker call is made inside `$(...)`; no worker call is. Read here.
+- F36 — non-blocking, `/codeo:implement`. In `upd_remote`, the `2>/dev/null` on the poll loop's group is still in effect when the INT or TERM trap exits, so what the EXIT trap writes to stderr is discarded. A plain bash script of the same shape printed nothing from its EXIT trap on 4.3 and 5.3.
+- F37 — non-blocking, `/codeo:implement`. The poll and stop loops use `sleep 0.1` and `sleep 0.2`; on a host whose `sleep` rejects fractions the poll spins and the interrupt path fails. Linux coreutils and macOS accept them. Read from the code.
+
+Not verified: macOS, a BusyBox `timeout`, `ps` or `sleep`, a real `ssh` or worker.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-31 — round 1: back to /codeo:implement (F1) · cost: codeo 1.14.1 · 7m · opus-5-6 449k in + 2.3M cached / 22k out · sonnet-5-6 58k in + 1.6M cached / 8k out · time: model 6m41s · tools 0m05s · network 0m01s · engineer 0m00s · idle 0m00s · wall 6m47s · on linux-x86_64
 - 2026-12-31 — round 2: back to /codeo:plan (F16) · cost: codeo 1.14.1 · 10m · opus-5-6 384k in + 1.2M cached / 21k out · sonnet-5-6 50k in + 1.9M cached / 8k out · time: model 9m32s · tools 0m13s · network 0m01s · engineer 0m07s · idle 0m00s · wall 9m53s · on linux-x86_64
 - 2026-12-31 — round 3: Q1-Q1 raised · cost: codeo 1.14.1 · 7m · opus-5-6 444k in + 2.7M cached / 27k out · sonnet-5-6 95k in + 1.3M cached / 9k out · time: model 6m51s · tools 0m20s · network 0m01s · engineer 0m00s · idle 0m00s · wall 7m12s · on linux-x86_64
 - 2026-12-31 — round 3: back to /codeo:implement (F25) · cost: codeo 1.14.1 · 10m · opus-5-6 444k in + 2.7M cached / 27k out · sonnet-5-6 101k in + 2.1M cached / 13k out · time: model 7m15s · tools 0m23s · network 0m04s · engineer 2m38s · idle 0m00s · wall 10m20s · on linux-x86_64
+- 2026-12-31 — round 4: clear, forward to /codeo:close · cost: codeo 1.14.1 · 15m · opus-5-6 380k in + 1.8M cached / 26k out · sonnet-5-6 206k in + 899k cached / 6k out  · time: model 9m44s · tools 4m59s · network 0m00s · engineer 0m00s · idle 0m00s · wall 14m43s · on linux-x86_64
