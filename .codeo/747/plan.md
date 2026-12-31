@@ -12,7 +12,13 @@ Planned and approved. Next: commit the plan file and run `/codeo:implement`.
 
 ## Questions
 
-None.
+### Q1 — `#745` also matches `glob:changelog.d/**`: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh 747` printed `745	glob:changelog.d/**` because `#745` (`feat/745-feat-update-update-pool-workers`, assignee `kbajpai`, step `qc`) lists `changelog.d/**` in its footprint. `#745` writes `changelog.d/745.md` and `#747` writes `changelog.d/747.md`, which are distinct files and merge cleanly.
+**Options:** proceed and coordinate · sequence after #745 · re-scope.
+
+**Answer:**
+Proceed and coordinate (`beside #745`): the two branches write disjoint changelog fragment files (`changelog.d/745.md` vs `changelog.d/747.md`) and share no code or test files.
 
 ## Notes
 
@@ -43,7 +49,7 @@ Shape: a plan under `docs/plans`, with no reference document.
 files:      tests/gate.test.sh, changelog.d/747.md, docs/plans/2026-12-30-747-tests-gate-sighup-ignored.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #745 — distinct changelog.d/747.md fragment vs #745's glob:changelog.d/** (Q1)
 ```
 
 ## Log
