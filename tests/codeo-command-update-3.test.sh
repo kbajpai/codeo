@@ -992,8 +992,8 @@ real_shell_worker() {
     local a
     for a in 10.0.0.2 10.0.0.3; do
         mkdir -p "$cm_dir/w_$a/login" "$cm_dir/w_$a/.local/bin"
-        # shellcheck disable=SC2016 # expanded by the worker's login shell
-        echo 'PATH="$HOME/login:$PATH"' >"$cm_dir/w_$a/.profile"
+        # shellcheck disable=SC2016 # $HOME is for the worker's login shell to expand; no host PATH, so no real codeo is found
+        printf 'PATH="$HOME/login:%s"\n' "$cm_dir/bin:$cm_dir/sys" >"$cm_dir/w_$a/.profile"
     done
     cat >"$cm_dir/bin/ssh" <<'STUB'
 #!/bin/bash
