@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 322
+# codeo-template: 323
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5292,10 +5292,13 @@ cmd_rm() {
     echo "removed ${report%, }"
 }
 
-# upd_tmp and upd_new: what cmd_update's cleanup removes.
+# upd_tmp and upd_new: what cmd_update's cleanup removes. upd_err_fd: the run's own stderr, kept so that upd_cleanup
+# can report under a redirect (a worker call's 2>/dev/null is still in effect when an INT or TERM trap exits).
 upd_tmp=""
 upd_new=""
+upd_err_fd=""
 upd_cleanup() {
+    [[ -z "$upd_err_fd" ]] || exec 2>&"$upd_err_fd"
     prog_spin_stop
     [[ -z "$upd_tmp" ]] || rm -rf "$upd_tmp"
     [[ -z "$upd_new" ]] || rm -f "$upd_new"
@@ -6031,6 +6034,7 @@ upd_remote_stop() {
 # as bash starts to wait can go unnoticed until the job ends; the poll's sleep is a background job too, as bash can
 # drop a Ctrl-C that arrives while it runs a foreground command. On INT or TERM the call is stopped and the run exits
 # 130 or 143; on return they are trapped as cmd_update and upd_host_run trap them.
+# What the EXIT trap prints after such an exit still reaches stderr: upd_cleanup restores it.
 upd_remote() {
     local rc=0 began=$SECONDS busybox="" pid="" sig=""
     local -a limit=()
@@ -6257,6 +6261,7 @@ upd_host_run() {
     command -v ssh >/dev/null 2>&1 ||
         die "ssh is not installed; pool workers $([[ -n "$upd_check" ]] && echo "would not be" || echo "were not") updated"
     upd_color_resolve
+    exec {upd_err_fd}>&2
     trap upd_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -6708,6 +6713,7 @@ cmd_update() {
     dir=$(script_home)
     SECONDS=0
     upd_color_resolve
+    exec {upd_err_fd}>&2
     trap upd_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM

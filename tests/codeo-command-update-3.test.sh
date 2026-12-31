@@ -855,6 +855,71 @@ t_signal_stops_the_worker_call_at_once() {
     done
 }
 
+# An INT or TERM during a worker call exits while that call's 2>/dev/null or 2>errf is in effect: what the EXIT
+# trap's cleanup then prints must still reach the run's own stderr (issue #758). rm is made to fail on the staging
+# directory: only on cleanup's own rm -rf of it, as the run also removes files inside it before the signal. No exit
+# status is asserted: the failing rm sets its own.
+t_interrupt_shows_a_cleanup_error() {
+    local sig i spec at args left via redirect
+    for sig in TERM INT; do
+        for spec in '|update' 'codeo --version|update' 'codeo update|update' 'codeo update|update --host w1' \
+            'codeo --version|update --host local'; do
+            at=${spec%|*}
+            args=${spec#*|}
+            # "pipe": stderr goes through a pipe, which no process may hold open after the run.
+            for via in file pipe; do
+                [[ "$via" == file || "$sig $spec" == 'TERM codeo update|update' ]] || continue
+                pool_setup "$current-$sig-${at// /}-${args// /}-$via"
+                limit_workers "$own_limit"
+                cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in "-rf "*/.update.?????? | "-rf "*/codeo-check.?????? | "-rf "*/codeo-host.??????) echo "rm: stub: cannot remove" >&2; exit 1 ;; esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+                chmod +x "$cm_dir/bin/rm"
+                redirect=""
+                [[ "$via" != pipe ]] || redirect=" 2> >(cat >\"$cm_dir/piped_err\"; : >\"$cm_dir/piped_end\")"
+                printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\nexec "${BASH}" "%s/inst/codeo" "$@"%s\n' \
+                    "$cm_dir" "$cm_dir" "$redirect" >"$cm_dir/run"
+                cm_script="$cm_dir/run"
+                printf '%s' "$at" >"$cm_dir/stall_10.0.0.2"
+                # shellcheck disable=SC2086 # the arguments are words
+                start_group $args
+                i=0
+                while [[ ! -s "$cm_dir/stall_pids" ]] && ((i < 200)); do
+                    sleep 0.1
+                    i=$((i + 1))
+                done
+                [[ -s "$cm_dir/stall_pids" ]] || fail "$sig '$spec': the stub never stalled"
+                sleep 0.3
+                if [[ "$sig" == TERM ]]; then
+                    kill -TERM "$(cat "$cm_dir/codeo_pid")"
+                else
+                    kill -INT -- "-$run_pid"
+                fi
+                wait_group 10
+                if [[ "$via" == pipe ]]; then
+                    i=0
+                    while [[ ! -e "$cm_dir/piped_end" ]] && ((i < 100)); do
+                        sleep 0.1
+                        i=$((i + 1))
+                    done
+                    [[ -e "$cm_dir/piped_end" ]] || fail "$sig '$spec': the stderr pipe is still held open"
+                    grep -qxF 'rm: stub: cannot remove' "$cm_dir/piped_err" ||
+                        fail "$sig '$spec': the cleanup error is not on the stderr pipe: $(cat "$cm_dir/piped_err")"
+                else
+                    grep -qxF 'rm: stub: cannot remove' "$cm_dir/err" || fail "$sig '$spec': the cleanup error is not on stderr: $cm_err"
+                    ! grep -q 'Terminated' <<<"$cm_err" || fail "$sig '$spec': a job message: $cm_err"
+                fi
+                ! grep -q '10\.0\.0\.3' "$cm_dir/ssh_calls" || fail "$sig '$spec': the run went on to w2"
+                left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+                [[ -z "$left" ]] || fail "$sig '$spec': left behind: $left"
+                kill -KILL -- "-$run_pid" 2>/dev/null || true
+            done
+        done
+    done
+}
+
 # bash 4.3 and 4.4 lose a signal sent to a job that has not yet reset the run's traps, and any child can be slow or
 # deaf to one. A TERM sent once would leave the run waiting, with INT and TERM ignored. No bash does this on demand,
 # so the miss is made: in an installed copy the run is signalled just before the job starts and the job consumes one
@@ -991,6 +1056,7 @@ cases=(
     t_watchdog_leaves_nothing_after_a_normal_run
     t_interrupt_stops_the_worker_call_and_its_watchdog
     t_signal_stops_the_worker_call_at_once
+    t_interrupt_shows_a_cleanup_error
     t_a_missed_signal_still_stops_the_run
     t_timeout_without_foreground_still_limits_a_worker
     t_hint_probe_has_a_short_limit
