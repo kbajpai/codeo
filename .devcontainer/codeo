@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 295
+# codeo-template: 296
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5881,6 +5881,14 @@ upd_printable() {
     LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed $'s/\xc2[\x80-\x9f]//g'
 }
 
+# upd_version_of <output>: the version on the first "codeo <version>" line of a worker's codeo --version output,
+# without a leading v, else nothing. Any other line (a login banner) is ignored.
+upd_version_of() {
+    local v
+    v=$(sed -n 's/^codeo v\{0,1\}\([0-9A-Za-z._+-]\{1,\}\).*/\1/p' <<<"$1")
+    printf '%s' "${v%%$'\n'*}"
+}
+
 # upd_worker <name> <user> <address> <port> <tag>: run the worker's own codeo update to <tag> (with this run's
 # --cli-only and --check), set upd_worker_state to updated, current, would or failed, and print the worker's line.
 # A failure goes to stderr, under -q too, with the worker's own stderr. Nothing of this host's token is sent.
@@ -5891,8 +5899,7 @@ upd_worker() {
     env=$(upd_worker_env "$2" "$3" "$4")
     out=$(upd_remote "$2" "$3" "$4" "${env}codeo --version" "$UPD_WORKER_LIMIT" 2>"$errf") || rc=$?
     if [[ "$rc" -eq 0 ]]; then
-        old=$(sed -n 's/^codeo v\{0,1\}\([0-9A-Za-z._+-]\{1,\}\).*/\1/p' <<<"$out")
-        old=${old%%$'\n'*}
+        old=$(upd_version_of "$out")
         # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
         cmd="${env}CODEO_UPDATE_REMOTE=1 codeo update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
         upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >/dev/null 2>"$errf" || rc=$?
@@ -6005,9 +6012,7 @@ upd_drift_summary() {
         [[ -n "$entries" ]] || return 0
         while read -r wname wuser waddr wport; do
             if wout=$(upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "" 2>/dev/null); then
-                wout=${wout%%$'\n'*}
-                wver=${wout#codeo }
-                wver=${wver#v}
+                wver=$(upd_version_of "$wout")
                 if [[ -n "$wver" && "$wver" != "$want" ]]; then
                     behind+=("$wname (v$wver)")
                 fi

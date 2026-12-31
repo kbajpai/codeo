@@ -20,7 +20,7 @@ worker_dirs=/opt/homebrew/bin:/usr/local/bin
 # pool_setup <name>: update_setup as a controller with the workers w1 (10.0.0.2) and w2 (10.0.0.3), both at
 # 1.0.10, the release 1.0.14 to fetch, and an ssh stub. The stub logs "<address>|<command>" to ssh_calls and its
 # other arguments to ssh_args; it exits 255 when down_<address> exists; prints env_<address> for codeo serve env
-# and "codeo <ver_address>" for codeo --version; codeo update exits rc_<address> (default 0), prints
+# and banner_<address> then "codeo <ver_address>" for codeo --version; codeo update exits rc_<address> (default 0), prints
 # err_<address> to stderr, and on success without --check writes the --version number into ver_<address>.
 pool_setup() {
     update_setup "$1"
@@ -42,7 +42,10 @@ printf '%s|%s\n' "$a" "$cmd" >>"$d/ssh_calls"
 [[ ! -e "$d/down_$a" ]] || exit 255
 case "$cmd" in
     *"codeo serve env"*) cat "$d/env_$a" 2>/dev/null || true ;;
-    *"codeo --version"*) echo "codeo $(cat "$d/ver_$a")" ;;
+    *"codeo --version"*)
+        cat "$d/banner_$a" 2>/dev/null || true
+        echo "codeo $(cat "$d/ver_$a")"
+        ;;
     *"codeo update"*)
         rc=$(cat "$d/rc_$a" 2>/dev/null || echo 0)
         cat "$d/err_$a" >&2 2>/dev/null || true
@@ -262,6 +265,17 @@ t_host_local_updates_only_this_machine() {
     grep -qF 'codeo: pool worker(s) behind v1.0.14: w1 (v1.0.10), w2 (v1.0.10); run codeo update to update them' <<<"$cm_out" || fail "hint: $cm_out"
 }
 
+t_host_local_hint_reads_the_version_line_not_a_banner() {
+    pool_setup "$current"
+    echo 1.0.14 >"$cm_dir/ver_10.0.0.2"
+    printf 'hello\033[31m\n' >"$cm_dir/banner_10.0.0.2"
+    printf 'hello\033[31m\n' >"$cm_dir/banner_10.0.0.3"
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF 'codeo: pool worker(s) behind v1.0.14: w2 (v1.0.10); run codeo update to update them' <<<"$cm_out" || fail "hint: $cm_out"
+    ! grep -q 'hello' <<<"$cm_out" || fail "the banner reached the hint: $cm_out"
+}
+
 # expect_refusal <message>: status 1 with the message, the controller unchanged and nothing sent over ssh.
 expect_refusal() {
     [[ "$cm_status" -eq 1 ]] || fail "$1: exit $cm_status, want 1: $cm_err"
@@ -318,6 +332,7 @@ cases=(
     t_host_worker_takes_version
     t_host_worker_failure_exits_1
     t_host_local_updates_only_this_machine
+    t_host_local_hint_reads_the_version_line_not_a_banner
     t_host_refusals_change_nothing
     t_host_usage_errors
 )
