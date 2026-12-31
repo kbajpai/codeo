@@ -22,7 +22,9 @@ worker_dirs=/opt/homebrew/bin:/usr/local/bin
 # other arguments to ssh_args; it exits 255 when down_<address> exists; prints env_<address> for codeo serve env
 # and for the serve.conf read of --check, and banner_<address> then "codeo <ver_address>" for codeo --version (exiting
 # vrc_<address>, default 0); codeo update exits rc_<address> (default 0), prints err_<address> to stderr, and on
-# success without --check writes the --version number into ver_<address>.
+# success without --check writes the --version number into ver_<address>. Every call adds its pid to ssh_pids;
+# one whose command holds the text in stall_<address> (any command when the file is empty) adds it to stall_pids
+# too and sleeps for 60 s.
 pool_setup() {
     update_setup "$1"
     printf 'role=controller\n' >"$cm_home/serve.conf"
@@ -41,6 +43,11 @@ a=${dest#*@}
 echo "${args[*]:0:n-1}" >>"$d/ssh_args"
 printf '%s|%s\n' "$a" "$cmd" >>"$d/ssh_calls"
 [[ ! -e "$d/down_$a" ]] || exit 255
+echo $$ >>"$d/ssh_pids"
+if [[ -e "$d/stall_$a" && "$cmd" == *"$(cat "$d/stall_$a")"* ]]; then
+    echo $$ >>"$d/stall_pids"
+    exec sleep 60
+fi
 case "$cmd" in
     *"codeo serve env"* | *serve.conf*) cat "$d/env_$a" 2>/dev/null || true ;;
     *"codeo --version"*)
@@ -84,8 +91,8 @@ t_pool_update_brings_both_workers_to_the_release() {
     [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
     grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
     grep -qxF '2 workers: 2 updated, 0 unchanged' <<<"$cm_out" || fail "summary: $cm_out"
-    grep -qF "PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH CODEO_NO_MAN_PAGE=1; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
-    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
+    grep -qF "PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
     ! grep -q 'another version' <<<"$cm_out" || fail "the drift hint is still printed: $cm_out"
 }
 
@@ -415,7 +422,7 @@ t_check_writes_no_man_page_on_a_worker() {
     cm_run update --check
     local c
     for c in 'h=${CODEO_SERVE_HOME' 'codeo --version'; do
-        grep -qF "export PATH CODEO_NO_MAN_PAGE=1; $c" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
+        grep -qF "export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $c" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
     done
 }
 
@@ -668,7 +675,200 @@ t_hint_advice_fits_a_controller_that_cannot_update_workers() {
     expect_no_worker_update
 }
 
+# limit_workers <seconds>: give the installed codeo that limit for each command on a worker. No case here has a
+# timeout program on its PATH, save one that puts a stub there, so codeo's own watchdog keeps the limit.
+limit_workers() {
+    sed "s/^readonly UPD_WORKER_LIMIT=.*/readonly UPD_WORKER_LIMIT=$1/" "$cm_dir/inst/codeo" >"$cm_dir/limited"
+    cp "$cm_dir/limited" "$cm_dir/inst/codeo"
+    grep -qx "readonly UPD_WORKER_LIMIT=$1" "$cm_dir/inst/codeo" || fail "the limit was not set"
+}
+
+# A limit no other process is likely to sleep for, so that ps can tell this run's watchdog and its sleep.
+own_limit=$((4000 + $$ % 997))
+
+# timers <seconds>: the running watchdogs of that limit and their sleeps, one command line each.
+timers() {
+    local all
+    all=$(ps -A -o args=)
+    grep -E "(^|/)sleep $1\$|watchdog $1 " <<<"$all" || true
+}
+
+# expect_nothing_left <seconds>: no ssh stub and no watchdog or sleep of that limit is running.
+expect_nothing_left() {
+    local pid left
+    while read -r pid; do
+        ! kill -0 "$pid" 2>/dev/null || fail "ssh $pid is still running"
+    done <"$cm_dir/ssh_pids"
+    left=$(timers "$1")
+    [[ -z "$left" ]] || fail "left behind: $left"
+}
+
+# start_group <args...>: cm_run in the background, in a process group of its own (run_pid), as a terminal would
+# run it; its status goes to the file status.
+start_group() {
+    rm -f "$cm_dir/status"
+    set -m
+    (
+        trap : INT TERM
+        cm_run "$@"
+        echo "$cm_status" >"$cm_dir/status"
+    ) &
+    run_pid=$!
+    set +m
+}
+
+# wait_group <seconds>: wait for start_group's run and set cm_status, cm_out and cm_err; one still going after that
+# long is killed and fails the case, so that a regression does not stall the suite.
+wait_group() {
+    local i=0
+    while [[ ! -s "$cm_dir/status" ]] && ((i < $1 * 10)); do
+        sleep 0.1
+        i=$((i + 1))
+    done
+    if [[ ! -s "$cm_dir/status" ]]; then
+        fail "still running after $1 s"
+        kill -KILL -- "-$run_pid" 2>/dev/null || true
+    fi
+    wait "$run_pid" 2>/dev/null || true
+    cm_status=$(cat "$cm_dir/status" 2>/dev/null || echo killed)
+    cm_out=$(cat "$cm_dir/out")
+    cm_err=$(cat "$cm_dir/err")
+}
+
+t_stalled_worker_times_out_and_the_next_one_is_updated() {
+    local at
+    # "" stalls every command, "codeo update" only the update itself.
+    for at in "" "codeo update"; do
+        pool_setup "$current-${at:+update}"
+        limit_workers 2
+        printf '%s' "$at" >"$cm_dir/stall_10.0.0.2"
+        start_group update
+        wait_group 30
+        [[ "$cm_status" == 1 ]] || fail "'$at': exit $cm_status, want 1: $cm_err"
+        expect_err_line 'w1: failed: timed out after 2 s'
+        [[ "$(cat "$cm_dir/ver_10.0.0.3")" == 1.0.14 ]] || fail "'$at': w2 not updated"
+        ! grep -q 'Terminated' <<<"$cm_err" || fail "'$at': a job message: $cm_err"
+        [[ -s "$cm_dir/stall_pids" ]] || fail "'$at': nothing stalled"
+        expect_nothing_left 2
+    done
+}
+
+t_watchdog_leaves_nothing_after_a_normal_run() {
+    pool_setup "$current"
+    limit_workers "$own_limit"
+    start_group update
+    wait_group 30
+    [[ "$cm_status" == 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+    [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
+    expect_nothing_left "$own_limit"
+}
+
+t_interrupt_stops_the_worker_call_and_its_watchdog() {
+    local sig at want i
+    for sig in INT:130 TERM:143; do
+        want=${sig#*:}
+        sig=${sig%:*}
+        # "" stalls the first call, made inside $(...); "codeo update" one that is not.
+        for at in "" "codeo update"; do
+            pool_setup "$current-$sig-${at:+update}"
+            limit_workers "$own_limit"
+            printf '%s' "$at" >"$cm_dir/stall_10.0.0.2"
+            start_group update
+            i=0
+            while [[ ! -s "$cm_dir/stall_pids" ]] && ((i < 200)); do
+                sleep 0.1
+                i=$((i + 1))
+            done
+            [[ -s "$cm_dir/stall_pids" ]] || fail "$sig '$at': the stub never stalled"
+            sleep 0.3
+            [[ "$(timers "$own_limit" | wc -l)" -ge 2 ]] || fail "$sig '$at': no watchdog with its sleep: $(timers "$own_limit")"
+            kill "-$sig" -- "-$run_pid"
+            wait_group 10
+            [[ "$cm_status" == "$want" ]] || fail "$sig '$at': exit $cm_status, want $want: $cm_err"
+            ! grep -q '10\.0\.0\.3' "$cm_dir/ssh_calls" || fail "$sig '$at': the run went on to w2"
+            expect_nothing_left "$own_limit"
+            kill -KILL -- "-$run_pid" 2>/dev/null || true
+        done
+    done
+}
+
+t_timeout_without_foreground_still_limits_a_worker() {
+    pool_setup "$current"
+    limit_workers 1
+    # As BusyBox: no --foreground, and 143 rather than 124 when the time is up.
+    cat >"$cm_dir/bin/timeout" <<'STUB'
+#!/bin/bash
+[[ "$1" != --foreground ]] || exit 1
+echo "$*" >>"${0%/bin/timeout}/timeout_calls"
+secs=$1
+shift
+if [[ "$*" == *10.0.0.2*"codeo update"* ]]; then
+    sleep "$secs"
+    exit 143
+fi
+exec "$@"
+STUB
+    chmod +x "$cm_dir/bin/timeout"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    expect_err_line 'w1: failed: timed out after 1 s'
+    grep -q '^1 ssh .*codeo update' "$cm_dir/timeout_calls" || fail "no limit: $(cat "$cm_dir/timeout_calls")"
+}
+
+t_hint_probe_has_a_short_limit() {
+    pool_setup "$current"
+    cat >"$cm_dir/bin/timeout" <<'STUB'
+#!/bin/bash
+echo "$*" >>"${0%/bin/timeout}/timeout_calls"
+[[ "$1" != --foreground ]] || shift
+shift
+exec "$@"
+STUB
+    chmod +x "$cm_dir/bin/timeout"
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^--foreground 20 ssh .*codeo --version' "$cm_dir/timeout_calls" || fail "no limit: $(cat "$cm_dir/timeout_calls")"
+}
+
+t_worker_errors_lose_nested_c1_characters() {
+    pool_setup "$current"
+    echo 1 >"$cm_dir/rc_10.0.0.2"
+    printf 'codeo: a\302\302\233\233b\n' >"$cm_dir/err_10.0.0.2"
+    cm_run update
+    expect_err_line '  w1: codeo: ab'
+    ! LC_ALL=C grep -q $'\302\233' "$cm_dir/err" || fail "a C1 character reached the terminal"
+}
+
+t_check_passes_no_settings_when_one_is_bad() {
+    local bad
+    for bad in 'path=rel' 'docker_host=bad host' 'docker_config=-x'; do
+        pool_setup "$current-${bad%%=*}"
+        { [[ "$bad" == path=* ]] || echo 'path=/opt/tools/bin'; echo "$bad"; [[ "$bad" == docker_host=* ]] || echo 'docker_host=unix:///x.sock'; } >"$cm_dir/env_10.0.0.2"
+        cm_run update --check
+        grep -q '^10\.0\.0\.2|.*codeo update' "$cm_dir/ssh_calls" || fail "$bad: w1 was not checked: $cm_err"
+        ! grep -qE '/opt/tools/bin|DOCKER_' "$cm_dir/ssh_calls" || fail "$bad: settings passed: $(cat "$cm_dir/ssh_calls")"
+    done
+}
+
+t_pool_update_takes_the_last_serve_env_line_of_a_key() {
+    pool_setup "$current"
+    printf 'path=/from/a/banner\npath=/opt/tools/bin\ndocker_host=unix:///banner.sock\ndocker_host=\n' >"$cm_dir/env_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF 'PATH=/opt/tools/bin:$PATH CODEO_UPDATE_REMOTE=1' "$cm_dir/ssh_calls" || fail "settings: $(cat "$cm_dir/ssh_calls")"
+    ! grep -qE 'banner|DOCKER_HOST' "$cm_dir/ssh_calls" || fail "an earlier line won: $(cat "$cm_dir/ssh_calls")"
+}
+
 cases=(
+    t_stalled_worker_times_out_and_the_next_one_is_updated
+    t_watchdog_leaves_nothing_after_a_normal_run
+    t_interrupt_stops_the_worker_call_and_its_watchdog
+    t_timeout_without_foreground_still_limits_a_worker
+    t_hint_probe_has_a_short_limit
+    t_worker_errors_lose_nested_c1_characters
+    t_check_passes_no_settings_when_one_is_bad
+    t_pool_update_takes_the_last_serve_env_line_of_a_key
     t_old_worker_with_projects_is_sent_the_codeo_project
     t_cli_only_is_not_sent_to_a_worker_without_it
     t_bad_pool_line_fails_the_run_even_under_quiet
@@ -718,6 +918,8 @@ cases=(
 )
 for current in "${cases[@]}"; do
     "$current"
+    # The watchdog cases are first and bound their own runs. A broken watchdog would stall every later case, so stop.
+    [[ "$current" != t_interrupt_stops_the_worker_call_and_its_watchdog ]] || ((failures == 0)) || break
 done
 
 if ((failures > 0)); then

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 303
+# codeo-template: 304
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -2277,8 +2277,10 @@ EXIT STATUS
        at another version (without --cli-only or CODEO_RAW_URL) or a host ahead of the latest release,
        which update moves back, or a pool worker that would change (nothing is installed); a failure
        (1) beats 100; 0 with --check means nothing differs
-  130  interrupted by SIGINT (nothing was changed unless the install had finished)
-  143  interrupted by SIGTERM (nothing was changed unless the install had finished)
+  130  interrupted by SIGINT (nothing was changed unless the install had finished; with a pool, workers
+       already done stay updated and the current one may still be updating)
+  143  interrupted by SIGTERM (nothing was changed unless the install had finished; with a pool, workers
+       already done stay updated and the current one may still be updating)
 
 ENVIRONMENT
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or ~/@CODENAME@ when that already exists and is not a git checkout)
@@ -5301,8 +5303,10 @@ upd_cli_only=""
 upd_host=""
 # upd_host_entry: the pool.conf entry of the worker --host names, else "" (set by upd_host_check).
 upd_host_entry=""
-# UPD_WORKER_LIMIT: the seconds one command on a pool worker may take.
+# UPD_WORKER_LIMIT: the seconds one command on a pool worker may take. UPD_PROBE_LIMIT: the same for the hint's
+# codeo --version.
 readonly UPD_WORKER_LIMIT=300
+readonly UPD_PROBE_LIMIT=20
 # upd_worker_state (set by upd_worker), upd_workers_failed and upd_workers_would (set by upd_workers).
 upd_worker_state=""
 upd_workers_failed=0
@@ -5888,17 +5892,79 @@ upd_bad_fail() {
     upd_workers_failed=1
 }
 
+# upd_bounded <seconds> <command...>: run the command and return its status, or 124 when it ran past the limit and
+# was stopped; on INT or TERM stop it and return 130 or 143. For a host with neither timeout nor gtimeout (macOS);
+# the watchdog is that of bounded in codeo-pool.sh. It is all a subshell, so its traps do not replace the caller's,
+# and it returns only when the command, the watchdog and the watchdog's sleep have ended.
+upd_bounded() (
+    secs=$1
+    shift
+    trap - EXIT
+    pid="" wd="" sig="" fired="" rc=0
+    # A signal that arrives before both pids are known is acted on once they are.
+    trap 'sig=130' INT
+    trap 'sig=143' TERM
+    # A background command ignores Ctrl-C, so the traps below have to stop it.
+    "$@" &
+    pid=$!
+    # The watchdog is a fresh bash, not a fork of this script, and it is signalled only once it has said it is up (its
+    # pid, on fd 9); it says "fired" before it kills. "kill $!" reaches the sleep from the moment there is one.
+    exec 9< <("${BASH:-bash}" -c '
+        trap "kill \$! 2>/dev/null; exit 1" INT TERM
+        sleep "$1" &
+        echo "$$"
+        wait "$!" || exit 1
+        echo fired
+        kill "$2" 2>/dev/null
+        exit 0
+    ' watchdog "$secs" "$pid" 2>/dev/null)
+    # Read again when a signal cut the first read short.
+    read -r wd <&9 || read -r wd <&9 || true
+    # upd_bounded_end <status>: stop the command and the watchdog, wait for both and the sleep, and exit.
+    upd_bounded_end() {
+        trap '' INT TERM
+        kill "$pid" 2>/dev/null || true
+        [[ -z "$wd" ]] || kill "$wd" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        # The end of the file is the watchdog and its sleep both gone.
+        while read -r fired <&9; do :; done
+        exit "$1"
+    }
+    trap 'upd_bounded_end 130' INT
+    trap 'upd_bounded_end 143' TERM
+    [[ -z "$sig" ]] || upd_bounded_end "$sig"
+    wait "$pid" 2>/dev/null || rc=$?
+    [[ -z "$wd" ]] || kill "$wd" 2>/dev/null || true
+    read -r fired <&9 || true
+    [[ "$fired" != fired ]] || rc=124
+    exit "$rc"
+)
+
 # upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
-# engineer's own ssh login, with codeo's usual install directories on PATH and no man page written by a codeo
-# command there, and return ssh's status. <command> must hold no single quote. The
-# limit needs timeout or gtimeout (none with neither); --foreground lets Ctrl-C reach ssh.
+# engineer's own ssh login, with codeo's usual install directories on PATH, no man page written by a codeo command
+# there and no optional git lock taken, and return ssh's status, or 124 past the limit. <command> must hold no single
+# quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
+# --foreground so that Ctrl-C reaches ssh, by a timeout without that option (BusyBox), else by upd_bounded.
 upd_remote() {
-    local t=""
+    local rc=0 began=$SECONDS busybox=""
+    local -a limit=()
     if [[ -n "$5" ]]; then
-        if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
+        if timeout --foreground 1 "${BASH:-bash}" -c : >/dev/null 2>&1; then
+            limit=(timeout --foreground "$5")
+        elif command -v gtimeout >/dev/null 2>&1; then
+            limit=(gtimeout --foreground "$5")
+        elif command -v timeout >/dev/null 2>&1; then
+            limit=(timeout "$5") busybox=1
+        else
+            limit=(upd_bounded "$5")
+        fi
     fi
-    ${t:+"$t" --foreground "$5"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1; $4'" </dev/null
+    ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+        -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
+        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $4'" </dev/null || rc=$?
+    # BusyBox's timeout returns the status of the command it stopped (143), not 124.
+    if [[ -n "$busybox" && "$rc" -eq 143 ]] && ((SECONDS - began >= $5)); then rc=124; fi
+    return "$rc"
 }
 
 # upd_conf_read: print the command --check sends to a worker in place of codeo serve env, which would create the
@@ -5916,33 +5982,43 @@ upd_conf_read() {
 # upd_worker_env <user> <address> <port>: print the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each with a
 # trailing space) that the worker's codeo serve env asks for, or under --check its serve.conf, read without writing.
 # Values are checked as valid_conf_path and valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a
-# login banner, another key) is ignored, and so is a repeated key, as codeo serve env reads the first.
+# login banner, another key) is ignored. In serve env's output the last line of a key wins, past any banner, and a bad
+# value is left out. In serve.conf the first line wins and one bad value means no settings, as codeo serve env reads
+# the file and fails on it.
 upd_worker_env() {
-    local out k v seen=" " ask="codeo serve env"
+    local out k v seen=" " ask="codeo serve env" path="" host="" config=""
     [[ -z "$upd_check" ]] || ask=$(upd_conf_read)
     out=$(upd_remote "$1" "$2" "$3" "$ask" "$UPD_WORKER_LIMIT" 2>/dev/null) || return 0
     while IFS='=' read -r k v || [[ -n "$k" ]]; do
-        v=${v//$'\r'/}
         case "$k" in path | docker_host | docker_config) ;; *) continue ;; esac
-        [[ "$seen" != *" $k "* ]] || continue
-        seen+="$k "
+        if [[ -n "$upd_check" ]]; then
+            [[ "$seen" != *" $k "* ]] || continue
+            seen+="$k "
+        else
+            v=${v//$'\r'/}
+        fi
+        if [[ -n "$v" ]]; then
+            if [[ "$k" == path ]]; then
+                [[ "$v" =~ ^/[A-Za-z0-9._/+:-]*$ && "$v" != *::* && "$v" != *:- && "$v" != *:/ && "$v" != *:-* ]]
+            else
+                [[ "$v" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
+            fi || { [[ -z "$upd_check" ]] || return 0; continue; }
+        fi
         case "$k" in
-            path)
-                [[ "$v" =~ ^/[A-Za-z0-9._/+:-]*$ && "$v" != *::* && "$v" != *:- && "$v" != *:/ && "$v" != *:-* ]] || continue
-                printf 'PATH=%s:$PATH ' "$v"
-                ;;
-            docker_host | docker_config)
-                [[ "$v" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]] || continue
-                if [[ "$k" == docker_host ]]; then printf 'DOCKER_HOST=%s ' "$v"; else printf 'DOCKER_CONFIG=%s ' "$v"; fi
-                ;;
+            path) path=$v ;;
+            docker_host) host=$v ;;
+            docker_config) config=$v ;;
         esac
     done <<<"$out"
+    [[ -z "$path" ]] || printf 'PATH=%s:$PATH ' "$path"
+    [[ -z "$host" ]] || printf 'DOCKER_HOST=%s ' "$host"
+    [[ -z "$config" ]] || printf 'DOCKER_CONFIG=%s ' "$config"
 }
 
 # upd_printable: copy stdin to stdout without terminal control characters (C0 but tab and newline, DEL, and the
-# UTF-8 encoded C1 range).
+# UTF-8 encoded C1 range). The C1 removal repeats, as removing one can join the bytes around it into another.
 upd_printable() {
-    LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed $'s/\xc2[\x80-\x9f]//g'
+    LC_ALL=C tr -d '\000-\010\013-\037\177' | LC_ALL=C sed -e ':a' -e $'s/\xc2[\x80-\x9f]//g' -e 'ta'
 }
 
 # upd_version_of <output>: the version on the first "codeo <version>" line of a worker's codeo --version output,
@@ -6138,7 +6214,7 @@ upd_drift_summary() {
         while read -r wname wuser waddr wport; do
             if [[ "$wname" == '!' ]]; then
                 upd_note "$(upd_bad_pool "$wuser" "$waddr")"
-            elif wout=$(upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "" 2>/dev/null); then
+            elif wout=$(upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "$UPD_PROBE_LIMIT" 2>/dev/null); then
                 wver=$(upd_version_of "$wout")
                 if [[ -n "$wver" && "$wver" != "$want" ]]; then
                     behind+=("$wname (v$wver)")
@@ -8750,10 +8826,14 @@ nothing is installed.
 .B 130
 Interrupted by SIGINT
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .TP
 .B 143
 Interrupted by SIGTERM
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT

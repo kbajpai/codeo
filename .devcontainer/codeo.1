@@ -1,4 +1,4 @@
-.\" codeo-template: 144
+.\" codeo-template: 145
 .TH CODEO 1 "2026-12-30" "codeo 1.14.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -1192,10 +1192,14 @@ nothing is installed.
 .B 130
 Interrupted by SIGINT
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .TP
 .B 143
 Interrupted by SIGTERM
 (\fBgate watch\fR exits 0 instead).
+For \fBupdate\fR with a pool, workers already done stay updated
+and the current one may still be updating.
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT
