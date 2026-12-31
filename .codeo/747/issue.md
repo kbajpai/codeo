@@ -1,5 +1,14 @@
 # Issue #747 — issue
 
+| | |
+|---|---|
+| Issue | [#747](https://github.com/kbajpai/codeo/issues/747) |
+| Updated | 2026-12-30 |
+
+## Where this stands
+
+Filed as [#747](https://github.com/kbajpai/codeo/issues/747).
+
 ## Questions
 
 None open. Scope was answered in triage 2026-12-31 (Q3: "as suggested").
@@ -57,3 +66,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ## Outcome
 
 Filed as #747 (https://github.com/kbajpai/codeo/issues/747), approved by the engineer.
+
+## Log
+
+- 2026-12-30 — filed as #747 (https://github.com/kbajpai/codeo/issues/747) · cost: unavailable · time: unavailable
