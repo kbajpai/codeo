@@ -1,4 +1,4 @@
-.\" codeo-template: 150
+.\" codeo-template: 151
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -845,8 +845,10 @@ Without \fB\-\-check\fR the worker's version is read again after the update:
 a worker not on the requested release is failed
 (\fBits codeo is v\fR\fIx\fR \fBafter the update, not\fR \fItag\fR,
 or \fBcould not read its version after the update\fR).
-A failed or skipped home checkout sync, completion, man page
-or host plugin update leaves the worker counted as it was,
+A failed home checkout sync, completion, man page
+or host plugin update,
+or a home checkout left unsynced (\fBhome: not synced:\fR),
+leaves the worker counted as it was,
 and its \fBcodeo: note:\fR line follows on stderr,
 under \fB\-q\fR too.
 A plugin failure that makes the worker's \fBcodeo update\fR exit 1
@@ -858,6 +860,10 @@ one on v1.15.0 or older does not report, under \fB\-q\fR,
 a failed home checkout, completion or man page step,
 and one older than v1.15.0 no plugin failure that leaves its exit status 0;
 run \fBcodeo update \-\-host\fR \fIname\fR again to see them.
+A rerun does not show a \fBplugins.sh did not finish\fR line:
+on any version only the run that fast\-forwards the checkout prints it,
+so run \fBbash .devcontainer/scripts/plugins.sh\fR
+in the worker's home checkout.
 A worker that cannot be reached or fails,
 an invalid \fBpool.conf\fR line or an unreadable \fBpool.conf\fR
 makes the exit status 1.

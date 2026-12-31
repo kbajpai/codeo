@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 325
+# codeo-template: 326
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2223,10 +2223,10 @@ DESCRIPTION
   It also downloads the man page and installs it as $HOME/.local/share/man/man1/codeo.1, and writes the
   bash and zsh completions with the new codeo to $HOME/.local/share/bash-completion/completions/codeo
   and $HOME/.local/share/zsh/site-functions/_codeo; a problem with the page or with a completion is one
-  note on stderr (none with -q, except in a run a pool controller started) and the update continues; a completion that is missing or differs is
-  written and an identical one is left alone (each written one prints installing and installed lines,
-  after the version line and before the plugin line); a man page whose checksum does not match is
-  refused. A failed download, check or install changes nothing installed: a move that fails puts the
+  note on stderr (none with -q, except in a run a pool controller started) and the update continues; a
+  completion that is missing or differs is written and an identical one is left alone (each written one
+  prints installing and installed lines, after the version line and before the plugin line); a man page
+  whose checksum does not match is refused. A failed download, check or install changes nothing installed: a move that fails puts the
   files already moved back, and so does an interrupt during the install, even inside a move
   (it prints "interrupted; nothing was changed" and exits 130 or 143); an interrupt before it installs
   nothing and exits 130 or 143 without a message, and one after it keeps the new files.
@@ -2247,19 +2247,23 @@ DESCRIPTION
   its line, after a success too; under -q only its "codeo:" lines follow a success, and none under --check.
   Without --check the worker's version is read again after the update: a worker not on the requested release is
   failed ("its codeo is v<x> after the update, not <tag>", or "could not read its version after the update").
-  A failed or skipped home checkout sync, completion, man page or host plugin update leaves the worker counted as
-  it was, and its "codeo: note:" line follows on stderr, under -q too. A plugin failure that makes the worker's
-  codeo update exit 1 (codeo installed in both Claude Code and agy, or an install.sh that cannot be verified)
-  fails the worker. The notes come from the codeo installed on the worker before the update: one on v1.15.0 or
-  older does not report, under -q, a failed home checkout, completion or man page step, and one older than
-  v1.15.0 no plugin failure that leaves its exit status 0; run codeo update --host <name> again to see them.
+  A failed home checkout sync, completion, man page or host plugin update, or a home checkout left unsynced
+  ("home: not synced:"), leaves the worker counted as it was, and its "codeo: note:" line follows on stderr,
+  under -q too. A plugin failure that makes the worker's codeo update exit 1 (codeo installed in both Claude Code
+  and agy, or an install.sh that cannot be verified) fails the worker. The notes come from the codeo installed on
+  the worker before the update: one on v1.15.0 or older does not report, under -q, a failed home checkout,
+  completion or man page step, and one older than v1.15.0 no plugin failure that leaves its exit status 0; run
+  codeo update --host <name> again to see them. A rerun does not show a "plugins.sh did not finish" line: on any
+  version only the run that fast-forwards the checkout prints it, so run bash .devcontainer/scripts/plugins.sh
+  in the worker's home checkout.
   A worker that cannot be reached or fails, an invalid pool.conf line or an unreadable pool.conf makes the exit
   status 1.
   --host local updates only this host; --host <worker> updates only that worker, to --version's release or else
   this host's version, and downloads nothing here. With CODEO_RAW_URL set, workers are left alone and
   --host <worker> refuses. The worker's codeo is the one on its login PATH; $HOME/.local/bin,
-  /opt/homebrew/bin and /usr/local/bin are searched after it. Every worker ssh sends keepalives, and each command of a worker update is limited to 300 s;
-  the limit stops only this host's ssh, so the worker's update may still be running: wait before you run it again.
+  /opt/homebrew/bin and /usr/local/bin are searched after it. Every worker ssh sends keepalives, and each
+  command of a worker update is limited to 300 s; the limit stops only this host's ssh, so the worker's update
+  may still be running: wait before you run it again.
   A host that has a pool.conf but no role, a controller under --host local, and an adopted project's controller
   after a plain update without CODEO_RAW_URL only name (not with -q) the workers running another codeo version.
   --check also reports a missing or differing completion (when the eight files are identical), a host
@@ -8634,8 +8638,10 @@ Without \fB\-\-check\fR the worker's version is read again after the update:
 a worker not on the requested release is failed
 (\fBits codeo is v\fR\fIx\fR \fBafter the update, not\fR \fItag\fR,
 or \fBcould not read its version after the update\fR).
-A failed or skipped home checkout sync, completion, man page
-or host plugin update leaves the worker counted as it was,
+A failed home checkout sync, completion, man page
+or host plugin update,
+or a home checkout left unsynced (\fBhome: not synced:\fR),
+leaves the worker counted as it was,
 and its \fBcodeo: note:\fR line follows on stderr,
 under \fB\-q\fR too.
 A plugin failure that makes the worker's \fBcodeo update\fR exit 1
@@ -8647,6 +8653,10 @@ one on v1.15.0 or older does not report, under \fB\-q\fR,
 a failed home checkout, completion or man page step,
 and one older than v1.15.0 no plugin failure that leaves its exit status 0;
 run \fBcodeo update \-\-host\fR \fIname\fR again to see them.
+A rerun does not show a \fBplugins.sh did not finish\fR line:
+on any version only the run that fast\-forwards the checkout prints it,
+so run \fBbash .devcontainer/scripts/plugins.sh\fR
+in the worker's home checkout.
 A worker that cannot be reached or fails,
 an invalid \fBpool.conf\fR line or an unreadable \fBpool.conf\fR
 makes the exit status 1.
