@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 297
+# codeo-template: 299
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2228,10 +2228,22 @@ DESCRIPTION
   when the CLI or the plugin is absent). With or without --cli-only, it fast-forwards your running home
   container's checkout and the CODEO_HOME_CLONE checkout, each when clean on the base branch (unless
   CODEO_HOME_SYNC=off), and prints drift hints (not with -q) when the running home container's image needs
-  codeo home --rebuild or a pool worker runs another codeo version; any failure in these post-CLI steps is a non-fatal note and never rolls back
+  codeo home --rebuild; any failure in these post-CLI steps is a non-fatal note and never rolls back
   the CLI update.
+  On a pool controller, in codeo's own repository, update then updates every worker in pool.conf to the same
+  release, one at a time, over your ssh login: each runs its own codeo update and downloads its own files with
+  its own token; this host sends no file and no token. It prints one line per worker (failures also under -q)
+  and, for more than one, a summary; a worker that cannot be reached or fails makes the exit status 1.
+  --host local updates only this host; --host <worker> updates only that worker, to --version's release or else
+  this host's version, and downloads nothing here. With CODEO_RAW_URL set, workers are left alone and
+  --host <worker> refuses. A worker needs codeo in $HOME/.local/bin, /opt/homebrew/bin or /usr/local/bin, or
+  on its login PATH. Each command on a worker is limited to 300 s (with timeout or gtimeout); the limit stops
+  only this host's ssh, so the worker's update may still be running: wait before you run it again.
+  A host that has a pool.conf but no role, and a controller under --host local, only names (not with -q) the
+  workers running another codeo version.
   --check also reports a missing or differing completion (when the eight files are identical), a host
-  plugin or home checkout that would update, and any drift hints, without writing anything to disk;
+  plugin or home checkout that would update, and any drift hints, without writing anything to disk; on a
+  controller it checks each worker too (a failed worker gives 1, else a worker that would change gives 100);
   a home checkout is reported only when it has no local changes or untracked files and is behind the
   origin branch it last fetched.
   The global option --project <codename> (see codeo help) names the registered project to act on.
@@ -2255,14 +2267,16 @@ EXIT STATUS
   0    success
   1    a failed download or check (nothing changed), a SHA256SUMS that cannot be fetched, an unknown
        release or releases that cannot be read, or a failed install (the files already moved are put
-       back; if one cannot be, the message names the files that are new and those still old)
+       back; if one cannot be, the message names the files that are new and those still old); a pool
+       worker that cannot be reached or fails, or a --host that is refused
   2    usage error
   100  --check found that an update would change something: a newer release, the same version with a
        differing file, a missing or differing completion, a home checkout, or a running home
        container's, on the base branch with no local changes or untracked files and behind the origin
        branch it last fetched (unless CODEO_HOME_SYNC=off), or (in codeo's own repository) a host plugin
        at another version (without --cli-only or CODEO_RAW_URL) or a host ahead of the latest release,
-       which update moves back (nothing is installed); 0 with --check means nothing differs
+       which update moves back, or a pool worker that would change (nothing is installed); a failure
+       (1) beats 100; 0 with --check means nothing differs
   130  interrupted by SIGINT (nothing was changed unless the install had finished)
   143  interrupted by SIGTERM (nothing was changed unless the install had finished)
 
@@ -5974,7 +5988,8 @@ upd_exit_status() {
 # this host's version. This host downloads nothing and looks up no release.
 upd_host_run() {
     local rc=0
-    command -v ssh >/dev/null 2>&1 || die "ssh is not installed; pool workers were not updated"
+    command -v ssh >/dev/null 2>&1 ||
+        die "ssh is not installed; pool workers $([[ -n "$upd_check" ]] && echo "would not be" || echo "were not") updated"
     upd_color_resolve
     trap upd_cleanup EXIT
     trap 'exit 130' INT
@@ -5991,8 +6006,9 @@ upd_host_run() {
 
 # upd_drift_summary <new-version>: what follows this host's own update. A running home container whose image
 # Dockerfile hash mismatches gets a hint (not under -q). On a pool controller the workers in pool.conf are updated
-# to upd_tag (under -q too); on an unconfigured host with a pool.conf, and on a controller under --host local,
-# workers running a different codeo version get a hint (not under -q) and an unreachable one a non-fatal note.
+# to upd_tag (under -q too), or under --check only checked against it; on an unconfigured host with a pool.conf,
+# and on a controller under --host local, workers running a different codeo version get a hint (not under -q) and
+# an unreachable one a non-fatal note.
 upd_drift_summary() {
     local want=${1#v} fresh role entries wname wuser waddr wport wout wver advice="run codeo update on each"
     local -a behind=()
@@ -6008,11 +6024,15 @@ upd_drift_summary() {
         entries=$(upd_pool_entries)
         [[ -n "$entries" ]] || return 0
         if [[ -n "${CODEO_RAW_URL:-}" ]]; then
-            upd_note "CODEO_RAW_URL is set; pool workers were not updated"
+            if [[ -n "$upd_check" ]]; then upd_note "CODEO_RAW_URL is set; pool workers would not be updated"; else upd_note "CODEO_RAW_URL is set; pool workers were not updated"; fi
         elif [[ -z "$upd_tag" ]]; then
             return 0
         elif ! command -v ssh >/dev/null 2>&1; then
-            echo "codeo: ssh is not installed; pool workers were not updated" >&2 || true
+            if [[ -n "$upd_check" ]]; then
+                echo "codeo: ssh is not installed; pool workers would not be updated" >&2 || true
+            else
+                echo "codeo: ssh is not installed; pool workers were not updated" >&2 || true
+            fi
             upd_workers_failed=1
         else
             upd_workers "$upd_tag" "$entries"
@@ -8161,7 +8181,7 @@ so they work from macOS and dev containers.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] \c
 [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR] \c
-[\fB\-\-cli\-only\fR]
+[\fB\-\-cli\-only\fR] [\fB\-\-host\fR \fIname\fR]
 Download codeo, its seven helper scripts
 (including \fBcodeo\-worktree.sh\fR) and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR),
@@ -8263,10 +8283,39 @@ each when it is clean on the base branch
 (unless \fBCODEO_HOME_SYNC=off\fR),
 and prints drift hints, not with \fB\-q\fR,
 when the running home container's image needs
-\fBcodeo home \-\-rebuild\fR
-or a pool worker runs another codeo version.
+\fBcodeo home \-\-rebuild\fR.
 Any failure in these post-CLI steps is a non-fatal note
 and never rolls back the CLI update.
+.IP
+On a pool controller, in codeo's own repository,
+\fBcodeo update\fR then updates every worker in \fBpool.conf\fR
+to the same release, one at a time, over your ssh login.
+Each worker runs its own \fBcodeo update\fR
+and downloads its own files with its own token;
+the controller sends no file and no token.
+It prints one line per worker (failures also under \fB\-q\fR)
+and, for more than one, a summary.
+A worker that cannot be reached or fails makes the exit status 1.
+A worker needs \fBcodeo\fR in \fB$HOME/.local/bin\fR,
+\fB/opt/homebrew/bin\fR or \fB/usr/local/bin\fR,
+or on its login \fBPATH\fR.
+Each command on a worker is limited to 300 seconds
+(with \fBtimeout\fR or \fBgtimeout\fR);
+the limit stops only the controller's ssh,
+so the worker's update may still be running: wait before you run it again.
+With \fBCODEO_RAW_URL\fR set, workers are left alone.
+.IP
+\fB\-\-host\fR \fIname\fR updates one machine.
+\fBlocal\fR is this host alone.
+A worker's name updates only that worker,
+to the release \fB\-\-version\fR names or else this host's version,
+and downloads nothing here;
+only a controller can, for a worker that \fBpool.conf\fR lists,
+and not with \fBCODEO_RAW_URL\fR set.
+A host that has a \fBpool.conf\fR but no role,
+and a controller under \fB\-\-host local\fR,
+only names (not with \fB\-q\fR)
+the workers running another codeo version.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output;
@@ -8278,6 +8327,8 @@ list what would change (\fBWould get:\fR\fIN\fR for a file that differs
 or is missing,
 plus host plugin and home checkout status), write nothing,
 and exit 100 when an update would change something and 0 when nothing differs.
+On a pool controller they check each worker too:
+a worker that fails gives exit 1, which beats 100.
 They fetch nothing into a home checkout,
 and report one only when it has no local changes or untracked files
 and is behind the origin branch it last fetched.
@@ -8551,7 +8602,9 @@ and there is no pool to query and no worktree directory).
 For \fBserve check\fR, something missing or wrong.
 For \fBrm\fR also nothing to remove (see \fBcodeo rm\fR);
 for \fBgate\fR a failed gate, a trial merge that conflicts,
-or \fBconfig get\fR of a key your own settings do not hold.
+or \fBconfig get\fR of a key your own settings do not hold;
+for \fBupdate\fR, also a pool worker that cannot be reached or fails,
+or a \fB\-\-host\fR that is refused.
 .TP
 .B 2
 A usage error, or an engine in \fBCODEO_HOST_MODE\fR or saved
@@ -8593,7 +8646,8 @@ and behind the origin branch it last fetched
 (unless \fBCODEO_HOME_SYNC=off\fR),
 or (in codeo's own repository) a host plugin at another version
 (without \fB\-\-cli\-only\fR or \fBCODEO_RAW_URL\fR)
-or a host ahead of the latest release, which \fBupdate\fR moves back;
+or a host ahead of the latest release, which \fBupdate\fR moves back,
+or a pool worker that would change;
 nothing is installed.
 \fBupdate\fR \fB\-\-check\fR exits 0 when nothing differs.
 .TP
