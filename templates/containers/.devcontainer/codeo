@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 301
+# codeo-template: 302
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5337,6 +5337,7 @@ upd_parse_args() {
             --host)
                 [[ $# -ge 2 ]] || short_usage "--host needs a pool host name"
                 serve_valid_name "$2" || short_usage "bad host name '$2'"
+                [[ -z "$upd_host" ]] || short_usage "--host can be given once"
                 upd_host=$2
                 shift
                 ;;
@@ -5425,6 +5426,12 @@ upd_resolve() {
 upd_note() {
     [[ -z "$upd_quiet" ]] || return 0
     echo "codeo: note: $1" >&2 || true
+}
+
+# upd_plugin_note <text>: upd_note for a failed host plugin update, which a controller's run of this command
+# (CODEO_UPDATE_REMOTE) reports even under -q: the run exits 0, so the line is all the controller learns.
+upd_plugin_note() {
+    if [[ -n "${CODEO_UPDATE_REMOTE:-}" ]]; then echo "codeo: note: $1" >&2 || true; else upd_note "$1"; fi
 }
 
 # upd_say <text>: one line on stdout, none under -q. A closed stdout or a broken pipe never fails the update.
@@ -5639,7 +5646,7 @@ upd_sync_plugin() {
             echo "codeo: could not download install.sh to update the host plugins to $tag" >&2 || true
             upd_plugin_failed=1
         else
-            upd_note "could not download install.sh to update the host plugin to $tag"
+            upd_plugin_note "could not download install.sh to update the host plugin to $tag"
         fi
         return 0
     fi
@@ -5720,11 +5727,11 @@ upd_sync_plugin() {
             upd_say "host agy plugin v$agy → $tag"
             upd_say "restart any agy sessions already open to load the plugins"
         elif [[ -n "$agy" ]]; then
-            upd_note "host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)"
+            upd_plugin_note "host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)"
         fi
     else
         last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
-        upd_note "could not update host plugin to $tag${last:+: $last}"
+        upd_plugin_note "could not update host plugin to $tag${last:+: $last}"
     fi
     return 0
 }
@@ -5871,14 +5878,31 @@ upd_remote() {
         "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1; $4'" </dev/null
 }
 
+# upd_conf_read: print the command --check sends to a worker in place of codeo serve env, which would create the
+# worker's home directory and download missing helper scripts: it prints the worker's serve.conf, nothing when there
+# is none, and writes nothing. The file is found as serve_home finds it there for the built-in codename (keep in
+# step). No single quote (see upd_remote).
+upd_conf_read() {
+    local c='h=${CODEO_SERVE_HOME:-${CODEO_HOME:-}}; if [ -z "$h" ]; then h=${HOME:-}/@CN@; '
+    c+='if [ -z "${HOME:-}" ] || [ ! -d "$h" ] || [ -e "$h/.git" ]; then '
+    c+='case ${XDG_DATA_HOME:-} in /*) h=$XDG_DATA_HOME ;; *) h=${HOME:-}/.local/share ;; esac; h=$h/@CN@; fi; fi; '
+    c+='[ ! -f "$h/serve.conf" ] || cat "$h/serve.conf"'
+    printf '%s' "${c//@CN@/$proj_builtin_codename}"
+}
+
 # upd_worker_env <user> <address> <port>: print the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each with a
-# trailing space) that the worker's codeo serve env asks for. Values are checked as valid_conf_path and
-# valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a login banner, an unknown key) is ignored.
+# trailing space) that the worker's codeo serve env asks for, or under --check its serve.conf, read without writing.
+# Values are checked as valid_conf_path and valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a
+# login banner, another key) is ignored, and so is a repeated key, as codeo serve env reads the first.
 upd_worker_env() {
-    local out k v
-    out=$(upd_remote "$1" "$2" "$3" "codeo serve env" "$UPD_WORKER_LIMIT" 2>/dev/null) || return 0
+    local out k v seen=" " ask="codeo serve env"
+    [[ -z "$upd_check" ]] || ask=$(upd_conf_read)
+    out=$(upd_remote "$1" "$2" "$3" "$ask" "$UPD_WORKER_LIMIT" 2>/dev/null) || return 0
     while IFS='=' read -r k v || [[ -n "$k" ]]; do
         v=${v//$'\r'/}
+        case "$k" in path | docker_host | docker_config) ;; *) continue ;; esac
+        [[ "$seen" != *" $k "* ]] || continue
+        seen+="$k "
         case "$k" in
             path)
                 [[ "$v" =~ ^/[A-Za-z0-9._/+:-]*$ && "$v" != *::* && "$v" != *:- && "$v" != *:/ && "$v" != *:-* ]] || continue
@@ -5906,11 +5930,20 @@ upd_version_of() {
     printf '%s' "${v%%$'\n'*}"
 }
 
+# upd_worker_stderr <name> <file>: a worker's stderr on stderr, each line prefixed "  <name>: ".
+upd_worker_stderr() {
+    local line
+    upd_printable <"$2" | while IFS= read -r line || [[ -n "$line" ]]; do
+        printf '  %s: %s\n' "$1" "$line" >&2 || true
+    done
+}
+
 # upd_worker <name> <user> <address> <port> <tag>: run the worker's own codeo update to <tag> (with this run's
 # --cli-only and --check), set upd_worker_state to updated, current, would or failed, and print the worker's line.
-# A failure goes to stderr, under -q too, with the worker's own stderr. Nothing of this host's token is sent.
+# A failure goes to stderr, under -q too, with the worker's own stderr, which a success shows too unless this run is
+# under -q. Nothing of this host's token is sent.
 upd_worker() {
-    local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err"
+    local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err" step="codeo --version"
     upd_worker_state=failed
     : >"$errf"
     env=$(upd_worker_env "$2" "$3" "$4")
@@ -5919,6 +5952,7 @@ upd_worker() {
         old=$(upd_version_of "$out")
         # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
         cmd="${env}CODEO_UPDATE_REMOTE=1 codeo update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
+        step="codeo update"
         upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >/dev/null 2>"$errf" || rc=$?
         if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
             upd_worker_state=would
@@ -5927,6 +5961,7 @@ upd_worker() {
             else
                 upd_say "$name: codeo v${old:-?} → $tag (would update)"
             fi
+            [[ -n "$upd_quiet" ]] || upd_worker_stderr "$name" "$errf"
             return 0
         fi
     fi
@@ -5939,18 +5974,23 @@ upd_worker() {
             upd_worker_state=updated
             upd_say "$name: codeo v${old:-?} → $tag"
         fi
+        [[ -n "$upd_quiet" ]] || upd_worker_stderr "$name" "$errf"
         return 0
     fi
     case $rc in
-        255) reason="could not connect" ;;
+        255)
+            # The version command already connected, so a 255 from the update is a connection that dropped.
+            if [[ "$step" != "codeo update" ]]; then reason="could not connect"
+            elif [[ -n "$upd_check" ]]; then reason="connection lost"
+            else reason="connection lost; the update may still be running"
+            fi
+            ;;
         127) reason="codeo not found on its PATH" ;;
         124) reason="timed out after $UPD_WORKER_LIMIT s" ;;
-        *) reason="codeo update exited $rc" ;;
+        *) reason="$step exited $rc" ;;
     esac
     echo "$name: failed: $reason" >&2 || true
-    upd_printable <"$errf" | while IFS= read -r out || [[ -n "$out" ]]; do
-        printf '  %s: %s\n' "$name" "$out" >&2 || true
-    done
+    upd_worker_stderr "$name" "$errf"
 }
 
 # upd_workers <tag> <entries>: upd_worker for each line of upd_pool_entries, one at a time in pool.conf order; set

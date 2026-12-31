@@ -252,7 +252,7 @@ Move the plugin and the pin with the install command and [Moving a project's pin
 
 ### Updating a pool
 
-On a [pool](../.devcontainer/README.md#a-pool-of-hosts) controller, a plain `codeo update` updates the controller and then every worker in `pool.conf` to the same release, one at a time, in file order. This needs codeo's own command: the command of an adopted project has no release to pass on. The first `codeo update` that brings a controller to a command that updates workers is run by the older command, which does not reach them: run `codeo update` once more. For each worker the controller uses your own SSH login (`BatchMode`, no agent forwarding) and runs the worker's own `codeo update --version <tag> -q`, with `--cli-only` or `--check` when you gave it. Each worker downloads and verifies its own files with its own GitHub token; the controller sends no file and no token, so each worker needs its own network access and, for a private repository, its own sign-in.
+On a [pool](../.devcontainer/README.md#a-pool-of-hosts) controller, a plain `codeo update` updates the controller and then every worker in `pool.conf` to the same release, one at a time, in file order. This needs codeo's own command: the command of an adopted project has no release to pass on. For each worker the controller uses your own SSH login (`BatchMode`, no agent forwarding) and runs the worker's own `codeo update --version <tag> -q`, with `--cli-only` or `--check` when you gave it. Each worker downloads and verifies its own files with its own GitHub token; the controller sends no file and no token, so each worker needs its own network access and, for a private repository, its own sign-in.
 
 ```mermaid
 sequenceDiagram
@@ -260,7 +260,7 @@ sequenceDiagram
     participant W as worker (each, in pool.conf order)
     C->>C: validate --host (before any fetch or SSH)
     C->>C: own update or --check, to <tag>
-    C->>W: codeo serve env
+    C->>W: codeo serve env (--check: read serve.conf)
     C->>W: codeo --version
     C->>W: codeo update --version <tag> -q [--cli-only] [--check]
     W-->>C: exit 0 / 100 / failure
@@ -273,7 +273,7 @@ Each worker gets one line, such as `w1: codeo v1.0.13 → v1.0.14` or `w2: alrea
 
 Each command of a worker update is limited to 300 seconds (under `timeout` or `gtimeout`; unlimited with neither). The limit stops only the controller's `ssh`: the worker's update may still be running, so wait before you run it again.
 
-`codeo update --check` checks the workers too and writes nothing on any machine. A worker that would change prints `<name>: codeo v<old> → v<new> (would update)`, or `<name>: v<new>, files, plugin or home checkout would change`, and the run exits 100. A failed worker exits 1, which beats 100.
+`codeo update --check` checks the workers too and writes nothing on any machine: it reads each worker's `serve.conf` with a shell command of its own, because `codeo serve env` can create the worker's home directory and download helper scripts. A worker that would change prints `<name>: codeo v<old> → v<new> (would update)`, or `<name>: v<new>, files, plugin or home checkout would change`, and the run exits 100. A failed worker exits 1, which beats 100.
 
 `--host <name>` updates one machine:
 

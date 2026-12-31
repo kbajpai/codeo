@@ -20,8 +20,9 @@ worker_dirs=/opt/homebrew/bin:/usr/local/bin
 # pool_setup <name>: update_setup as a controller with the workers w1 (10.0.0.2) and w2 (10.0.0.3), both at
 # 1.0.10, the release 1.0.14 to fetch, and an ssh stub. The stub logs "<address>|<command>" to ssh_calls and its
 # other arguments to ssh_args; it exits 255 when down_<address> exists; prints env_<address> for codeo serve env
-# and banner_<address> then "codeo <ver_address>" for codeo --version; codeo update exits rc_<address> (default 0), prints
-# err_<address> to stderr, and on success without --check writes the --version number into ver_<address>.
+# and for the serve.conf read of --check, and banner_<address> then "codeo <ver_address>" for codeo --version (exiting
+# vrc_<address>, default 0); codeo update exits rc_<address> (default 0), prints err_<address> to stderr, and on
+# success without --check writes the --version number into ver_<address>.
 pool_setup() {
     update_setup "$1"
     printf 'role=controller\n' >"$cm_home/serve.conf"
@@ -41,10 +42,11 @@ echo "${args[*]:0:n-1}" >>"$d/ssh_args"
 printf '%s|%s\n' "$a" "$cmd" >>"$d/ssh_calls"
 [[ ! -e "$d/down_$a" ]] || exit 255
 case "$cmd" in
-    *"codeo serve env"*) cat "$d/env_$a" 2>/dev/null || true ;;
+    *"codeo serve env"* | *serve.conf*) cat "$d/env_$a" 2>/dev/null || true ;;
     *"codeo --version"*)
         cat "$d/banner_$a" 2>/dev/null || true
         echo "codeo $(cat "$d/ver_$a")"
+        exit "$(cat "$d/vrc_$a" 2>/dev/null || echo 0)"
         ;;
     *"codeo update"*)
         rc=$(cat "$d/rc_$a" 2>/dev/null || echo 0)
@@ -311,6 +313,10 @@ t_host_usage_errors() {
     cm_run update --host 'Bad Name'
     [[ "$cm_status" -eq 2 ]] || fail "bad name: exit $cm_status, want 2"
     grep -qF "bad host name 'Bad Name'" <<<"$cm_err" || fail "bad name: $cm_err"
+    cm_run update --host w1 --host w2
+    [[ "$cm_status" -eq 2 ]] || fail "twice: exit $cm_status, want 2"
+    grep -qF -- '--host can be given once' <<<"$cm_err" || fail "twice: $cm_err"
+    [[ ! -e "$cm_dir/ssh_calls" ]] || fail "twice: ssh ran"
 }
 
 t_check_asks_workers_about_the_latest_release() {
@@ -405,9 +411,117 @@ t_check_writes_no_man_page_on_a_worker() {
     pool_setup "$current"
     cm_run update --check
     local c
-    for c in 'codeo serve env' 'codeo --version'; do
-        grep -qF "export PATH CODEO_NO_MAN_PAGE=1; $c'" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
+    for c in 'h=${CODEO_SERVE_HOME' 'codeo --version'; do
+        grep -qF "export PATH CODEO_NO_MAN_PAGE=1; $c" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
     done
+}
+
+t_check_reads_serve_conf_without_serve_env() {
+    pool_setup "$current"
+    printf 'role=worker\npath=/opt/tools/bin\ndocker_host=unix:///x.sock\ndocker_config=/home/eng/.d\ndocker_host=unix:///second.sock\n' >"$cm_dir/env_10.0.0.2"
+    cm_run update --check
+    [[ "$cm_status" -eq 0 || "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
+    ! grep -qF 'serve env' "$cm_dir/ssh_calls" || fail "serve env was sent: $(cat "$cm_dir/ssh_calls")"
+    local c set='PATH=/opt/tools/bin:$PATH DOCKER_HOST=unix:///x.sock DOCKER_CONFIG=/home/eng/.d'
+    for c in "$set codeo --version" "$set CODEO_UPDATE_REMOTE=1 codeo update"; do
+        grep -qF "$c" "$cm_dir/ssh_calls" || fail "settings not passed ($c): $(cat "$cm_dir/ssh_calls")"
+    done
+}
+
+# run_read <home> [<name=value>...]: run the serve.conf read that --check sent to w1, as sshd would, with that HOME and
+# environment, and set read_out to what it printed; it must exit 0 and leave the home directory as it was.
+run_read() {
+    local h=$1 cmd before rc=0
+    shift
+    cmd=$(sed -n '/^10\.0\.0\.2|.*serve\.conf/{s/^[^|]*|//p;q;}' "$cm_dir/ssh_calls")
+    [[ -n "$cmd" ]] || { fail "no serve.conf read was sent"; return 0; }
+    before=$(find "$h" | sort)
+    read_out=$(cd "$h" && env -i HOME="$h" PATH="$PATH" "$@" bash -c "$cmd" 2>/dev/null) || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "read exit $rc ($*)"
+    [[ "$(find "$h" | sort)" == "$before" ]] || fail "the read created something ($*): $(find "$h")"
+}
+
+t_check_sent_read_finds_serve_conf_as_the_worker_does() {
+    pool_setup "$current"
+    cm_run update --check
+    local h="$cm_dir/worker home" d read_out=""
+    mkdir -p "$h"
+    run_read "$h"
+    [[ -z "$read_out" ]] || fail "no file: $read_out"
+    for d in "$h/.local/share/codeo" "$h/xdg/codeo" "$h/pinned" "$h/serving"; do
+        mkdir -p "$d"
+        echo "path=/${d##"$h"/}" >"$d/serve.conf"
+    done
+    run_read "$h"
+    [[ "$read_out" == path=/.local/share/codeo ]] || fail "default: $read_out"
+    run_read "$h" XDG_DATA_HOME="$h/xdg/"
+    [[ "$read_out" == path=/xdg/codeo ]] || fail "XDG_DATA_HOME: $read_out"
+    run_read "$h" XDG_DATA_HOME=xdg
+    [[ "$read_out" == path=/.local/share/codeo ]] || fail "relative XDG_DATA_HOME: $read_out"
+    run_read "$h" CODEO_HOME="$h/pinned"
+    [[ "$read_out" == path=/pinned ]] || fail "CODEO_HOME: $read_out"
+    run_read "$h" CODEO_HOME="$h/pinned" CODEO_SERVE_HOME="$h/serving"
+    [[ "$read_out" == path=/serving ]] || fail "CODEO_SERVE_HOME: $read_out"
+    mkdir -p "$h/codeo/.git"
+    echo path=/checkout >"$h/codeo/serve.conf"
+    run_read "$h"
+    [[ "$read_out" == path=/.local/share/codeo ]] || fail "git checkout: $read_out"
+    rmdir "$h/codeo/.git"
+    run_read "$h"
+    [[ "$read_out" == path=/checkout ]] || fail "~/codeo: $read_out"
+    # The worker's own serve_home takes a ~/codeo that is not a checkout even without a serve.conf.
+    rm "$h/codeo/serve.conf"
+    run_read "$h"
+    [[ -z "$read_out" ]] || fail "~/codeo without serve.conf: $read_out"
+}
+
+t_pool_update_shows_a_successful_workers_stderr() {
+    pool_setup "$current"
+    printf 'codeo: note: could not update host plugin to v1.0.14: boom\033\n' >"$cm_dir/err_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF '  w1: codeo: note: could not update host plugin to v1.0.14: boom' <<<"$cm_err" || fail "not shown: $cm_err"
+    pool_setup "$current-quiet"
+    echo 'codeo: note: could not update host plugin to v1.0.14: boom' >"$cm_dir/err_10.0.0.2"
+    cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "-q: exit $cm_status: $cm_err"
+    ! grep -q 'host plugin' <<<"$cm_err" || fail "-q showed it: $cm_err"
+}
+
+t_remote_run_reports_a_failed_host_plugin_update_under_quiet() {
+    update_setup "$current"
+    rm -f "$cm_dir/bin/jq"
+    printf '#!/bin/bash\nexit 0\n' >"$cm_dir/bin/claude"
+    chmod +x "$cm_dir/bin/claude"
+    mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/plug/.claude-plugin"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s","version":"1.0.13"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    printf '{"version":"1.0.13"}\n' >"$cm_dir/plug/.claude-plugin/plugin.json"
+    printf '#!/bin/bash\necho "install: stub failed" >&2\nexit 1\n' >"$cm_dir/body_install.sh"
+    printf '#!/bin/bash\nCODEO_UPDATE_REMOTE=1 exec bash "%s/inst/codeo" "$@"\n' "$cm_dir" >"$cm_dir/remote-run"
+    cm_script="$cm_dir/remote-run"
+    cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == 'codeo: note: could not update host plugin to v1.0.14: install: stub failed' ]] || fail "stderr: $cm_err"
+}
+
+t_pool_update_says_a_dropped_update_may_still_run() {
+    pool_setup "$current"
+    echo 255 >"$cm_dir/rc_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    grep -qxF 'w1: failed: connection lost; the update may still be running' <<<"$cm_err" || fail "line: $cm_err"
+    pool_setup "$current-check"
+    echo 255 >"$cm_dir/rc_10.0.0.2"
+    cm_run update --check --host w1
+    grep -qxF 'w1: failed: connection lost' <<<"$cm_err" || fail "--check line: $cm_err"
+}
+
+t_pool_update_names_a_failed_version_command() {
+    pool_setup "$current"
+    echo 3 >"$cm_dir/vrc_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    grep -qxF 'w1: failed: codeo --version exited 3' <<<"$cm_err" || fail "line: $cm_err"
 }
 
 t_host_worker_is_refused_without_codeo_releases() {
@@ -454,6 +568,12 @@ cases=(
     t_check_host_worker
     t_pool_update_reads_the_version_line_not_a_build_banner
     t_pool_update_passes_path_and_docker_config_from_serve_env
+    t_check_reads_serve_conf_without_serve_env
+    t_check_sent_read_finds_serve_conf_as_the_worker_does
+    t_pool_update_shows_a_successful_workers_stderr
+    t_remote_run_reports_a_failed_host_plugin_update_under_quiet
+    t_pool_update_says_a_dropped_update_may_still_run
+    t_pool_update_names_a_failed_version_command
 )
 for current in "${cases[@]}"; do
     "$current"
