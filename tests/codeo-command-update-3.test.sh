@@ -507,15 +507,17 @@ t_check_sent_read_finds_serve_conf_as_the_worker_does() {
 
 t_pool_update_shows_a_successful_workers_stderr() {
     pool_setup "$current"
-    printf 'codeo: note: could not update host plugin to v1.0.14: boom\033\n' >"$cm_dir/err_10.0.0.2"
+    printf 'codeo: note: could not update host plugin to v1.0.14: boom\033\nmotd noise\n' >"$cm_dir/err_10.0.0.2"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF '  w1: codeo: note: could not update host plugin to v1.0.14: boom' <<<"$cm_err" || fail "not shown: $cm_err"
+    expect_err_line '  w1: codeo: note: could not update host plugin to v1.0.14: boom'
+    expect_err_line '  w1: motd noise'
     pool_setup "$current-quiet"
-    echo 'codeo: note: could not update host plugin to v1.0.14: boom' >"$cm_dir/err_10.0.0.2"
+    printf 'codeo: note: could not update host plugin to v1.0.14: boom\nmotd noise\n' >"$cm_dir/err_10.0.0.2"
     cm_run update -q
     [[ "$cm_status" -eq 0 ]] || fail "-q: exit $cm_status: $cm_err"
-    ! grep -q 'host plugin' <<<"$cm_err" || fail "-q showed it: $cm_err"
+    expect_err_line '  w1: codeo: note: could not update host plugin to v1.0.14: boom'
+    ! grep -q 'motd' <<<"$cm_err" || fail "-q showed the noise: $cm_err"
 }
 
 t_remote_run_reports_a_failed_host_plugin_update_under_quiet() {
@@ -532,6 +534,61 @@ t_remote_run_reports_a_failed_host_plugin_update_under_quiet() {
     cm_run update -q
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$cm_err" == 'codeo: note: could not update host plugin to v1.0.14: install: stub failed' ]] || fail "stderr: $cm_err"
+}
+
+# remote_wrapper: run the installed codeo as a controller runs a worker's.
+remote_wrapper() {
+    printf '#!/bin/bash\nCODEO_UPDATE_REMOTE=1 exec bash "%s/inst/codeo" "$@"\n' "$cm_dir" >"$cm_dir/remote-run"
+    cm_script="$cm_dir/remote-run"
+}
+
+# home_clone <script-line>...: a CODEO_HOME_CLONE at $cm_dir/clone whose home-sync.sh runs these lines.
+home_clone() {
+    mkdir -p "$cm_dir/clone/.devcontainer/scripts"
+    printf '%s\n' '#!/bin/bash' "$@" >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+}
+
+t_remote_run_reports_a_checkout_not_synced() {
+    # Each run has a setup of its own: an update replaces the installed codeo with the fixture's.
+    update_setup "$current-local"
+    home_clone 'echo "home: fast-forwarded main (a → b)"' 'echo "home: plugins.sh did not finish: run x"'
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "local: exit $cm_status: $cm_err"
+    [[ -z "$cm_err" ]] || fail "a local -q run printed: $cm_err"
+    update_setup "$current"
+    home_clone 'echo "home: fast-forwarded main (a → b)"' 'echo "home: plugins.sh did not finish: run x"'
+    remote_wrapper
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: home: plugins.sh did not finish: run x ($cm_dir/clone)" ]] || fail "stderr: $cm_err"
+    update_setup "$current-not-synced"
+    home_clone 'echo "home: not synced: could not fetch origin/main"'
+    remote_wrapper
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "not synced: exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: home: not synced: could not fetch origin/main ($cm_dir/clone)" ]] || fail "not synced: $cm_err"
+}
+
+t_remote_run_reports_a_failed_home_sync() {
+    update_setup "$current"
+    home_clone 'echo boom >&2' 'exit 1'
+    remote_wrapper
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: home sync failed ($cm_dir/clone): boom" ]] || fail "stderr: $cm_err"
+}
+
+t_remote_run_reports_a_failed_completion_and_man_page() {
+    update_setup "$current"
+    mkdir -p "$cm_dir/h/.local/share"
+    rm -rf "$cm_dir/h/.local/share/bash-completion" "$cm_dir/h/.local/share/man"
+    : >"$cm_dir/h/.local/share/bash-completion"
+    : >"$cm_dir/h/.local/share/man"
+    remote_wrapper
+    cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^codeo: note: .*the bash completion was not updated$' <<<"$cm_err" || fail "completion: $cm_err"
+    grep -q '^codeo: note: .*the man page was not updated$' <<<"$cm_err" || fail "man page: $cm_err"
 }
 
 t_pool_update_says_a_dropped_update_may_still_run() {
@@ -1163,6 +1220,9 @@ cases=(
     t_check_sent_read_finds_serve_conf_as_the_worker_does
     t_pool_update_shows_a_successful_workers_stderr
     t_remote_run_reports_a_failed_host_plugin_update_under_quiet
+    t_remote_run_reports_a_checkout_not_synced
+    t_remote_run_reports_a_failed_home_sync
+    t_remote_run_reports_a_failed_completion_and_man_page
     t_pool_update_says_a_dropped_update_may_still_run
     t_pool_update_names_a_failed_version_command
     t_pool_update_updates_the_codeo_the_login_path_finds

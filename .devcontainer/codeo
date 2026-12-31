@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 323
+# codeo-template: 324
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5304,7 +5304,7 @@ upd_cleanup() {
 # upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
 # page problem must never fail the update.
 upd_man_note() {
-    if [[ -n "$upd_check" ]]; then upd_note "$1; the man page would not be updated"; else upd_note "$1; the man page was not updated"; fi
+    if [[ -n "$upd_check" ]]; then upd_note "$1; the man page would not be updated"; else upd_step_note "$1; the man page was not updated"; fi
 }
 
 # upd_version upd_quiet upd_color upd_check upd_cli_only upd_host: the options of codeo update (set by
@@ -5452,9 +5452,9 @@ upd_note() {
     echo "codeo: note: $1" >&2 || true
 }
 
-# upd_plugin_note <text>: upd_note for a failed host plugin update, which a controller's run of this command
+# upd_step_note <text>: upd_note for a failed step of the update, which a controller's run of this command
 # (CODEO_UPDATE_REMOTE) reports even under -q: the run exits 0, so the line is all the controller learns.
-upd_plugin_note() {
+upd_step_note() {
     if [[ -n "${CODEO_UPDATE_REMOTE:-}" ]]; then echo "codeo: note: $1" >&2 || true; else upd_note "$1"; fi
 }
 
@@ -5670,7 +5670,7 @@ upd_sync_plugin() {
             echo "codeo: could not download install.sh to update the host plugins to $tag" >&2 || true
             upd_plugin_failed=1
         else
-            upd_plugin_note "could not download install.sh to update the host plugin to $tag"
+            upd_step_note "could not download install.sh to update the host plugin to $tag"
         fi
         return 0
     fi
@@ -5751,11 +5751,11 @@ upd_sync_plugin() {
             upd_say "host agy plugin v$agy → $tag"
             upd_say "restart any agy sessions already open to load the plugins"
         elif [[ -n "$agy" ]]; then
-            upd_plugin_note "host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)"
+            upd_step_note "host agy plugin was not updated to $tag; it is still v$(upd_agy_plugin_ver)"
         fi
     else
         last=$(printf '%s\n' "$out" | sed '/^[[:space:]]*$/d' | tail -n 1)
-        upd_plugin_note "could not update host plugin to $tag${last:+: $last}"
+        upd_step_note "could not update host plugin to $tag${last:+: $last}"
     fi
     return 0
 }
@@ -5809,6 +5809,22 @@ upd_clone_behind() {
     [[ "$head" != "$remote" ]] && git -C "$d" merge-base --is-ancestor "$head" "$remote" 2>/dev/null
 }
 
+# upd_sync_report <home-sync output> <checkout or container>: say what a successful home-sync.sh printed. It also
+# exits 0 when it could not sync or plugins.sh did not finish, so for a controller's -q run (CODEO_UPDATE_REMOTE)
+# those lines alone are noted.
+upd_sync_report() {
+    local line
+    if [[ -z "$upd_quiet" || -z "${CODEO_UPDATE_REMOTE:-}" ]]; then
+        upd_say "$1"
+        return 0
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            "home: not synced: "* | "home: plugins.sh did not finish"*) upd_step_note "$line ($2)" ;;
+        esac
+    done <<<"$1"
+}
+
 # upd_sync_homes: safely fast-forward the active home checkout ($CODEO_HOME_CLONE and/or running home container)
 # unless CODEO_HOME_SYNC=off. Under --check, performs a read-only check and sets upd_extra_changes=1 when behind.
 # Never fails or rolls back the CLI update.
@@ -5827,9 +5843,9 @@ upd_sync_homes() {
             out=$(cd "$CODEO_HOME_CLONE" && bash "$CODEO_HOME_CLONE/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
             prog_transient_clear
             if [[ $rc -ne 0 ]]; then
-                upd_note "home sync failed ($CODEO_HOME_CLONE)${out:+: ${out%%$'\n'*}}"
+                upd_step_note "home sync failed ($CODEO_HOME_CLONE)${out:+: ${out%%$'\n'*}}"
             elif [[ -n "$out" ]]; then
-                upd_say "$out"
+                upd_sync_report "$out" "$CODEO_HOME_CLONE"
             fi
         fi
     fi
@@ -5857,9 +5873,9 @@ upd_sync_homes() {
                 "$upd_home_c" bash "/workspaces/$proj_codename-home/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
             prog_transient_clear
             if [[ $rc -ne 0 ]]; then
-                upd_note "home sync failed ($upd_home_c)${out:+: ${out%%$'\n'*}}"
+                upd_step_note "home sync failed ($upd_home_c)${out:+: ${out%%$'\n'*}}"
             elif [[ -n "$out" ]]; then
-                upd_say "$out"
+                upd_sync_report "$out" "$upd_home_c"
             fi
         fi
     fi
@@ -6147,8 +6163,8 @@ upd_worker_stderr() {
 # upd_worker <name> <user> <address> <port> <tag>: run the worker's own codeo update to <tag> (with this run's
 # --cli-only and --check), set upd_worker_state to updated, current, would or failed, and print the worker's line.
 # Without --check, a worker counts only when its codeo then reports <tag>, read back in the same ssh call.
-# A failure goes to stderr, under -q too, with the worker's own stderr, which a success shows too unless this run is
-# under -q. Nothing of this host's token is sent.
+# A failure goes to stderr, under -q too, with the worker's own stderr, which a success shows too; under -q a success
+# shows only its "codeo: " lines (the failed steps), and none under --check. Nothing of this host's token is sent.
 upd_worker() {
     local name=$1 tag=$5 env out old="" new="" rc=0 cmd reason="" errf="$upd_tmp/worker.err" step="codeo --version" cli=codeo
     upd_worker_state=failed
@@ -6202,7 +6218,13 @@ upd_worker() {
             upd_worker_state=updated
             upd_say "$name: codeo v${old:-?} → $tag"
         fi
-        [[ -n "$upd_quiet" ]] || upd_worker_stderr "$name" "$errf"
+        if [[ -z "$upd_quiet" ]]; then
+            upd_worker_stderr "$name" "$errf"
+        elif [[ -z "$upd_check" ]]; then
+            # The rest of its stderr is a login script's noise, which -q leaves out.
+            LC_ALL=C sed -n '/^codeo: /p' "$errf" >"$upd_tmp/worker.notes" || true
+            upd_worker_stderr "$name" "$upd_tmp/worker.notes"
+        fi
         return 0
     fi
     # A reason is already set when the update succeeded and the version read back is not <tag>.
@@ -6610,7 +6632,7 @@ upd_swap() {
 # upd_comp_note <shell> <what>: one stderr note that a shell's completion was not updated. A failed write is
 # harmless: a completion problem must never fail the update.
 upd_comp_note() {
-    if [[ -n "$upd_check" ]]; then upd_note "$2; the $1 completion would not be updated"; else upd_note "$2; the $1 completion was not updated"; fi
+    if [[ -n "$upd_check" ]]; then upd_note "$2; the $1 completion would not be updated"; else upd_step_note "$2; the $1 completion was not updated"; fi
 }
 
 # upd_comp_target <shell>: where the shell's completion is installed (HOME must be set).
@@ -6651,7 +6673,7 @@ upd_comp_stale() {
 upd_completions() {
     local codeo_path=$1 sh tmp target dir
     if [[ -z "${HOME:-}" ]]; then
-        if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_note "HOME is not set; the bash and zsh completions were not updated"; fi
+        if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_step_note "HOME is not set; the bash and zsh completions were not updated"; fi
         return 0
     fi
     for sh in bash zsh; do
