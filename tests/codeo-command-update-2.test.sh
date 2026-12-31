@@ -1084,6 +1084,7 @@ t_check_leaves_the_home_checkouts_index_alone() {
     # A real change is still not a fast-forward.
     echo b >"$c/f"
     CODEO_HOME_CLONE="$c" cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "dirty checkout: exit $cm_status, want 100: $cm_err"
     ! grep -qF "Would fast-forward home checkout" <<<"$cm_out" || fail "a dirty checkout was reported: $cm_out"
 }
 
