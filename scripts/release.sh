@@ -42,6 +42,7 @@ _rel_watch_pid=""
 _rel_step_t=0
 rel_dry_test_watch_stop() {
     if [[ -n $_rel_watch_pid ]]; then
+        kill -STOP "$_rel_watch_pid" 2>/dev/null || true
         _codeo_kill_tree KILL "$_rel_watch_pid"
         wait "$_rel_watch_pid" >/dev/null 2>&1 || true
         _rel_watch_pid=""
@@ -145,7 +146,7 @@ rel_dry_test_watch_start() {
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed ef f line
+        local i=0 start_s=$SECONDS elapsed ef f line rr
         local d=0 t=0 fl=0 last="" ff="" fail_noted=0
         while :; do
             elapsed=$((offset + SECONDS - start_s))
@@ -181,15 +182,16 @@ rel_dry_test_watch_start() {
             else
                 printf '\r  %s %s  %-64s (%s)   ' "$f" "$tag" "$line" "$ef" >&2 2>/dev/null || exit 0
             fi
+            rr=0
             if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
-                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
-            elif command -v sleep >/dev/null 2>&1; then
+                read -r -t "$tick" _ 2>/dev/null <> <(:) || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep >/dev/null 2>&1 || exit 0
                 sleep "$tick" &
                 sp=$!
                 wait "$sp" || exit 0
                 sp=""
-            else
-                exit 0
             fi
             i=$((i + 1))
         done
@@ -232,7 +234,7 @@ rel_gate_watch_start() {
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed ef f status line
+        local i=0 start_s=$SECONDS elapsed ef f status line rr
         while :; do
             elapsed=$((offset + SECONDS - start_s))
             ef=$(ui_fmt_secs "$elapsed")
@@ -258,15 +260,16 @@ rel_gate_watch_start() {
             else
                 printf '\r  %s %s  %-64s (%s)   ' "$f" "$tag" "$line" "$ef" >&2 2>/dev/null || exit 0
             fi
+            rr=0
             if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
-                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
-            elif command -v sleep >/dev/null 2>&1; then
+                read -r -t "$tick" _ 2>/dev/null <> <(:) || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep >/dev/null 2>&1 || exit 0
                 sleep "$tick" &
                 sp=$!
                 wait "$sp" || exit 0
                 sp=""
-            else
-                exit 0
             fi
             i=$((i + 1))
         done

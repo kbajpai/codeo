@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 319
+# codeo-template: 320
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -314,7 +314,14 @@ prog_cursor_show() {
 # prog_spin_stop: terminate any active spinner cleanly, restore cursor, and erase its transient TTY line.
 prog_spin_stop() {
     if [[ -n "$prog_spin_pid" ]]; then
-        kill "$prog_spin_pid" 2>/dev/null || true
+        local child
+        kill -STOP "$prog_spin_pid" 2>/dev/null || true
+        if command -v pgrep >/dev/null 2>&1; then
+            for child in $(pgrep -P "$prog_spin_pid" 2>/dev/null || true); do
+                kill -KILL "$child" 2>/dev/null || true
+            done
+        fi
+        kill -KILL "$prog_spin_pid" 2>/dev/null || true
         wait "$prog_spin_pid" 2>/dev/null || true
         prog_spin_pid=""
         if prog_is_tty; then
@@ -365,7 +372,7 @@ prog_spin_start() {
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed ef f cur text room cols pad
+        local i=0 start_s=$SECONDS elapsed ef f cur text room cols pad rr
         while :; do
             elapsed=$((start + SECONDS - start_s))
             ef=$(prog_fmt_secs "$elapsed")
@@ -404,15 +411,16 @@ prog_spin_start() {
             else
                 printf '\r  %s %s%*s (%s)   ' "$f" "$text" "$pad" '' "$ef" >&2 2>/dev/null || exit 0
             fi
-            if command -v sleep >/dev/null 2>&1; then
+            rr=0
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ 2>/dev/null <> <(:) || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep >/dev/null 2>&1 || exit 0
                 sleep "$tick" &
                 sp=$!
                 wait "$sp" || exit 0
                 sp=""
-            elif [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
-                read -r -t "$tick" _ <> <(:) 2>/dev/null || true
-            else
-                exit 0
             fi
             i=$((i + 1))
         done

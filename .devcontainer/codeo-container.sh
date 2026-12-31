@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 98
+# codeo-template: 99
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -651,7 +651,14 @@ cap_cursor_show() {
 # cap_spin_stop: terminate any active spinner cleanly, restore cursor, and erase its transient line on the terminal.
 cap_spin_stop() {
     if [[ -n "$cap_spin_pid" ]]; then
-        kill "$cap_spin_pid" 2>/dev/null || true
+        local child
+        kill -STOP "$cap_spin_pid" 2>/dev/null || true
+        if command -v pgrep >/dev/null 2>&1; then
+            for child in $(pgrep -P "$cap_spin_pid" 2>/dev/null || true); do
+                kill -KILL "$child" 2>/dev/null || true
+            done
+        fi
+        kill -KILL "$cap_spin_pid" 2>/dev/null || true
         wait "$cap_spin_pid" 2>/dev/null || true
         cap_spin_pid=''
         if cap_spin_tty; then
@@ -678,7 +685,6 @@ cap_spin_start() {
         fi
         return 0
     fi
-    command -v sleep >/dev/null 2>&1 || return 0
     cap_tick_init
     tick=$cap_tick
     cap_is_utf8 && use_utf8=1
@@ -687,7 +693,7 @@ cap_spin_start() {
     (
         sp=''
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed ef f
+        local i=0 start_s=$SECONDS elapsed ef f rr
         while :; do
             elapsed=$((SECONDS - start_s))
             ef=$(cap_fmt_secs "$elapsed")
@@ -711,10 +717,17 @@ cap_spin_start() {
             else
                 printf '\r  %s %-52s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
             fi
-            sleep "$tick" &
-            sp=$!
-            wait "$sp" || exit 0
-            sp=''
+            rr=0
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ 2>/dev/null <> <(:) || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep >/dev/null 2>&1 || exit 0
+                sleep "$tick" &
+                sp=$!
+                wait "$sp" || exit 0
+                sp=''
+            fi
             i=$((i + 1))
         done
     ) </dev/null &

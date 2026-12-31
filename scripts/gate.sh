@@ -441,7 +441,7 @@ wt_cleanup() {
 # yet), give it about 3 seconds, then KILL what is left, so nothing is still writing into a worktree when it is
 # removed.
 gate_kill_group() {
-    local pgid=$1 i target
+    local pgid=$1 i target rr
     target=-$pgid
     if ! kill -TERM -- "$target" > /dev/null 2>&1; then
         # no such group yet: the TERM landed between the fork and the child's setsid, so end the process itself
@@ -450,7 +450,15 @@ gate_kill_group() {
     fi
     for ((i = 0; i < 30; i++)); do
         kill -0 -- "$target" > /dev/null 2>&1 || return 0
-        read -r -t 0.1 _ <> <(:) || true
+        rr=0
+        read -r -t 0.1 _ 2> /dev/null <> <(:) || rr=$?
+        if ((rr <= 128)); then
+            if command -v sleep > /dev/null 2>&1; then
+                sleep 0.1 2> /dev/null || sleep 1 2> /dev/null || break
+            else
+                break
+            fi
+        fi
     done
     kill -KILL -- "$target" > /dev/null 2>&1 || true
 }
@@ -545,9 +553,17 @@ gate_prog_use_color() {
 
 gate_prog_spin_stop() {
     if [[ -n $gate_prog_spin_pid ]]; then
-        local spin_pid=$gate_prog_spin_pid
-        # Bash 5.2 can drop a SIGTERM delivered during initialize_subshell() when the parent
-        # has a TERM trap installed, deadlocking wait; SIGKILL cannot be caught or dropped.
+        local spin_pid=$gate_prog_spin_pid child
+        # Bash (seen on 4.4, 5.2 and 5.3) can drop a SIGTERM delivered during initialize_subshell()
+        # when the parent has a TERM trap installed, deadlocking wait; SIGKILL cannot be caught or
+        # dropped. Freeze and reap any direct sleep child first (the fallback path when <> <(:) is
+        # refused on macOS/BSD).
+        kill -STOP "$spin_pid" > /dev/null 2>&1 || true
+        if command -v pgrep > /dev/null 2>&1; then
+            for child in $(pgrep -P "$spin_pid" 2> /dev/null || true); do
+                kill -KILL "$child" > /dev/null 2>&1 || true
+            done
+        fi
         kill -KILL "$spin_pid" > /dev/null 2>&1 || true
         wait "$spin_pid" > /dev/null 2>&1 || true
         gate_prog_spin_pid=
@@ -603,8 +619,9 @@ gate_prog_spin_start() {
         ui_cursor_hide
     fi
     (
-        trap 'exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed=0 last_poll=-1 next_hb=$hb f ef line rphase
+        sp=""
+        trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
+        local i=0 start_s=$SECONDS elapsed=0 last_poll=-1 next_hb=$hb f ef line rphase rr
         local l_done=0 l_tot=0 l_fail=0 l_last="" l_ff=""
         local m_done=0 m_tot=0 m_fail=0 m_last="" m_ff="" m_md=""
         local l_fail_noted=0 m_fail_noted=0 m_done_noted=0 last_rphase=""
@@ -709,8 +726,19 @@ gate_prog_spin_start() {
                     next_hb=$((elapsed + hb))
                 fi
             fi
-            # Pure-bash tick (no external sleep child, instant signal exit, never touches test sleep stubs).
-            read -r -t "$tick" _ <> <(:) 2> /dev/null || true
+            # Pure-bash tick on Bash 4+ (no external sleep child, never touches test sleep stubs);
+            # fall back to sleep only when <> <(:) is refused (rr <= 128, e.g., macOS/BSD).
+            rr=0
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ 2> /dev/null <> <(:) || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep > /dev/null 2>&1 || exit 0
+                sleep "$tick" &
+                sp=$!
+                wait "$sp" || exit 0
+                sp=""
+            fi
             i=$((i + 1))
         done
     ) < /dev/null 9>&- &
