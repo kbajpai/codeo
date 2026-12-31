@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Q1-Q4 are open. Nothing is drafted until they are answered. Next: answer them here, then run `/codeo:plan` again.
+Q1-Q4 are answered and the plan is approved. Checking the footprint against other workflows.
 
 ## Questions
 
@@ -25,6 +25,7 @@ Please give:
 There are no options to pick from here; the plan needs the facts.
 
 **Answer:**
+Controller `linux.lan` (`local`, `linux/amd64`, fallback, v1.15.0). Workers: `spark` (`spark.lan`, `linux/arm64`), `studio` (`studio.lan`, macOS 27.3 `arm64`), `ubuntu` (`ubuntu.lan`, `linux/amd64`), all primary and on v1.15.0. `studio` is a worker, and `.devcontainer/codeo` needs Bash 4.3+, so `/bin/bash` 3.2 does not apply. A macOS controller run can still be recorded from `studio` (Homebrew Bash and BSD tools) with a temporary `CODEO_SERVE_HOME` pointing at a worker, leaving the live pool config untouched. (engineer, in the conversation, 2026-12-31)
 
 ### Q2 — Every machine is already on v1.15.0. How should the runs get a real version change to record?
 
@@ -37,6 +38,7 @@ There are no options to pick from here; the plan needs the facts.
 - *Wait for the next release:* record the first real update after #757 or #758 ships. Nothing is stepped back, and this issue stays open until then.
 
 **Answer:**
+Approved: step the workers back to `v1.14.1` with `codeo update --host <worker> --version v1.14.1`, then run `--check`, then `codeo update` to bring them back to `v1.15.0`. (engineer, in the conversation, 2026-12-31)
 
 ### Q3 — Are the runs made by a script kept in the repository, or typed by hand?
 
@@ -49,6 +51,7 @@ There are no options to pick from here; the plan needs the facts.
 If you pick the script, say whether the controller (and the Mac, for the macOS run) has a clone of this repository where the branch can be checked out.
 
 **Answer:**
+Approved: write `tests/update-live.sh` modelled on `tests/serve-live.sh`. (engineer, in the conversation, 2026-12-31)
 
 ### Q4 — On the Mac, is `timeout` or `gtimeout` installed, and should the time limit be made to fire?
 
@@ -61,12 +64,22 @@ If you pick the script, say whether the controller (and the Mac, for the macOS r
 Please also say whether `timeout` or `gtimeout` is on the Mac's `PATH` today.
 
 **Answer:**
+`studio.lan` (macOS 27.3) has `/usr/bin/timeout` and no `gtimeout`. Approved: record an ordinary run under the Bash watchdog, masking `timeout` from `PATH` for that check, without forcing the 300-second limit. (engineer, in the conversation, 2026-12-31)
 
 ## Notes
 
 - 2026-12-31 — my reading of the scope, for correction at the draft: a failure that #757 or #758 already describes is recorded as seen and linked to that issue, not filed again; every other failure is filed through `/codeo:issue`. The items #745 left unchecked on BusyBox are not part of this run.
 - 2026-12-31 — my call, for correction at the draft: no page under `docs/` changes. A difference between the documentation and what a run shows is a failure, and gets its own issue.
 - 2026-12-31 — every task that runs on the pool will be marked `Runs on: the engineer's host` (the lock's host is `container`).
+
+### Footprint
+
+```
+files:      tests/update-live.sh, tests/update-live.test.sh, changelog.d/759.md, docs/plans/2026-12-31-update-live-run-759.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
