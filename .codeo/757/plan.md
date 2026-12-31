@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan is approved and saved to `docs/plans/2026-12-31-update-pool-report-757.md` (unstaged, for the engineer to commit). The footprint overlaps #758; Q4 has to be answered before the hand-off.
+Planned and handed off. The plan is `docs/plans/2026-12-31-update-pool-report-757.md`, approved and unstaged for the engineer to commit. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -22,7 +22,6 @@ The plan is approved and saved to `docs/plans/2026-12-31-update-pool-report-757.
 - *Failed:* the worker is reported `w1: failed: …`, is named in the summary and the run exits 1, although the worker's own `codeo update` exited 0.
 
 **Answer:**
-
 Updated, with its notes shown (engineer, in the conversation, 2026-12-31).
 
 ### Q2 — What does the controller do about a worker that starts on v1.15.0 or older, whose own updater drops these notes under `-q`?
@@ -35,7 +34,6 @@ Updated, with its notes shown (engineer, in the conversation, 2026-12-31).
 - *Send no `-q` to such a worker:* its notes then reach stderr, and the controller shows only its `codeo: note:` lines. It depends on what each release from v1.1.0 on writes to stderr without `-q`, which was not tried on real workers.
 
 **Answer:**
-
 Document it (engineer, in the conversation, 2026-12-31).
 
 ### Q3 — Where does the controller look for `codeo` on a worker?
@@ -47,7 +45,6 @@ Document it (engineer, in the conversation, 2026-12-31).
 - *Login `PATH` only:* exactly what the pool scripts do. A worker with `codeo` only in `~/.local/bin` and not on its login `PATH` then fails with `codeo not found on its PATH`; the pool scripts already fail on such a worker.
 
 **Answer:**
-
 Login `PATH` first, the three directories after it (engineer, in the conversation, 2026-12-31).
 
 ### Q4 — How should this work go with #758, which changes the same files?
@@ -74,6 +71,23 @@ My calls, made without a question because the issue or the code settles them. Sa
 
 The engineer accepted the calls above and added: the version read-back in the same `ssh` call must invoke the resolved binary path or run `hash -r`, so it reads the newly installed binary (2026-12-31).
 
+## Outcome
+
+Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four tasks, approved 2026-12-31. No reference doc.
+
+**Decisions.**
+
+- A failed step leaves a worker counted as it was; its note is shown on the controller, under `-q` too (Q1).
+- A worker on v1.15.0 or older gets no second update; the documentation says to run `codeo update --host <name>` again (Q2).
+- A worker’s `codeo` is found on its login `PATH` first, then `~/.local/bin` and the Homebrew paths (Q3).
+- The version is read back in the same `ssh` call, after `hash -r`; a worker not on the requested tag is failed.
+- `home: not synced:` and `plugins.sh did not finish` lines count as failed steps, because `home-sync.sh` exits 0 for them.
+- Proceed beside #758, which changes the same files (Q4).
+
+**Rejected.** A separate count or a failure for a worker with notes; a second update on older workers; sending older workers no `-q`; the login `PATH` alone.
+
+**Documentation to change.** `docs/updating.md` (text and sequence diagram), `.devcontainer/README.md`, `codeo.1`, `codeo help update`, `changelog.d/757.md`.
+
 ### Footprint
 
 ```
@@ -83,12 +97,9 @@ exclusive:  none
 sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-31 — Q1-Q3 raised · cost: codeo 1.15.0 · 2m · fable-5-2 109k in + 751k cached / 7k out · time: model 1m41s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-aarch64
 - 2026-12-31 — Q1-Q3 answered, draft presented for approval · cost: codeo 1.15.0 · 17m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 144k in + 1.1M cached / 22k out · time: model 4m30s · tools 2m45s · network 0m02s · engineer 10m03s · idle 0m00s · wall 17m20s · on linux-aarch64
 - 2026-12-31 — plan approved, Q4 raised (overlap with #758) · cost: codeo 1.15.0 · 27m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 167k in + 1.8M cached / 26k out · time: model 4m55s · tools 2m45s · network 0m16s · engineer 19m23s · idle 0m00s · wall 27m19s · on linux-aarch64
+- 2026-12-31 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 29m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 171k in + 2.4M cached / 29k out · time: model 5m11s · tools 2m45s · network 0m26s · engineer 20m15s · idle 0m00s · wall 28m37s · on linux-aarch64
