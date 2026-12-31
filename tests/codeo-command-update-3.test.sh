@@ -870,6 +870,9 @@ t_interrupt_shows_a_cleanup_error() {
             for via in file pipe; do
                 [[ "$via" == file || "$sig $spec" == 'TERM codeo update|update' ]] || continue
                 pool_setup "$current-$sig-${at// /}-${args// /}-$via"
+                # The failing rm keeps the staging directory of --host, which is made under TMPDIR: keep it in the case's own.
+                cm_tmp="$cm_dir/tmp"
+                mkdir -p "$cm_tmp"
                 limit_workers "$own_limit"
                 cat >"$cm_dir/bin/rm" <<STUB
 #!/bin/bash
@@ -917,6 +920,23 @@ STUB
                 kill -KILL -- "-$run_pid" 2>/dev/null || true
             done
         done
+    done
+}
+
+# Keeping stderr for cleanup must not stop a run that has none. The wrapper closes it and sources codeo: "2>&-" on
+# codeo itself leaves fd 2 open, as bash's own handle on the script it reads lands there.
+t_closed_stderr_does_not_stop_the_run() {
+    local args want
+    for args in update 'update --host w1'; do
+        pool_setup "$current-${args// /}"
+        printf '#!/bin/bash\nexec 2>&-\nsource "%s/inst/codeo"\n' "$cm_dir" >"$cm_dir/run"
+        cm_script="$cm_dir/run"
+        # shellcheck disable=SC2086 # the arguments are words
+        cm_run $args
+        [[ "$cm_status" == 0 ]] || fail "'$args': exit $cm_status: $cm_out"
+        want="1.0.14 1.0.14"
+        [[ "$args" == update ]] || want="1.15.0 1.0.10"
+        [[ "$(worker_versions)" == "$want" ]] || fail "'$args': versions: $(worker_versions)"
     done
 }
 
@@ -1057,6 +1077,7 @@ cases=(
     t_interrupt_stops_the_worker_call_and_its_watchdog
     t_signal_stops_the_worker_call_at_once
     t_interrupt_shows_a_cleanup_error
+    t_closed_stderr_does_not_stop_the_run
     t_a_missed_signal_still_stops_the_run
     t_timeout_without_foreground_still_limits_a_worker
     t_hint_probe_has_a_short_limit

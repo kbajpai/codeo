@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 323
+# codeo-template: 324
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5294,6 +5294,7 @@ cmd_rm() {
 
 # upd_tmp and upd_new: what cmd_update's cleanup removes. upd_err_fd: the run's own stderr, kept so that upd_cleanup
 # can report under a redirect (a worker call's 2>/dev/null is still in effect when an INT or TERM trap exits).
+# It stays empty when the run starts with stderr closed: the exec would fail there and end the run.
 upd_tmp=""
 upd_new=""
 upd_err_fd=""
@@ -6261,7 +6262,7 @@ upd_host_run() {
     command -v ssh >/dev/null 2>&1 ||
         die "ssh is not installed; pool workers $([[ -n "$upd_check" ]] && echo "would not be" || echo "were not") updated"
     upd_color_resolve
-    exec {upd_err_fd}>&2
+    if true >&2; then exec {upd_err_fd}>&2; fi
     trap upd_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
@@ -6713,7 +6714,7 @@ cmd_update() {
     dir=$(script_home)
     SECONDS=0
     upd_color_resolve
-    exec {upd_err_fd}>&2
+    if true >&2; then exec {upd_err_fd}>&2; fi
     trap upd_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
