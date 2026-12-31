@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 307
+# codeo-template: 311
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2233,7 +2233,8 @@ DESCRIPTION
   On a pool controller, in codeo's own repository, update then updates every worker in pool.conf to the same
   release, one at a time, over your ssh login: each runs its own codeo update and downloads its own files with
   its own token; this host sends no file and no token. A worker on v1.9.x or v1.10.x is sent
-  codeo --project codeo update; with --cli-only, a worker older than v1.6.0 is sent nothing and fails. It prints
+  codeo --project codeo update; with --cli-only, a worker older than v1.6.0 is sent nothing and fails. A worker
+  needs codeo v1.1.0 or later: an older one fails. It prints
   one line per worker (failures also under -q) and, for more than one, a summary; a worker's error output follows
   its line, after a success too unless -q is given. A worker that cannot be reached or fails, an invalid pool.conf
   line or an unreadable pool.conf makes the exit status 1.
@@ -5312,7 +5313,9 @@ upd_host_entry=""
 # codeo --version.
 readonly UPD_WORKER_LIMIT=300
 readonly UPD_PROBE_LIMIT=20
-# upd_worker_state (set by upd_worker), upd_workers_failed and upd_workers_would (set by upd_workers).
+# upd_env (set by upd_worker_env), upd_worker_state (set by upd_worker), upd_workers_failed and upd_workers_would (set
+# by upd_workers).
+upd_env=""
 upd_worker_state=""
 upd_workers_failed=0
 upd_workers_would=0
@@ -5899,9 +5902,11 @@ upd_bad_fail() {
 
 # upd_bounded <seconds> <command...>: run the command and return its status, or 124 when it ran past the limit and
 # was stopped; on INT or TERM stop it and return 130 or 143. For a host with neither timeout nor gtimeout (macOS);
-# the watchdog is that of bounded in codeo-pool.sh. It is all a subshell, so its traps do not replace the caller's,
-# and it returns only when the command, the watchdog and the watchdog's sleep have ended.
-upd_bounded() (
+# the watchdog is that of bounded in codeo-pool.sh. It is run only as a background job, so its traps and its exit are
+# its own, and it ends only when the command, the watchdog and the watchdog's sleep have. Its body is not a ( )
+# subshell, which could put a second process between the caller's kill and these traps.
+upd_bounded() {
+    local secs pid wd sig fired rc
     secs=$1
     shift
     trap - EXIT
@@ -5943,18 +5948,40 @@ upd_bounded() (
     read -r fired <&9 || true
     [[ "$fired" != fired ]] || rc=124
     exit "$rc"
-)
+}
+
+# upd_remote_job <command...>: what upd_remote runs in the background. bash has such a job ignore Ctrl-C, so SIGINT
+# and SIGQUIT get their defaults back first: they reach ssh and timeout as they would in the foreground. An external
+# command replaces the job's shell, so that a kill of the job reaches it.
+upd_remote_job() {
+    trap - INT QUIT
+    [[ "$1" != upd_bounded ]] || "$@"
+    exec "$@"
+}
+
+# upd_remote_stop <pid> <status>: stop the worker call upd_remote waits for, wait until it has ended and exit.
+upd_remote_stop() {
+    trap '' INT TERM
+    kill "$1" 2>/dev/null || true
+    wait "$1" 2>/dev/null || true
+    exit "$2"
+}
 
 # upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
 # engineer's own ssh login, with codeo's usual install directories on PATH, no man page written by a codeo command
 # there and no optional git lock taken, and return ssh's status, or 124 past the limit. <command> must hold no single
 # quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
-# --foreground so that Ctrl-C reaches ssh, by a timeout without that option (BusyBox), else by upd_bounded.
+# --foreground so that it signals ssh alone, by a timeout without that option (BusyBox), else by upd_bounded.
+#
+# The call is a background job that is waited for, because bash answers a signal during wait at once, but during a
+# foreground command or a $(...) only when that ends: call it from the run's own shell, never inside $(...). On INT or
+# TERM the call is stopped and the run exits 130 or 143; on return they are trapped as cmd_update and upd_host_run
+# trap them.
 upd_remote() {
-    local rc=0 began=$SECONDS busybox=""
+    local rc=0 began=$SECONDS busybox="" pid="" sig=""
     local -a limit=()
     if [[ -n "$5" ]]; then
-        # The probe's limit is generous: a slow start on a loaded host must not pass for BusyBox, which loses Ctrl-C.
+        # The probe's limit is generous: a slow start on a loaded host must not pass for BusyBox.
         if timeout --foreground 60 "${BASH:-bash}" -c : >/dev/null 2>&1; then
             limit=(timeout --foreground "$5")
         elif command -v gtimeout >/dev/null 2>&1; then
@@ -5965,9 +5992,20 @@ upd_remote() {
             limit=(upd_bounded "$5")
         fi
     fi
-    ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+    # A signal that arrives before the job's pid is known is acted on once it is.
+    trap 'sig=130' INT
+    trap 'sig=143' TERM
+    upd_remote_job ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $4'" </dev/null || rc=$?
+        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $4'" </dev/null &
+    pid=$!
+    trap 'upd_remote_stop "$pid" 130' INT
+    trap 'upd_remote_stop "$pid" 143' TERM
+    [[ -z "$sig" ]] || upd_remote_stop "$pid" "$sig"
+    # 2>/dev/null drops bash's message about a job that a signal ended.
+    wait "$pid" 2>/dev/null || rc=$?
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     # BusyBox's timeout returns the status of the command it stopped, not 124: 143, or 255 from an ssh that caught TERM.
     if [[ -n "$busybox" && ("$rc" -eq 143 || "$rc" -eq 255) ]] && ((SECONDS - began >= $5)); then rc=124; fi
     return "$rc"
@@ -5985,16 +6023,19 @@ upd_conf_read() {
     printf '%s' "${c//@CN@/$proj_builtin_codename}"
 }
 
-# upd_worker_env <user> <address> <port>: print the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each with a
-# trailing space) that the worker's codeo serve env asks for, or under --check its serve.conf, read without writing.
+# upd_worker_env <user> <address> <port>: set upd_env to the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each
+# with a trailing space) that the worker's codeo serve env asks for, or under --check its serve.conf, read without
+# writing.
 # Values are checked as valid_conf_path and valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a
 # login banner, another key) is ignored. In serve env's output the last line of a key wins, past any banner, and a bad
 # value is left out. In serve.conf the first line wins and one bad value means no settings, as codeo serve env reads
 # the file and fails on it.
 upd_worker_env() {
     local out k v seen=" " ask="codeo serve env" path="" host="" config=""
+    upd_env=""
     [[ -z "$upd_check" ]] || ask=$(upd_conf_read)
-    out=$(upd_remote "$1" "$2" "$3" "$ask" "$UPD_WORKER_LIMIT" 2>/dev/null) || return 0
+    upd_remote "$1" "$2" "$3" "$ask" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
+    out=$(<"$upd_tmp/worker.out")
     while IFS='=' read -r k v || [[ -n "$k" ]]; do
         case "$k" in path | docker_host | docker_config) ;; *) continue ;; esac
         if [[ -n "$upd_check" ]]; then
@@ -6016,9 +6057,9 @@ upd_worker_env() {
             docker_config) config=$v ;;
         esac
     done <<<"$out"
-    [[ -z "$path" ]] || printf 'PATH=%s:$PATH ' "$path"
-    [[ -z "$host" ]] || printf 'DOCKER_HOST=%s ' "$host"
-    [[ -z "$config" ]] || printf 'DOCKER_CONFIG=%s ' "$config"
+    [[ -z "$path" ]] || upd_env+="PATH=$path:\$PATH "
+    [[ -z "$host" ]] || upd_env+="DOCKER_HOST=$host "
+    [[ -z "$config" ]] || upd_env+="DOCKER_CONFIG=$config "
 }
 
 # upd_printable: copy stdin to stdout without terminal control characters (C0 but tab and newline, DEL, and the
@@ -6051,9 +6092,11 @@ upd_worker() {
     local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err" step="codeo --version" cli=codeo
     upd_worker_state=failed
     : >"$errf"
-    env=$(upd_worker_env "$2" "$3" "$4")
-    out=$(upd_remote "$2" "$3" "$4" "${env}codeo --version" "$UPD_WORKER_LIMIT" 2>"$errf") || rc=$?
+    upd_worker_env "$2" "$3" "$4"
+    env=$upd_env
+    upd_remote "$2" "$3" "$4" "${env}codeo --version" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
     if [[ "$rc" -eq 0 ]]; then
+        out=$(<"$upd_tmp/worker.out")
         old=$(upd_version_of "$out")
         # codeo update has had --cli-only since v1.6.0, so an older worker is sent nothing.
         if [[ -n "$upd_cli_only" && "$old" =~ ^(0|1\.[0-5])\. ]]; then
@@ -6220,7 +6263,8 @@ upd_drift_summary() {
         while read -r wname wuser waddr wport; do
             if [[ "$wname" == '!' ]]; then
                 upd_note "$(upd_bad_pool "$wuser" "$waddr")"
-            elif wout=$(upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "$UPD_PROBE_LIMIT" 2>/dev/null); then
+            elif upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "$UPD_PROBE_LIMIT" >"$upd_tmp/probe.out" 2>/dev/null; then
+                wout=$(<"$upd_tmp/probe.out")
                 wver=$(upd_version_of "$wout")
                 if [[ -n "$wver" && "$wver" != "$want" ]]; then
                     behind+=("$wname (v$wver)")
@@ -8473,6 +8517,7 @@ and downloads its own files with its own token;
 the controller sends no file and no token.
 A worker on v1.9.x or v1.10.x is sent
 \fBcodeo \-\-project codeo update\fR.
+A worker needs codeo v1.1.0 or later: an older one fails.
 With \fB\-\-cli\-only\fR, a worker older than v1.6.0 is sent nothing and fails.
 It prints one line per worker (failures also under \fB\-q\fR)
 and, for more than one, a summary.

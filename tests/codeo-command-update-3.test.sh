@@ -292,7 +292,10 @@ t_host_local_hint_reads_the_version_line_not_a_banner() {
 t_version_line_with_a_non_utf8_byte_is_read() {
     pool_setup "$current"
     printf '1.0.14 \351\n' >"$cm_dir/ver_10.0.0.2"
-    LC_ALL=C.UTF-8 cm_run update --host local
+    # cm_run clears the environment, so the UTF-8 locale that the sed has to override is set on the way in.
+    printf '#!/bin/bash\nLC_ALL=C.UTF-8 exec "${BASH}" "%s/inst/codeo" "$@"\n' "$cm_dir" >"$cm_dir/utf8-run"
+    cm_script="$cm_dir/utf8-run"
+    cm_run update --host local
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qF 'another version than v1.0.14: w2 (v1.0.10); run' <<<"$cm_out" || fail "hint: $cm_out"
 }
@@ -803,6 +806,55 @@ t_interrupt_stops_the_worker_call_and_its_watchdog() {
     done
 }
 
+# SIGTERM to the codeo process alone, as a supervisor sends it, not to its process group: bash holds a trap back
+# while a foreground command or $(...) runs, so each worker call has to be one it can answer during. Ctrl-C (SIGINT
+# to the group) stops the same calls; with timeout in between, that needs a call which does not ignore it.
+t_signal_stops_the_worker_call_at_once() {
+    local sig limiter i spec at args left want
+    for sig in TERM INT; do
+        want=143
+        [[ "$sig" == TERM ]] || want=130
+        for limiter in watchdog timeout; do
+            [[ "$limiter" != timeout ]] || command -v timeout >/dev/null 2>&1 || continue
+            # <the command that stalls>|<the arguments>: the serve env read ("" is the first call), the version and the
+            # update of a worker, --host's run, and the hint's probe.
+            for spec in '|update' 'codeo --version|update' 'codeo update|update' 'codeo update|update --host w1' \
+                'codeo --version|update --host local'; do
+                at=${spec%|*}
+                args=${spec#*|}
+                pool_setup "$current-$sig-$limiter-${at// /}-${args// /}"
+                limit_workers "$own_limit"
+                [[ "$limiter" != timeout ]] || ln -s "$(command -v timeout)" "$cm_dir/bin/timeout"
+                printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\nexec "${BASH}" "%s/inst/codeo" "$@"\n' "$cm_dir" "$cm_dir" >"$cm_dir/run"
+                cm_script="$cm_dir/run"
+                printf '%s' "$at" >"$cm_dir/stall_10.0.0.2"
+                # shellcheck disable=SC2086 # the arguments are words
+                start_group $args
+                i=0
+                while [[ ! -s "$cm_dir/stall_pids" ]] && ((i < 200)); do
+                    sleep 0.1
+                    i=$((i + 1))
+                done
+                [[ -s "$cm_dir/stall_pids" ]] || fail "$sig $limiter '$spec': the stub never stalled"
+                sleep 0.3
+                if [[ "$sig" == TERM ]]; then
+                    kill -TERM "$(cat "$cm_dir/codeo_pid")"
+                else
+                    kill -INT -- "-$run_pid"
+                fi
+                wait_group 10
+                [[ "$cm_status" == "$want" ]] || fail "$sig $limiter '$spec': exit $cm_status, want $want: $cm_err"
+                ! grep -q '10\.0\.0\.3' "$cm_dir/ssh_calls" || fail "$sig $limiter '$spec': the run went on to w2"
+                ! grep -q 'Terminated' <<<"$cm_err" || fail "$sig $limiter '$spec': a job message: $cm_err"
+                # Nothing of the run's process group is left: no ssh, timeout, watchdog or sleep.
+                left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+                [[ -z "$left" ]] || fail "$sig $limiter '$spec': left behind: $left"
+                kill -KILL -- "-$run_pid" 2>/dev/null || true
+            done
+        done
+    done
+}
+
 t_timeout_without_foreground_still_limits_a_worker() {
     pool_setup "$current"
     limit_workers 1
@@ -877,6 +929,7 @@ cases=(
     t_stalled_worker_times_out_and_the_next_one_is_updated
     t_watchdog_leaves_nothing_after_a_normal_run
     t_interrupt_stops_the_worker_call_and_its_watchdog
+    t_signal_stops_the_worker_call_at_once
     t_timeout_without_foreground_still_limits_a_worker
     t_hint_probe_has_a_short_limit
     t_worker_errors_lose_nested_c1_characters
