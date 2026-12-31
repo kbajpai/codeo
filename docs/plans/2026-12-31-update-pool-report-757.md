@@ -1,0 +1,210 @@
+# Plan: A pool update reports a worker updated only when it was (#757)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (or `superpowers:executing-plans`) to execute this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+## Goal
+
+A pool update finds the `codeo` the pool scripts use, counts a worker updated only after that `codeo` reports the requested tag, and shows the worker's failed steps on the controller, under `-q` too.
+
+## Architecture
+
+All behaviour is in the host command `codeo`. The controller's side is `upd_remote` (the worker's `PATH`) and `upd_worker` (the command sent, the version read back, what is shown). The worker's side is the same file run under `CODEO_UPDATE_REMOTE=1`, which prints failed-step notes even under `-q`.
+
+```mermaid
+sequenceDiagram
+    participant C as controller
+    participant W as worker
+    C->>W: codeo --version
+    C->>W: codeo update --version <tag> -q, then codeo --version
+    W-->>C: notes for failed steps (stderr), version after the update (stdout)
+    C->>C: updated or unchanged only if that version is <tag>, else failed
+```
+
+## Tech Stack
+
+Plain bash (3.2 and BSD safe), roff, Markdown.
+
+**Spec:** [issue #757](https://github.com/kbajpai/codeo/issues/757), and the answers to Q1-Q3 in `.codeo/757/plan.md`.
+
+## Global Constraints
+
+- Edit the sources under `templates/containers/.devcontainer/`, never `.devcontainer/codeo` or `codeo.1` directly. The tests run `.devcontainer/codeo`, so regenerate before testing:
+  `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check`
+- `codeo update --check` and interrupt handling behave as before (out of scope). The `PATH` order applies to every worker command, `--check` included.
+- The command sent over `ssh` holds no single quote.
+- A failed step alone never changes a worker's count or the exit status (Q1).
+- Workers on v1.1.0 or later keep working; nothing is sent to a worker that its `codeo` could not run before (Q2: no second update).
+- Tests never write a system directory into a `PATH` assignment: use `$worker_dirs`.
+- Release notes go in `changelog.d/757.md`. No wiki pages. No shared environment.
+
+## Review Focus
+
+- A login banner or the update's own output holding a `codeo <version>` line: the version is read only after the marker.
+- A failed update must keep its own status (`codeo update exited 3`), not the status of the version read.
+- A home sync that prints a success line and then a failure line: only the failure is noted.
+- Login-script noise on a worker's stderr must not reach a `-q` controller.
+- `--check` must send no version read-back.
+
+## File Structure
+
+- `templates/containers/.devcontainer/codeo` — behaviour and `codeo help update`
+- `templates/containers/.devcontainer/codeo.1` — man page
+- `templates/containers.manifest`, `.devcontainer/codeo`, `.devcontainer/codeo.1` — regenerated
+- `tests/codeo-command-update-3.test.sh` — pool update cases
+- `docs/updating.md`, `.devcontainer/README.md` — documentation
+- `changelog.d/757.md` — new
+
+Each new test is a `t_*` function added to the `cases=( ... )` array at the end of `tests/codeo-command-update-3.test.sh`.
+
+---
+
+### Task 1: Find the worker's `codeo` on its login `PATH` first
+
+**Files:** Modify `templates/containers/.devcontainer/codeo` (`upd_remote` and its comment); test `tests/codeo-command-update-3.test.sh`.
+
+**Interfaces:** Produces the test helper `real_shell_worker`, used by Task 2.
+
+- [ ] **Step 1: Write the failing test**
+
+`real_shell_worker` follows `pool_setup` and replaces the `ssh` stub for w1 and w2 with one that runs the sent command in a real shell:
+
+```bash
+real_shell_worker() {
+    local a
+    for a in 10.0.0.2 10.0.0.3; do
+        mkdir -p "$cm_dir/w_$a/login" "$cm_dir/w_$a/.local/bin"
+        # shellcheck disable=SC2016 # expanded by the worker's login shell
+        echo 'PATH="$HOME/login:$PATH"' >"$cm_dir/w_$a/.profile"
+    done
+    cat >"$cm_dir/bin/ssh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+args=("$@")
+n=${#args[@]}
+a=${args[n - 2]#*@}
+printf '%s|%s\n' "$a" "${args[n - 1]}" >>"$d/ssh_calls"
+HOME="$d/w_$a" exec bash -c "${args[n - 1]}"
+STUB
+}
+
+# worker_codeo <path> <version>: a codeo there that keeps its version in <path>.ver; its update exits <path>.rc.
+worker_codeo() {
+    cat >"$1" <<'FAKE'
+#!/bin/bash
+case "$*" in
+    --version) echo "codeo $(cat "$0.ver")" ;;
+    "update --version v"*)
+        [[ ! -e "$0.rc" ]] || exit "$(cat "$0.rc")"
+        v=${*#update --version v}
+        echo "${v%% *}" >"$0.ver"
+        ;;
+esac
+FAKE
+    chmod +x "$1"
+    echo "$2" >"$1.ver"
+}
+```
+
+`t_pool_update_updates_the_codeo_the_login_path_finds`: both workers get `login/codeo` and `.local/bin/codeo` at 1.0.10. After `cm_run update`: status 0, both `login/codeo.ver` are `1.0.14`, both `.local/bin/codeo.ver` still `1.0.10`.
+
+`t_pool_update_finds_codeo_outside_the_login_path`: only `.local/bin/codeo`. After `cm_run update`: status 0, its `.ver` is `1.0.14`.
+
+In `t_pool_update_brings_both_workers_to_the_release`, the `PATH` assertion becomes `PATH=\$PATH:\$HOME/.local/bin:$worker_dirs; export PATH …`.
+
+- [ ] **Step 2:** `bash tests/codeo-command-update-3.test.sh` fails on the first and third (the `.local/bin` copy is updated).
+- [ ] **Step 3:** In `upd_remote`, send `PATH=\$PATH:\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin`; the comment says the three directories are a fallback after the login `PATH`.
+- [ ] **Step 4:** Regenerate, then run the test file: `all cases passed`.
+- [ ] **Step 5:** Commit `fix(update): find a worker's codeo on its login PATH first (#757)`.
+
+**Proof of done:** `bash tests/run.sh` exits 0.
+
+---
+
+### Task 2: Count a worker only when it reports the requested version
+
+**Files:** Modify `templates/containers/.devcontainer/codeo` (`upd_worker`); test `tests/codeo-command-update-3.test.sh`.
+
+**Interfaces:** Consumes `real_shell_worker`, `worker_codeo`. Produces the marker line `codeo-after-update` and the `pool_setup` stub files `after_<address>`.
+
+- [ ] **Step 1: Write the failing tests**
+
+In the `pool_setup` stub, move the `codeo update` case above the `codeo --version` case (the sent command now holds both), and on success without `--check`, when `$cmd` holds `codeo-after-update`, print `banner_<a>`, then `codeo-after-update`, then `codeo <v>`, with `<v>` from `after_<a>` if it exists, else `ver_<a>`.
+
+| Test | Setup | Assertions |
+|---|---|---|
+| `t_pool_update_fails_a_worker_left_on_another_version` | `after_10.0.0.2` = `1.0.10`; run plain, then `-q` | status 1; stderr has `w1: failed: its codeo is v1.0.10 after the update, not v1.0.14`; plain: stderr has `2 workers: 1 updated, 0 unchanged; failed: w1`, stdout has no `w1: codeo` |
+| `t_pool_update_fails_a_worker_whose_version_cannot_be_read` | `after_10.0.0.2` empty | status 1; `w1: failed: could not read its version after the update` |
+| `t_pool_update_reads_the_version_after_the_marker` | `banner_10.0.0.2` = `codeo 9.9.9 build` | status 0; `w1: codeo v9.9.9 → v1.0.14` (the first read is unchanged) |
+| `t_pool_update_keeps_the_status_of_a_failed_update` | `real_shell_worker`, `login/codeo.rc` = `3` on w1 | status 1; `w1: failed: codeo update exited 3` |
+
+Also: `t_pool_update_brings_both_workers_to_the_release` asserts `-q || exit; hash -r; echo codeo-after-update; codeo --version || true` in `ssh_calls`, and `t_check_writes_no_man_page_on_a_worker` asserts `ssh_calls` has no `codeo-after-update`.
+
+- [ ] **Step 2:** Run the test file; the two `fails_a_worker` cases and the command assertion fail.
+- [ ] **Step 3:** In `upd_worker`, unless `--check`, append to the command and keep its stdout in `$upd_tmp/worker.out`:
+
+```bash
+cmd+=" || exit; hash -r; echo codeo-after-update; ${env}codeo --version || true"
+```
+
+`hash -r` makes the shell look `codeo` up again, so the newly installed one answers. On status 0 without `--check`, set `new` to `upd_version_of` of the text after the last `codeo-after-update` (empty when the marker is missing). `new` empty or `v$new` not equal to `$tag` goes to the existing failure output with the reasons above. Otherwise `current` when `v$old == $tag`, else `updated`, with the existing lines.
+
+- [ ] **Step 4:** Regenerate, run the test file: `all cases passed`.
+- [ ] **Step 5:** Commit `fix(update): read a pool worker's version back before counting it (#757)`.
+
+**Proof of done:** `bash tests/run.sh` exits 0.
+
+---
+
+### Task 3: Show a worker's failed steps, under `-q` too
+
+**Files:** Modify `templates/containers/.devcontainer/codeo`; test `tests/codeo-command-update-3.test.sh`.
+
+**Interfaces:**
+- `upd_step_note <text>` — `upd_plugin_note` renamed: prints `codeo: note: <text>` when `CODEO_UPDATE_REMOTE` is set, else as `upd_note`.
+- `upd_sync_report <home-sync output> <checkout or container>` — new, beside `upd_sync_homes`.
+
+- [ ] **Step 1: Write the failing tests**
+
+Worker side, run through the `remote-run` wrapper of `t_remote_run_reports_a_failed_host_plugin_update_under_quiet`, each with `update -q` and status 0:
+
+| Test | Setup | stderr must hold |
+|---|---|---|
+| `t_remote_run_reports_a_checkout_not_synced` | `CODEO_HOME_CLONE` whose `home-sync.sh` prints `home: fast-forwarded main (a → b)` and `home: plugins.sh did not finish: run x`; then one printing `home: not synced: could not fetch origin/main` | `codeo: note: home: plugins.sh did not finish: run x (<clone>)`, not `fast-forwarded`; `codeo: note: home: not synced: could not fetch origin/main (<clone>)` |
+| `t_remote_run_reports_a_failed_home_sync` | `home-sync.sh` prints `boom` to stderr, exits 1 | `codeo: note: home sync failed (<clone>): boom` |
+| `t_remote_run_reports_a_failed_completion_and_man_page` | `$cm_dir/h/.local/share/bash-completion` and `…/man` are files | a line ending `the bash completion was not updated` and one ending `the man page was not updated` |
+
+In the first case, the same run without the wrapper (not remote) prints nothing on stderr.
+
+Controller side: `t_pool_update_shows_a_successful_workers_stderr` adds the line `motd noise` to `err_10.0.0.2`. Plain: both lines shown with the `  w1: ` prefix. Under `-q`: the `codeo: note:` line is shown and `motd noise` is not (this replaces the assertion that `-q` hides the note).
+
+- [ ] **Step 2:** Run the test file; the new cases fail.
+- [ ] **Step 3:** Worker side:
+  - Rename `upd_plugin_note` to `upd_step_note` (three calls) and use it for: both `home sync failed` notes; the non-`--check` branches of `upd_man_note`, `upd_comp_note` and the `HOME is not set` note in `upd_completions`.
+  - Replace both `upd_say "$out"` of a successful sync with `upd_sync_report`. It says the output as before, except under `-q` with `CODEO_UPDATE_REMOTE`, where each line starting `home: not synced: ` or `home: plugins.sh did not finish` goes to `upd_step_note "<line> (<where>)"`. `home-sync.sh` exits 0 for these, so the status alone misses them.
+  - The `--check` branches and the two "downloads were not verified" notes stay as they are.
+- [ ] **Step 4:** Controller side, in `upd_worker`'s success path: without `-q`, all of the worker's stderr as now; under `-q` and without `--check`, only its lines starting `codeo: ` (filter into `$upd_tmp/worker.notes`, then `upd_worker_stderr`). Update the function comment.
+- [ ] **Step 5:** Regenerate, run the test file: `all cases passed`.
+- [ ] **Step 6:** Commit `fix(update): show a pool worker's failed steps on the controller (#757)`.
+
+**Proof of done:** `bash tests/run.sh` exits 0.
+
+---
+
+### Task 4: Documentation and release note
+
+**Files:** Modify `docs/updating.md`, `.devcontainer/README.md`, `templates/containers/.devcontainer/codeo.1`, the `update)` page of `cmd_help` in `templates/containers/.devcontainer/codeo`; create `changelog.d/757.md`.
+
+Every page below says the same facts:
+
+1. The worker's `codeo` is the one on its login `PATH`; `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` are searched after it.
+2. After the update the controller reads the version again. A worker not on the requested release is failed (`its codeo is v<x> after the update, not <tag>`, or `could not read its version after the update`) and the run exits 1.
+3. A failed or skipped home checkout sync, completion, man page or host plugin update leaves the worker counted as it was; its `codeo: note:` line follows on stderr, under `-q` too. Under `-q` only the worker's `codeo:` lines follow a success.
+4. A worker on v1.15.0 or older runs that update with its old `codeo`, which under `-q` does not report a home checkout, completion or man page failure (and, on releases without the plugin note, a plugin one). Run `codeo update --host <name>` again to see them.
+
+- [ ] **Step 1:** `docs/updating.md`, "Updating a pool": facts 1-4; the two new reasons in the failure list; in the sequence diagram, show the version read after the update and the failed branch when it differs. In the `-q` paragraph, add that a run started by a pool controller still prints the notes for failed steps.
+- [ ] **Step 2:** `.devcontainer/README.md`, "Updating the pool": facts 1-3, and a sentence for 4 linking to `../docs/updating.md#updating-a-pool`.
+- [ ] **Step 3:** `codeo.1` and `codeo help update`: facts 1-4, replacing "after a success too unless `-q` is given" and the old `PATH` sentence.
+- [ ] **Step 4:** `changelog.d/757.md`, one bullet in the form of `git show aff2e66f~1:changelog.d/749.md`: a pool update verifies each worker's version, shows its failed steps and updates the `codeo` on its login `PATH`.
+- [ ] **Step 5:** Regenerate, then commit `docs(update): pool update reporting (#757)`.
+
+**Proof of done:** `bash tests/run.sh`, `bash scripts/containers.sh --check` and `bash tools/shellcheck.sh` each exit 0.
