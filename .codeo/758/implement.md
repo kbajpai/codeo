@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-The branch already contains `origin/main`. One overlap question about #757 is open; no code is changed yet.
+The branch already contains `origin/main`. Q1 (overlap with #757) is answered: proceed and coordinate. Building the plan.
 
 ## Questions
 
@@ -32,5 +32,6 @@ From #757's dossier: it reports workers' failed steps and changes the command `u
 - *Re-scope*: drop part of this issue.
 
 **Answer:**
+Proceed and coordinate (engineer, in the conversation, 2026-12-31).
 
 ## Log
