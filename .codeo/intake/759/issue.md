@@ -1,4 +1,4 @@
-# Draft — issue
+# Issue #759 — issue
 
 ## Questions
 
@@ -52,3 +52,5 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ### Reference
 
 - #745; `.codeo/done/745/implement.md`
+
+Filed 2026-12-31 as #759; approved by the engineer.
