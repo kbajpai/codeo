@@ -1058,6 +1058,55 @@ STUB
     grep -qF 'codeo: note: could not check pool worker w2' <<<"$cm_err" || fail "no unreachable worker note: $cm_err"
 }
 
+t_check_leaves_the_home_checkouts_index_alone() {
+    local c before
+    update_setup "$current"
+    update_codeo_body 1.0.14 >"$cm_dir/body_codeo"
+    c="$cm_dir/clone"
+    # A clean checkout of main, one commit behind origin/main, with a tracked file whose stat data is stale.
+    git init -q "$c"
+    git -C "$c" symbolic-ref HEAD refs/heads/main
+    echo a >"$c/f"
+    git -C "$c" add f
+    git -C "$c" -c user.name=t -c user.email=t@example.test commit -q -m one
+    git -C "$c" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m two
+    git -C "$c" update-ref refs/remotes/origin/main HEAD
+    git -C "$c" reset -q --hard HEAD~1
+    touch -t 202001010000 "$c/f"
+    before=$(cksum <"$c/.git/index")
+    CODEO_HOME_CLONE="$c" cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status, want 100: $cm_err"
+    grep -qF "Would fast-forward home checkout ($c)" <<<"$cm_out" || fail "no would-fast-forward line: $cm_out"
+    [[ "$(cksum <"$c/.git/index")" == "$before" ]] || fail "--check rewrote .git/index"
+    # The guard: this checkout is one whose index a plain git status does rewrite.
+    git -C "$c" status --porcelain >/dev/null
+    [[ "$(cksum <"$c/.git/index")" != "$before" ]] || fail "the fixture's index was never stale"
+    # A real change is still not a fast-forward.
+    echo b >"$c/f"
+    CODEO_HOME_CLONE="$c" cm_run update --check
+    ! grep -qF "Would fast-forward home checkout" <<<"$cm_out" || fail "a dirty checkout was reported: $cm_out"
+}
+
+t_check_takes_no_optional_lock_in_the_home_container() {
+    update_setup "$current"
+    echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"
+    cat >"$cm_dir/bin/docker" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "docker $*" >>"$d/calls"
+case "$*" in
+    *symbolic-ref*) echo main ;;
+    *" status --porcelain"* | *rev-parse* | *merge-base*) ;;
+    *) cat "$d/docker_out" 2>/dev/null || true ;;
+esac
+STUB
+    chmod +x "$cm_dir/bin/docker"
+    cm_run update --check --cli-only
+    grep -q '^docker exec codeo-alice-2bd806c9-home git -C /workspaces/codeo-home --no-optional-locks status --porcelain$' "$cm_dir/calls" ||
+        fail "status call: $(grep 'status' "$cm_dir/calls")"
+    ! grep -q 'home-sync\.sh' "$cm_dir/calls" || fail "--check ran the sync"
+}
+
 t_update_passes_the_agy_engine_to_the_home_container_sync() {
     local e
     for e in agy claude; do
@@ -1123,6 +1172,8 @@ cases=(
     t_update_both_engines_both_succeed
     t_update_skew_line_reads_the_agy_plugin_json
     t_update_syncs_home_clone_and_reports_worker_drift
+    t_check_leaves_the_home_checkouts_index_alone
+    t_check_takes_no_optional_lock_in_the_home_container
     t_update_through_symlink
     t_update_through_symlink_without_readlink_f
     t_update_through_relative_symlink_chain

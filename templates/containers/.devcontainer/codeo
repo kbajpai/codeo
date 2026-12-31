@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 321
+# codeo-template: 322
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5797,13 +5797,14 @@ upd_find_running_home() {
 }
 
 # upd_clone_behind <dir>: return 0 when <dir> is clean on base branch and behind origin/<base> (read-only).
+# git status takes no optional lock, so the index is not refreshed.
 upd_clone_behind() {
     local d=$1 br head remote
     command -v git >/dev/null 2>&1 || return 1
     [[ -d "$d/.git" || -f "$d/.git" ]] || return 1
     br=$(git -C "$d" symbolic-ref --quiet --short HEAD 2>/dev/null) || return 1
     [[ "$br" == "$proj_base_branch" ]] || return 1
-    [[ -z "$(git -C "$d" status --porcelain 2>/dev/null)" ]] || return 1
+    [[ -z "$(git -C "$d" --no-optional-locks status --porcelain 2>/dev/null)" ]] || return 1
     head=$(git -C "$d" rev-parse HEAD 2>/dev/null) || return 1
     remote=$(git -C "$d" rev-parse "refs/remotes/origin/$proj_base_branch" 2>/dev/null) || return 1
     [[ "$head" != "$remote" ]] && git -C "$d" merge-base --is-ancestor "$head" "$remote" 2>/dev/null
@@ -5837,7 +5838,7 @@ upd_sync_homes() {
         if [[ -n "$upd_check" ]]; then
             br=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" symbolic-ref --quiet --short HEAD 2>/dev/null </dev/null) || br=""
             if [[ "$br" == "$proj_base_branch" ]]; then
-                dirty=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" status --porcelain 2>/dev/null </dev/null) || dirty="x"
+                dirty=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" --no-optional-locks status --porcelain 2>/dev/null </dev/null) || dirty="x"
                 if [[ -z "$dirty" ]]; then
                     head=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" rev-parse HEAD 2>/dev/null </dev/null) || head=""
                     remote=$(docker exec "$upd_home_c" git -C "/workspaces/$proj_codename-home" rev-parse "refs/remotes/origin/$proj_base_branch" 2>/dev/null </dev/null) || remote=""
