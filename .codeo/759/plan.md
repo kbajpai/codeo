@@ -66,6 +66,18 @@ Please also say whether `timeout` or `gtimeout` is on the Mac's `PATH` today.
 **Answer:**
 `studio.lan` (macOS 27.3) has `/usr/bin/timeout` and no `gtimeout`. Approved: record an ordinary run under the Bash watchdog, masking `timeout` from `PATH` for that check, without forcing the 300-second limit. (engineer, in the conversation, 2026-12-31)
 
+### Q5 — #758 claims `glob:changelog.d/**`. Does this plan proceed beside it?
+
+**Why it matters:** it decides the footprint's `sequenced:` line and whether `/codeo:implement` waits. #758 is on `fix/758-fix-update-check-can-refresh`, assignee kbajpai; it was at `plan (working)` when the draft was written. The overlap is `glob:changelog.d/**`, which covers this plan's `changelog.d/759.md`.
+
+**Options:**
+- *Proceed and coordinate* (recommended): the two files have different names.
+- *Sequence after #758:* wait for it to merge.
+- *Re-scope:* drop the changelog entry.
+
+**Answer:**
+Proceed and coordinate: the draft stated this proposal and the engineer replied "Approved" (2026-12-31).
+
 ## Notes
 
 - 2026-12-31 — my reading of the scope, for correction at the draft: a failure that #757 or #758 already describes is recorded as seen and linked to that issue, not filed again; every other failure is filed through `/codeo:issue`. The items #745 left unchecked on BusyBox are not part of this run.
@@ -78,7 +90,7 @@ Please also say whether `timeout` or `gtimeout` is on the Mac's `PATH` today.
 files:      tests/update-live.sh, tests/update-live.test.sh, changelog.d/759.md, docs/plans/2026-12-31-update-live-run-759.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #758 — glob:changelog.d/** (Q5)
 ```
 
 ## Outcome
