@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # A Claude Code hook that titles a session after its container: "<window title> · <NN>-<first eight characters
 # of the session id>", where the window title is window-title.sh --print's ("codeo [home]" or
 # "codeo [#<N>]") and <NN> is the session's number in this container, two upper-case hex digits (00 to FF, then
@@ -91,22 +91,54 @@ mark=${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox}
 [[ ${REMOTE_CONTAINERS:-} == true || ${CODEO_CMD_MODE:-} || -e $mark ]] || exit 0
 input=$(cat)
 {
-    IFS= read -r -d '' event
+    IFS= read -r -d '' claude_event
+    IFS= read -r -d '' agy_event
     IFS= read -r -d '' sid
+    IFS= read -r -d '' cid
     IFS= read -r -d '' existing
     IFS= read -r -d '' source
 } < <(
-    jq -j '[(.hook_event_name // ""), (.session_id // ""), (.session_title // ""), (.source // "")] | map(tostring)[] | ., "\u0000"' <<<"$input" 2>/dev/null
+    jq -j '[(.hook_event_name // ""), (.hookEventName // ""), (.session_id // ""), (.conversationId // .conversation_id // ""), (.session_title // ""), (.source // "")] | map(tostring)[] | ., "\u0000"' <<<"$input" 2>/dev/null
 )
-case $event in
-    SessionStart | UserPromptSubmit) ;;
-    *) exit 0 ;;
-esac
+
+host_kind=""
+event=""
+if [[ -z $agy_event && -z $cid && -n $sid ]] && [[ $claude_event == SessionStart || $claude_event == UserPromptSubmit ]]; then
+    host_kind=claude
+    event=$claude_event
+else
+    event=${agy_event:-$claude_event}
+    case $event in
+        SessionStart | PreInvocation) host_kind=agy ;;
+        *) exit 0 ;;
+    esac
+fi
+
 here=$(dirname "${BASH_SOURCE[0]}")
 [[ ${REMOTE_CONTAINERS:-} != true && ! -e $mark ]] || bash "$here/window-title.sh" >/dev/null 2>&1 || true
-((${#sid} >= 8)) || exit 0
-base=$(bash "$here/window-title.sh" --print 2>/dev/null) || exit 0
-[[ -n $base ]] || exit 0
+
+if [[ $host_kind == agy ]]; then
+    [[ -n $cid ]] || cid=${ANTIGRAVITY_CONVERSATION_ID:-}
+    ((${#cid} >= 8)) || exit 0
+    [[ -n ${ANTIGRAVITY_LS_ADDRESS:-} && -n ${ANTIGRAVITY_CSRF_TOKEN:-} ]] || exit 0
+    command -v curl >/dev/null 2>&1 || exit 0
+    base=$(bash "$here/window-title.sh" --print 2>/dev/null) || exit 0
+    [[ -n $base ]] || exit 0
+    get_req=$(jq -cn --arg id "$cid" '{conversationId:$id}' 2>/dev/null) || exit 0
+    conv_json=$(curl -fsS --max-time 3 -X POST \
+        "http://${ANTIGRAVITY_LS_ADDRESS}/product.v1.ConversationService/GetConversation" \
+        -H "Content-Type: application/json" \
+        -H "Connect-Protocol-Version: 1" \
+        -H "x-antigravity-csrf-token: ${ANTIGRAVITY_CSRF_TOKEN}" \
+        -d "$get_req" 2>/dev/null) || exit 0
+    existing=$(jq -r '.annotations.title // .conversation.annotations.title // ""' <<<"$conv_json" 2>/dev/null) || exit 0
+    sid=$cid
+else
+    ((${#sid} >= 8)) || exit 0
+    base=$(bash "$here/window-title.sh" --print 2>/dev/null) || exit 0
+    [[ -n $base ]] || exit 0
+fi
+
 id8=${sid:0:8}
 nn=''
 if [[ -n $existing ]]; then
@@ -132,5 +164,17 @@ else
     title="$base · $id8"
 fi
 [[ $title != "$existing" ]] || exit 0
+
+if [[ $host_kind == agy ]]; then
+    upd_req=$(jq -cn --arg id "$cid" --arg t "$title" '{conversationId:$id,annotations:{title:$t}}' 2>/dev/null) || exit 0
+    curl -fsS --max-time 3 -X POST \
+        "http://${ANTIGRAVITY_LS_ADDRESS}/product.v1.ConversationService/UpdateConversation" \
+        -H "Content-Type: application/json" \
+        -H "Connect-Protocol-Version: 1" \
+        -H "x-antigravity-csrf-token: ${ANTIGRAVITY_CSRF_TOKEN}" \
+        -d "$upd_req" >/dev/null 2>&1 || true
+    exit 0
+fi
+
 jq -cn --arg e "$event" --arg t "$title" '{hookSpecificOutput:{hookEventName:$e,sessionTitle:$t}}' 2>/dev/null
 exit 0
