@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 306
+# codeo-template: 307
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -2243,7 +2243,7 @@ DESCRIPTION
   on its login PATH. Every worker ssh sends keepalives, and each command of a worker update is limited to 300 s;
   the limit stops only this host's ssh, so the worker's update may still be running: wait before you run it again.
   A host that has a pool.conf but no role, a controller under --host local, and an adopted project's controller
-  after a plain update only name (not with -q) the workers running another codeo version.
+  after a plain update without CODEO_RAW_URL only name (not with -q) the workers running another codeo version.
   --check also reports a missing or differing completion (when the eight files are identical), a host
   plugin or home checkout that would update, and any drift hints, without writing anything to disk; on a
   controller it checks each worker too (a failed worker gives 1, else a worker that would change gives 100);
@@ -2271,7 +2271,9 @@ EXIT STATUS
   1    a failed download or check (nothing changed), a SHA256SUMS that cannot be fetched, an unknown
        release or releases that cannot be read, or a failed install (the files already moved are put
        back; if one cannot be, the message names the files that are new and those still old); a pool
-       worker that cannot be reached or fails, or a --host that is refused
+       worker that cannot be reached or fails, or a --host that is refused; for a controller's plain update
+       or --check in codeo's own repository, also an invalid or unreadable pool.conf, or workers and no ssh
+       (with CODEO_RAW_URL set, only pool.conf counts, in any project)
   2    usage error
   100  --check found that an update would change something: a newer release, the same version with a
        differing file, a missing or differing completion, a home checkout, or a running home
@@ -6029,7 +6031,7 @@ upd_printable() {
 # without a leading v, else nothing. Any other line (a login banner) is ignored.
 upd_version_of() {
     local v
-    v=$(sed -n 's/^codeo v\{0,1\}\([0-9][0-9A-Za-z._+-]*\).*/\1/p' <<<"$1")
+    v=$(LC_ALL=C sed -n 's/^codeo v\{0,1\}\([0-9][0-9A-Za-z._+-]*\).*/\1/p' <<<"$1")
     printf '%s' "${v%%$'\n'*}"
 }
 
@@ -8498,6 +8500,7 @@ and not with \fBCODEO_RAW_URL\fR set.
 A host that has a \fBpool.conf\fR but no role,
 a controller under \fB\-\-host local\fR,
 and an adopted project's controller after a plain update
+without \fBCODEO_RAW_URL\fR
 only name (not with \fB\-q\fR)
 the workers running another codeo version.
 .IP
@@ -8788,8 +8791,12 @@ For \fBrm\fR also nothing to remove (see \fBcodeo rm\fR);
 for \fBgate\fR a failed gate, a trial merge that conflicts,
 or \fBconfig get\fR of a key your own settings do not hold;
 for \fBupdate\fR, also a pool worker that cannot be reached or fails,
-an invalid or unreadable \fBpool.conf\fR on a controller,
-or a \fB\-\-host\fR that is refused.
+or a \fB\-\-host\fR that is refused,
+and, for a controller's plain update or \fB\-\-check\fR
+in codeo's own repository,
+an invalid or unreadable \fBpool.conf\fR, or workers and no \fBssh\fR
+(with \fBCODEO_RAW_URL\fR set, only \fBpool.conf\fR counts,
+in any project).
 .TP
 .B 2
 A usage error, or an engine in \fBCODEO_HOST_MODE\fR or saved

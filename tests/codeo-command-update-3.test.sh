@@ -288,6 +288,15 @@ t_host_local_hint_reads_the_version_line_not_a_banner() {
     ! grep -q 'hello' <<<"$cm_out" || fail "the banner reached the hint: $cm_out"
 }
 
+# GNU sed's "." stops at a byte that is not UTF-8 and BSD sed fails on one: the version is read bytewise.
+t_version_line_with_a_non_utf8_byte_is_read() {
+    pool_setup "$current"
+    printf '1.0.14 \351\n' >"$cm_dir/ver_10.0.0.2"
+    LC_ALL=C.UTF-8 cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qF 'another version than v1.0.14: w2 (v1.0.10); run' <<<"$cm_out" || fail "hint: $cm_out"
+}
+
 # expect_refusal <message>: status 1 with the message, the controller unchanged and nothing sent over ssh.
 expect_refusal() {
     [[ "$cm_status" -eq 1 ]] || fail "$1: exit $cm_status, want 1: $cm_err"
@@ -903,6 +912,7 @@ cases=(
     t_host_worker_failure_exits_1
     t_host_local_updates_only_this_machine
     t_host_local_hint_reads_the_version_line_not_a_banner
+    t_version_line_with_a_non_utf8_byte_is_read
     t_host_refusals_change_nothing
     t_host_usage_errors
     t_check_asks_workers_about_the_latest_release
