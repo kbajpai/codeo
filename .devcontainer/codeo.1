@@ -1,4 +1,4 @@
-.\" codeo-template: 143
+.\" codeo-template: 144
 .TH CODEO 1 "2026-12-30" "codeo 1.14.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -837,7 +837,7 @@ A worker that cannot be reached or fails makes the exit status 1.
 A worker needs \fBcodeo\fR in \fB$HOME/.local/bin\fR,
 \fB/opt/homebrew/bin\fR or \fB/usr/local/bin\fR,
 or on its login \fBPATH\fR.
-Each command on a worker is limited to 300 seconds
+Each command of a worker update is limited to 300 seconds
 (with \fBtimeout\fR or \fBgtimeout\fR);
 the limit stops only the controller's ssh,
 so the worker's update may still be running: wait before you run it again.

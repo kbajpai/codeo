@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 299
+# codeo-template: 301
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2237,7 +2237,7 @@ DESCRIPTION
   --host local updates only this host; --host <worker> updates only that worker, to --version's release or else
   this host's version, and downloads nothing here. With CODEO_RAW_URL set, workers are left alone and
   --host <worker> refuses. A worker needs codeo in $HOME/.local/bin, /opt/homebrew/bin or /usr/local/bin, or
-  on its login PATH. Each command on a worker is limited to 300 s (with timeout or gtimeout); the limit stops
+  on its login PATH. Each command of a worker update is limited to 300 s (with timeout or gtimeout); the limit stops
   only this host's ssh, so the worker's update may still be running: wait before you run it again.
   A host that has a pool.conf but no role, and a controller under --host local, only names (not with -q) the
   workers running another codeo version.
@@ -5356,6 +5356,8 @@ upd_host_check() {
     upd_host_entry=""
     [[ -n "$upd_host" && "$upd_host" != local ]] || return 0
     local name rest
+    [[ "$(upd_mode)" == releases ]] ||
+        die "--host $upd_host: this project does not publish codeo releases; nothing changed"
     [[ "$(serve_role)" == controller ]] ||
         die "--host $upd_host: only a pool controller can update another host; nothing changed"
     while read -r name rest; do
@@ -5857,15 +5859,16 @@ upd_pool_entries() {
 }
 
 # upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
-# engineer's own ssh login, with codeo's usual install directories on PATH, and return ssh's status. <command> must
-# hold no single quote. The limit needs timeout or gtimeout (none with neither); --foreground lets Ctrl-C reach ssh.
+# engineer's own ssh login, with codeo's usual install directories on PATH and no man page written by a codeo
+# command there, and return ssh's status. <command> must hold no single quote. The
+# limit needs timeout or gtimeout (none with neither); --foreground lets Ctrl-C reach ssh.
 upd_remote() {
     local t=""
     if [[ -n "$5" ]]; then
         if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
     fi
     ${t:+"$t" --foreground "$5"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH; $4'" </dev/null
+        "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1; $4'" </dev/null
 }
 
 # upd_worker_env <user> <address> <port>: print the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each with a
@@ -8299,7 +8302,7 @@ A worker that cannot be reached or fails makes the exit status 1.
 A worker needs \fBcodeo\fR in \fB$HOME/.local/bin\fR,
 \fB/opt/homebrew/bin\fR or \fB/usr/local/bin\fR,
 or on its login \fBPATH\fR.
-Each command on a worker is limited to 300 seconds
+Each command of a worker update is limited to 300 seconds
 (with \fBtimeout\fR or \fBgtimeout\fR);
 the limit stops only the controller's ssh,
 so the worker's update may still be running: wait before you run it again.

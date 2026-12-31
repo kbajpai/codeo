@@ -1094,7 +1094,7 @@ STUB
     chmod +x "$cm_dir/bin/ssh"
     cm_run update --cli-only
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 bash -lc 'PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH; codeo --version'" "$cm_dir/calls" ||
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 bash -lc 'PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH CODEO_NO_MAN_PAGE=1; codeo --version'" "$cm_dir/calls" ||
         fail "hardened ssh call missing: $(grep '^ssh ' "$cm_dir/calls" || true)"
     if grep -qE '10\.0\.0\.[34]|ProxyCommand' "$cm_dir/calls"; then
         fail "invalid pool.conf entry reached ssh: $(grep '^ssh ' "$cm_dir/calls")"

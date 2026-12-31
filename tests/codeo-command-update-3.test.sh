@@ -82,7 +82,7 @@ t_pool_update_brings_both_workers_to_the_release() {
     [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
     grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
     grep -qxF '2 of 2 workers updated' <<<"$cm_out" || fail "summary: $cm_out"
-    grep -qF "PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    grep -qF "PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH CODEO_NO_MAN_PAGE=1; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
     ! grep -q 'behind' <<<"$cm_out" || fail "the drift hint is still printed: $cm_out"
 }
@@ -401,7 +401,30 @@ t_pool_update_passes_path_and_docker_config_from_serve_env() {
     grep -qF 'PATH=/opt/tools/bin:$PATH DOCKER_CONFIG=/home/eng/.docker-pool CODEO_UPDATE_REMOTE=1 codeo update' "$cm_dir/ssh_calls" || fail "settings not passed: $(cat "$cm_dir/ssh_calls")"
 }
 
+t_check_writes_no_man_page_on_a_worker() {
+    pool_setup "$current"
+    cm_run update --check
+    local c
+    for c in 'codeo serve env' 'codeo --version'; do
+        grep -qF "export PATH CODEO_NO_MAN_PAGE=1; $c'" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
+    done
+}
+
+t_host_worker_is_refused_without_codeo_releases() {
+    pool_setup "$current"
+    adopt_command
+    cm_run update --host w1
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    grep -qxF 'codeo: --host w1: this project does not publish codeo releases; nothing changed' <<<"$cm_err" || fail "message: $cm_err"
+    [[ ! -e "$cm_dir/ssh_calls" ]] || fail "ssh ran: $(cat "$cm_dir/ssh_calls")"
+    ! grep -q '^curl ' "$cm_dir/calls" 2>/dev/null || fail "something was downloaded"
+    cm_run update --host local
+    ! grep -q 'does not publish' <<<"$cm_err" || fail "--host local was refused: $cm_err"
+}
+
 cases=(
+    t_check_writes_no_man_page_on_a_worker
+    t_host_worker_is_refused_without_codeo_releases
     t_pool_update_brings_both_workers_to_the_release
     t_pool_update_says_a_current_worker_is_current
     t_pool_update_version_moves_a_newer_worker_back
