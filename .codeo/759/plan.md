@@ -1,0 +1,77 @@
+# Issue #759 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/759 |
+| Branch | `chore/759-test-update-run-record-pool` |
+| Owner | kbajpai |
+| Updated | 2026-12-31 |
+
+## Where this stands
+
+Q1-Q4 are open. Nothing is drafted until they are answered. Next: answer them here, then run `/codeo:plan` again.
+
+## Questions
+
+### Q1 — Which machines are in the pool, and can a Mac be the controller?
+
+**Why it matters:** it decides which worker names the runs use, and whether the third criterion gets a recorded run or a written reason. This container can see only its own host: `studio`, macOS 27.3, pool role `worker`. It cannot see the controller or the other workers.
+
+Please give:
+- the controller's name and operating system;
+- each worker's name and operating system (as `pool.conf` names them);
+- whether a Mac can act as the controller for this run (for example `studio` with a `pool.conf` that lists one Linux worker, set up for the run and removed afterwards), or whether no Mac can and why.
+
+There are no options to pick from here; the plan needs the facts.
+
+**Answer:**
+
+### Q2 — Every machine is already on v1.15.0. How should the runs get a real version change to record?
+
+**Why it matters:** with nothing to change, `codeo update --check` and `codeo update` print only `already v1.15.0` and `no version change`. That would record the connection and the summary, and none of the update itself.
+
+**Options:**
+- *Step the workers back first* (recommended): from the controller, run `codeo update --host <worker> --version v1.14.1` for each worker, the macOS one included. Then record `--check` (expected: `would update`, exit 100), the plain `codeo update` (expected: `v1.14.1 → v1.15.0` per worker), and a second `--check` (expected: nothing to change). The step back is itself the `--host <worker>` record. The controller stays on v1.15.0, because v1.14.1 cannot update a pool.
+- *Step back one worker only:* the same, with the macOS worker alone. The other workers record the unchanged path. Less is changed on the pool and less is proven.
+- *Record the unchanged runs only:* no machine is stepped back. The record shows that every worker is reached and reports its version, and nothing more.
+- *Wait for the next release:* record the first real update after #757 or #758 ships. Nothing is stepped back, and this issue stays open until then.
+
+**Answer:**
+
+### Q3 — Are the runs made by a script kept in the repository, or typed by hand?
+
+**Why it matters:** it decides whether this issue changes any file. A script means a new file, a test for it and a changelog entry, all reviewed by `/codeo:qc`. Runs typed by hand mean the plan is a checklist and the branch carries only the dossier.
+
+**Options:**
+- *A script, `tests/update-live.sh`* (recommended): the same idea as `tests/serve-live.sh`. You run one command on the controller, `bash tests/update-live.sh`, with the worker to target as an option. It prints, for each run, the command, its output, and its exit status, with the facts a reader needs beside them: each machine's version before and after, the Bash version, and whether the time limit is kept by `timeout`, `gtimeout` or the Bash watchdog. It writes the whole record to one file, which you read and then post on #759 yourself. It can be run again at any later release. It needs a checkout of this branch on the controller.
+- *By hand:* the plan lists each command, and you paste what each one printed into a comment on #759. No file changes. The exit statuses and the version facts are collected by hand, and the plan first has to ask which shell you type in, because reading an exit status differs between shells.
+
+If you pick the script, say whether the controller (and the Mac, for the macOS run) has a clone of this repository where the branch can be checked out.
+
+**Answer:**
+
+### Q4 — On the Mac, is `timeout` or `gtimeout` installed, and should the time limit be made to fire?
+
+**Why it matters:** the Bash watchdog is used only when neither program is on the `PATH`. If Homebrew's coreutils is installed, an ordinary run on the Mac never reaches the watchdog, and the run would have to hide those programs to record it. Separately, an ordinary run only proves that calls wrapped by the watchdog finish; it does not prove that the watchdog stops a stalled call at 300 seconds.
+
+**Options:**
+- *Record an ordinary run under the watchdog, and do not force the limit* (recommended): the macOS controller run is made with `timeout` and `gtimeout` absent (hidden for that run if they are installed), and the record says which limiter was used. Making a worker stall for 300 seconds needs a deliberately hung SSH session on a real machine, and the limit has no setting to shorten it.
+- *Also force the limit once:* the same, plus one run against a worker whose SSH session is made to hang, to record `timed out after 300 s`. The plan then needs a way to hang it that you are willing to run on that worker.
+
+Please also say whether `timeout` or `gtimeout` is on the Mac's `PATH` today.
+
+**Answer:**
+
+## Notes
+
+- 2026-12-31 — my reading of the scope, for correction at the draft: a failure that #757 or #758 already describes is recorded as seen and linked to that issue, not filed again; every other failure is filed through `/codeo:issue`. The items #745 left unchecked on BusyBox are not part of this run.
+- 2026-12-31 — my call, for correction at the draft: no page under `docs/` changes. A difference between the documentation and what a run shows is a failure, and gets its own issue.
+- 2026-12-31 — every task that runs on the pool will be marked `Runs on: the engineer's host` (the lock's host is `container`).
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-31 — Q1-Q4 raised · cost: codeo 1.15.0 · 2m · fable-5-2 86k in + 758k cached / 6k out · time: model 1m50s · tools 0m02s · network 0m05s · engineer 0m00s · idle 0m00s · wall 1m57s · on macos-arm64
