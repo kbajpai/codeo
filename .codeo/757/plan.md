@@ -22,6 +22,7 @@ The plan is approved and saved to `docs/plans/2026-12-31-update-pool-report-757.
 - *Failed:* the worker is reported `w1: failed: …`, is named in the summary and the run exits 1, although the worker's own `codeo update` exited 0.
 
 **Answer:**
+
 Updated, with its notes shown (engineer, in the conversation, 2026-12-31).
 
 ### Q2 — What does the controller do about a worker that starts on v1.15.0 or older, whose own updater drops these notes under `-q`?
@@ -34,6 +35,7 @@ Updated, with its notes shown (engineer, in the conversation, 2026-12-31).
 - *Send no `-q` to such a worker:* its notes then reach stderr, and the controller shows only its `codeo: note:` lines. It depends on what each release from v1.1.0 on writes to stderr without `-q`, which was not tried on real workers.
 
 **Answer:**
+
 Document it (engineer, in the conversation, 2026-12-31).
 
 ### Q3 — Where does the controller look for `codeo` on a worker?
@@ -45,6 +47,7 @@ Document it (engineer, in the conversation, 2026-12-31).
 - *Login `PATH` only:* exactly what the pool scripts do. A worker with `codeo` only in `~/.local/bin` and not on its login `PATH` then fails with `codeo not found on its PATH`; the pool scripts already fail on such a worker.
 
 **Answer:**
+
 Login `PATH` first, the three directories after it (engineer, in the conversation, 2026-12-31).
 
 ### Q4 — How should this work go with #758, which changes the same files?
@@ -57,6 +60,7 @@ Login `PATH` first, the three directories after it (engineer, in the conversatio
 - *Re-scope:* drop a part of this plan. None of the four tasks can go without leaving an acceptance criterion unmet.
 
 **Answer:**
+Proceed and coordinate (engineer, in the conversation, 2026-12-31).
 
 ## Notes
 
@@ -76,7 +80,7 @@ The engineer accepted the calls above and added: the version read-back in the sa
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4)
 ```
 
 ## Outcome
