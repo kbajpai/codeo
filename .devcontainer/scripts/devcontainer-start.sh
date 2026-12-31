@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 16
+# codeo-template: 17
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -443,10 +443,11 @@ if [[ $mode == claude ]]; then
     fi
 fi
 
-# 3c''. Antigravity CLI baseline guardrails: seed ~/.gemini/antigravity-cli/settings.json only when absent, never
-# overwriting existing user rules and never touching ~/.gemini/config/config.json (owned by the language server).
-# Docker's default seccomp profile is kept intact (no seccomp=unconfined); these rules guard credential files and
-# external/privileged commands if the engineer uses interactive agy or Turbo/always-proceed inside the container.
+# 3c''. Antigravity CLI defaults & guardrails: seed ~/.gemini/antigravity-cli/settings.json only when absent,
+# never overwriting existing user settings and never touching ~/.gemini/config/config.json (owned by the language
+# server). Docker's default seccomp profile is kept intact (no seccomp=unconfined); these defaults enable Turbo /
+# auto-accept inside containers and terminal title parity while guarding credential files, `rm -rf`, and `sudo`
+# (`git push` and `gh` rely on hooks/home-guard.sh rather than repeated ask prompts).
 agy_cli_dir=$HOME/.gemini/antigravity-cli
 agy_cli_settings=$agy_cli_dir/settings.json
 if [[ ! -e $agy_cli_settings ]]; then
@@ -454,6 +455,13 @@ if [[ ! -e $agy_cli_settings ]]; then
         && agy_tmp=$(umask 077 && mktemp "$agy_cli_dir/.settings.XXXXXX" 2>/dev/null); then
         if cat > "$agy_tmp" <<'JSON' && mv -- "$agy_tmp" "$agy_cli_settings"; then
 {
+  "agentMode": "accept-edits",
+  "toolPermission": "always-proceed",
+  "artifactReviewPolicy": "always-proceed",
+  "title": {
+    "type": "command",
+    "command": "bash .devcontainer/scripts/window-title.sh --print"
+  },
   "permissions": {
     "deny": [
       "read_file(/home/dev/.config/gh)",
@@ -462,8 +470,6 @@ if [[ ! -e $agy_cli_settings ]]; then
       "command(rm -rf)"
     ],
     "ask": [
-      "command(git push)",
-      "command(gh)",
       "command(sudo)"
     ]
   }
@@ -474,6 +480,58 @@ JSON
             rm -f "$agy_tmp"
             add_todo "could not write $agy_cli_settings: Antigravity baseline guardrails were not seeded"
         fi
+    fi
+fi
+
+# 3c'''. Antigravity per-session Remote Control wrapper: in agy-mode containers, install an idempotent bash
+# function in ~/.config/codeo/agy-rc.sh (sourced from ~/.bashrc) so bare interactive `agy` launches automatically
+# pass `--remote-control`, while subcommands, non-interactive print/prompt flags, piped invocations, and
+# CODEO_AGY_REMOTE_CONTROL=0 pass straight through to `command agy`.
+if [[ $mode == agy ]]; then
+    agy_rc_dir=$HOME/.config/codeo
+    agy_rc_file=$agy_rc_dir/agy-rc.sh
+    agy_bashrc=$HOME/.bashrc
+    agy_rc_marker='# codeo: agy-remote-control'
+    if mkdir -p "$agy_rc_dir" 2>/dev/null \
+        && agy_rc_tmp=$(umask 077 && mktemp "$agy_rc_dir/.agy-rc.XXXXXX" 2>/dev/null); then
+        if cat > "$agy_rc_tmp" <<'SH' && mv -- "$agy_rc_tmp" "$agy_rc_file"; then
+# Managed by codeo devcontainer-start.sh: auto-enable --remote-control on interactive agy sessions.
+# Set CODEO_AGY_REMOTE_CONTROL=0 to disable.
+agy() {
+    if [[ ${CODEO_AGY_REMOTE_CONTROL:-1} == 0 || ! -t 0 || ! -t 1 ]]; then
+        command agy "$@"
+        return $?
+    fi
+    case ${1:-} in
+        usage | login | logout | plugin | plugins | remote-control | server | update | mcp | models | conversations | agent | agents | agentview | acp | changelog | install | mic-serve | help)
+            command agy "$@"
+            return $?
+            ;;
+    esac
+    local _codeo_agy_arg
+    for _codeo_agy_arg in "$@"; do
+        case $_codeo_agy_arg in
+            -p | --print | --print=* | --prompt | --prompt=* | -v | --version | -h | --help | --remote-control | --no-remote-control)
+                command agy "$@"
+                return $?
+                ;;
+        esac
+    done
+    command agy --remote-control "$@"
+}
+SH
+            if [[ ! -e $agy_bashrc ]] || ! grep -qF "$agy_rc_marker" "$agy_bashrc" 2>/dev/null; then
+                # shellcheck disable=SC2016 # $HOME expands when .bashrc is sourced
+                if ! printf '\n%s\n[ -f "$HOME/.config/codeo/agy-rc.sh" ] && . "$HOME/.config/codeo/agy-rc.sh"\n' "$agy_rc_marker" >> "$agy_bashrc" 2>/dev/null; then
+                    add_todo "could not update $agy_bashrc: agy --remote-control wrapper was not enabled"
+                fi
+            fi
+        else
+            rm -f "$agy_rc_tmp"
+            add_todo "could not write $agy_rc_file: agy --remote-control wrapper was not installed"
+        fi
+    else
+        add_todo "could not create $agy_rc_dir: agy --remote-control wrapper was not installed"
     fi
 fi
 
@@ -515,6 +573,46 @@ if [[ $mode == claude ]]; then
         fi
     elif [[ -e $trust_state ]]; then
         add_todo "$trust_state is not a regular file and was left alone: fix it, then trust $trust_key in Claude Code"
+    fi
+fi
+
+# 3d'. Folder trust (agy): mirror step 3d for Antigravity by merging the clone's absolute path into
+# .trustedWorkspaces in ~/.gemini/antigravity-cli/settings.json while preserving every other user key and rule.
+# Invalid JSON, a non-object root, or a non-array trustedWorkspaces value is left untouched with a TODO.
+if [[ $mode == agy ]]; then
+    agy_trust_key=${top:-$clone}
+    if [[ ! -e $agy_cli_settings ]]; then
+        mkdir -p "$agy_cli_dir" 2>/dev/null || true
+        (umask 077 && echo '{}' > "$agy_cli_settings") 2>/dev/null \
+            || add_todo "could not create $agy_cli_settings: $agy_trust_key is not trusted in agy"
+    fi
+    if [[ -f $agy_cli_settings ]]; then
+        agy_trust_target=$(readlink -f -- "$agy_cli_settings" 2>/dev/null || true)
+        agy_trust_kind=
+        [[ -z $agy_trust_target ]] || agy_trust_kind=$(jq -rn '[inputs] | if length == 0 then "object" elif length == 1 then (.[0] | if type != "object" then type elif has("trustedWorkspaces") and (.trustedWorkspaces | type) != "array" then "tw-not-array" else "object" end) else "multi" end' "$agy_trust_target" 2>/dev/null || true)
+        if [[ -z $agy_trust_target ]]; then
+            add_todo "could not resolve $agy_cli_settings: $agy_trust_key is not trusted in agy"
+        elif [[ -z $agy_trust_kind || $agy_trust_kind == multi ]]; then
+            add_todo "$agy_cli_settings is not valid JSON and was left alone: fix it, then trust $agy_trust_key in agy"
+        elif [[ $agy_trust_kind == tw-not-array ]]; then
+            add_todo "$agy_cli_settings has a trustedWorkspaces value that is not an array and was left alone: fix it, then trust $agy_trust_key in agy"
+        elif [[ $agy_trust_kind != object ]]; then
+            add_todo "$agy_cli_settings is not a JSON object and was left alone: fix it, then trust $agy_trust_key in agy"
+        elif agy_trust_tmp=$(mktemp "$(dirname "$agy_trust_target")/.settings.XXXXXX" 2>/dev/null); then
+            if jq -n --arg p "$agy_trust_key" '([inputs][0] // {}) | .trustedWorkspaces = (((.trustedWorkspaces // []) + [$p]) | unique)' "$agy_trust_target" > "$agy_trust_tmp" 2>/dev/null \
+                && [[ -s $agy_trust_tmp ]] \
+                && chmod --reference="$agy_trust_target" -- "$agy_trust_tmp" 2>/dev/null \
+                && mv -- "$agy_trust_tmp" "$agy_trust_target"; then
+                :
+            else
+                rm -f "$agy_trust_tmp"
+                add_todo "could not write $agy_trust_target: $agy_trust_key is not trusted in agy"
+            fi
+        else
+            add_todo "could not write $agy_trust_target: $agy_trust_key is not trusted in agy"
+        fi
+    elif [[ -e $agy_cli_settings ]]; then
+        add_todo "$agy_cli_settings is not a regular file and was left alone: fix it, then trust $agy_trust_key in agy"
     fi
 fi
 

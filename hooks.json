@@ -22,10 +22,22 @@
         ]
       }
     ],
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "bash \"./hooks/session-title.sh\"",
+        "timeout": 10
+      }
+    ],
     "PreInvocation": [
       {
         "type": "command",
         "command": "bash \"./hooks/live-signal.sh\" beat",
+        "timeout": 10
+      },
+      {
+        "type": "command",
+        "command": "bash \"./hooks/session-title.sh\"",
         "timeout": 10
       }
     ],
