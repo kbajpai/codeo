@@ -13,7 +13,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for full details. Apply these rules on t
   4. `bash scripts/containers.sh --check` (verifies zero drift)
 
 ## 3. Bash 3.2 & macOS/BSD portability
-- Host scripts (`.devcontainer/codeo`, `codeo-container.sh`, `codeo-pool.sh`, `codeo-serve.sh`, `codeo-track.sh`, `codeo-host.sh`, `codeo-worktree.sh`, `scripts/home-launch.sh`, `lib/ui.sh`, `install.sh`) must run on macOS `/bin/bash` (Bash 3.2) and BSD tools:
+- The seven `.devcontainer/` helper scripts checked by `tests/mac-check.sh` (`codeo-serve.sh`, `codeo-pool.sh`, `codeo-container.sh`, `codeo-track.sh`, `codeo-host.sh`, `codeo-worktree.sh`, and `.devcontainer/scripts/home-launch.sh`), plus `lib/ui.sh` and `install.sh`, must run on macOS `/bin/bash` (Bash 3.2) and BSD tools (`.devcontainer/codeo` requires Bash 4.3+ but still runs on BSD tools):
   - Avoid Bash 4+ forms (`declare -A`, `declare -n`, `local -n`, `mapfile`, `readarray`, `coproc`, `${var,,}`, `${var^^}`, `$EPOCHSECONDS`, `$BASHPID`, quoted `[[ =~ "..." ]]`).
   - Avoid GNU-only flags (`sed -i`, `date -d`, `stat -c`, `readlink -f`, `xargs -r`, `grep -P`, `find -printf`, `tail --pid`, bare `sha256sum`); use `tests/portable-helpers.sh` in tests.
   - Never hardcode system directories (`/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`, `/usr/local/bin`, `/opt/homebrew/bin`) in test `PATH` assignments (`tests/system-path.test.sh`); use `system_mirror` from `tests/fixtures/system-mirror.sh` or `tests/fixtures/path-without.sh`.
@@ -23,13 +23,13 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for full details. Apply these rules on t
 - Feed hooks that may exit early via here-strings (`bash "$hook" <<<"$json"`), not pipes.
 
 ## 5. Dossiers, footprints & `qc-verdict`
-- Keep `plan.md`'s `### Footprint` complete: run `bash scripts/overlap.sh --outside <N>` before handing off to `/codeo:qc` (from Round 2 onward, unlisted changed paths fail `qc-verdict.sh`).
+- Keep `plan.md`'s `### Footprint` complete: run `bash scripts/overlap.sh --outside <N>` before handing off to `/codeo:qc` (`scripts/qc-verdict.sh` fails any delivered archive, round >= 1, whose footprint omits a changed path).
 - Run `bash scripts/dossier-check.sh .codeo/<N>` before archiving and `bash scripts/qc-verdict.sh origin/main HEAD` after archiving.
-- Every `## Log` line in every dossier must end with ` · cost: ...` (plus ` · time: ...` on `init`/`plan`/`implement`/`qc`/`close`).
+- Every `## Log` line in every dossier must carry ` · cost: ...` (checked by `dossier-check.sh`), plus ` · time: ...` on clocked `init`/`plan`/`implement`/`qc`/`close` exit lines.
 - Every `qc.md` round lives under `## Outcome` as `### Round <n> ...` and carries a bold `**Verdict: clear**` (or `**Verdict: ...**` / `**Routing: ...**`) span.
 - Record changelog items in `changelog.d/<issue>.md` (never edit `CHANGELOG.md` by hand).
 
 ## 6. Linting, tests & skills inventory
 - Lint shell files with `bash tools/shellcheck.sh` (pinned `shellcheck` 0.11.0; silence deliberate exceptions with `# shellcheck disable=SCnnnn # reason`).
-- If adding, removing, moving, or rewording a `<!-- rule: ... -->` bullet in `docs/skills-inventory.md`, update the fixture with `bash tests/inventory.test.sh --update`.
+- If adding, removing, moving, or rewording a `- [<id>]` rule bullet in `docs/skills-inventory.md` (paired with `<!-- rule: <id> -->` markers in `skills/*/SKILL.md`), update the fixture with `bash tests/inventory.test.sh --update`.
 - During `/codeo:qc`, independent reviewers must **not** run full `bash tests/run.sh` concurrently with QC step 4.
