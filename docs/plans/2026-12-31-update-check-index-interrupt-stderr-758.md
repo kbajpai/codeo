@@ -238,3 +238,127 @@ git commit -m "fix(update): an interrupted run keeps its cleanup errors (#758)"
 ```
 
 **Proof of done:** suite `tests`, `bash tests/run.sh` exits 0 with `all cases passed`; suite `shellcheck`, `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` exits 0; suite `containers`, `bash scripts/containers.sh --check` exits 0. While working, `bash tests/codeo-command-update-3.test.sh` prints `all cases passed`. The `mac` suite (`bash tests/mac-check.sh`) runs on a macOS runner, not in this container; `/codeo:qc` reads its result from CI.
+
+## Round 2 (after QC round 1)
+
+Tasks 1-2 are built (`90046786`..`bd9072f6`); only Task 3 remains. Where this section and an earlier one differ, this section holds.
+
+**What QC found** (`.codeo/758/qc.md` round 1): both criteria are met, but the kept descriptor is inherited by every process the run starts. One that outlives the run (git's detached maintenance after a home sync, say) holds the caller's stderr pipe, so `codeo update 2>&1 | tee log` waits for it (F1, blocking). And the new sentence in `docs/updating.md` overclaims for a worker on an older release (F2).
+
+**Changed decision.** Round 1 said of the descriptor: "They are all stopped before the run exits." That holds only for the worker call's own jobs. The descriptor now exists only while worker calls are made, and the worker call's job closes its own copy:
+
+```mermaid
+sequenceDiagram
+    participant R as codeo update (run's shell)
+    participant H as home sync, plugin update
+    participant J as worker call (ssh job)
+    R->>H: runs with no kept descriptor
+    R->>R: upd_err_keep (before the first worker call)
+    R->>J: upd_remote … 2>/dev/null
+    J->>J: closes its copy, then exec ssh
+    Note over R: INT/TERM here: upd_cleanup restores stderr, as in round 1
+    R->>R: upd_err_drop (after the last worker call)
+```
+
+- **Chosen:** open the descriptor in `upd_workers` and around the hint's probe loop, close it after, and close the job's copy in `upd_remote_job`. Tried in a scratch script of this shape (bash 5.3): a lingering child started before the window and one left by the call both let a piped stderr end at once (107 ms against 3007 ms when the job keeps its copy), and an interrupted call still prints its cleanup error with exit 143.
+- **Rejected:** keeping the run-wide descriptor and closing it on the home-sync and plugin calls. Any later child that can linger would need the same care; the reviewer asked for a narrower window, not a list.
+- **Rejected:** opening it inside `upd_remote`. The caller's `2>/dev/null` is already in effect there, so it would save `/dev/null`.
+- **Consequence:** the poll's 0.1 s sleeps still inherit the descriptor; they end with the call. A cleanup error from an exit outside the worker calls is under no redirect and needs no restore.
+
+**Changed constraints:**
+- `tests/run.sh` fails in this container on `tests/agy-spike-fixtures.test.sh` (the F29 case), on `origin/main` too. The proof below is "no other file fails", not "exits 0".
+- Keep to the named lines: #757 edits `upd_remote`'s command line and `tests/codeo-command-update-3.test.sh` (answered: proceed and coordinate).
+- Documentation moved: `docs/updating.md` (the same paragraph as Task 1).
+
+**Review focus (added):**
+- A normal run, not only an interrupted one, with stderr on a pipe and a process left behind by the home sync, and by `ssh` itself (a `ControlPersist` master would do this).
+- Round 1's cases still hold unchanged: the cleanup error after INT or TERM in all five kinds of call, and a run started with stderr closed.
+
+### Task 3: The kept stderr exists only during worker calls
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo` (`upd_cleanup`'s comment, new `upd_err_keep` and `upd_err_drop` below it, `upd_remote_job`, `upd_workers`, `upd_drift_summary`'s probe loop, `upd_host_run`, `cmd_update`)
+- Modify: `.devcontainer/codeo`, `templates/containers.manifest` (by `containers.sh --stamp` and `--force`)
+- Modify: `tests/codeo-command-update-3.test.sh` (one new case; two small changes to `t_interrupt_shows_a_cleanup_error`)
+- Modify: `docs/updating.md`, `changelog.d/758.md`
+
+**Interfaces:**
+- Consumes: `upd_err_fd` (round 1): `""` or an open descriptor on the run's stderr; `upd_cleanup` restores from it when set.
+- Produces: `upd_err_keep` — no arguments; opens `upd_err_fd` when it is empty and stderr is open (`if true >&2; then exec {upd_err_fd}>&2; fi`), else does nothing. `upd_err_drop` — no arguments; closes `upd_err_fd` when set and empties it. Both return 0 always.
+
+- [ ] **Step 1: Write the failing test** `t_no_child_holds_stderr_after_the_run` in `tests/codeo-command-update-3.test.sh`, after `t_closed_stderr_does_not_stop_the_run`, and add it to `cases=( )` after that name.
+
+Two iterations, `from` in `sync ssh`, each a plain `cm_run update` (not `start_group`) on a controller:
+
+- `pool_setup "$current-$from"`, then `cm_tmp="$cm_dir/tmp"; mkdir -p "$cm_tmp"`.
+- The run wrapper sends stderr through a pipe with an end marker, as the `pipe` iteration of `t_interrupt_shows_a_cleanup_error` does: `exec "${BASH}" "$cm_dir/inst/codeo" "$@" 2> >(cat >"$cm_dir/piped_err"; : >"$cm_dir/piped_end")`.
+- `sync`: a home checkout whose sync leaves a process behind. `mkdir -p "$cm_dir/clone/.devcontainer/scripts"` and a `home-sync.sh` there that runs `sleep 20 </dev/null >/dev/null 2>&1 &`, appends `$!` to `$cm_dir/linger_pids`, and prints nothing; run with `CODEO_HOME_CLONE="$cm_dir/clone"`.
+- `ssh`: an `ssh` that leaves a process behind. Move `$cm_dir/bin/ssh` to `$cm_dir/bin/ssh.real` and write a wrapper that starts the same `sleep 20` (redirected the same way), appends its pid to `linger_pids`, then `exec`s `ssh.real` with its arguments. No `CODEO_HOME_CLONE`.
+- After `cm_run` returns, assert, in this order:
+
+```bash
+[[ "$cm_status" == 0 ]] || fail "$from: exit $cm_status: $cm_out"
+[[ -s "$cm_dir/linger_pids" ]] || fail "$from: nothing was left behind"
+i=0
+while [[ ! -e "$cm_dir/piped_end" ]] && ((i < 30)); do
+    sleep 0.1
+    i=$((i + 1))
+done
+[[ -e "$cm_dir/piped_end" ]] || fail "$from: a process left behind holds the stderr pipe"
+kill -0 "$(tail -n 1 "$cm_dir/linger_pids")" 2>/dev/null || fail "$from: the process left behind had already ended"
+[[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "$from: versions: $(worker_versions)"
+```
+
+- Then kill every pid in `linger_pids` (`kill "$pid" 2>/dev/null || true`), and end the case with `cm_tmp=""`.
+
+In `t_interrupt_shows_a_cleanup_error`, two changes and no other:
+- end the case with `cm_tmp=""` (it leaves `TMPDIR` set for every later case);
+- in the `pipe` iteration only, retry the leftover check for up to 1 s before failing (the `>(…)` subshell that writes `piped_end` is in the run's process group and may not have been reaped yet): loop `left=$(ps … )` every 0.1 s until it is empty or 10 tries have passed, then the same `fail`.
+
+- [ ] **Step 2: Run it and see it fail**
+
+Run: `bash tests/codeo-command-update-3.test.sh`
+Expected: exit 1 with `FAIL t_no_child_holds_stderr_after_the_run: sync: a process left behind holds the stderr pipe` and the same line for `ssh`; no other `FAIL` line.
+
+- [ ] **Step 3: Narrow the descriptor** in `templates/containers/.devcontainer/codeo`
+
+- Below `upd_cleanup`, add `upd_err_keep` and `upd_err_drop` as the Interfaces block gives them, with one comment above the pair: `upd_err_keep / upd_err_drop: open and close upd_err_fd around the worker calls. It is not kept for the whole run: a process that outlives the run (git's detached maintenance after a home sync, an ssh control master) would hold the caller's stderr pipe open through it.`
+- In the comment above `upd_tmp`, replace the sentence about a run that starts with stderr closed by: `It is open only between upd_err_keep and upd_err_drop, and stays empty when the run has no stderr.`
+- `cmd_update` and `upd_host_run`: delete the line `if true >&2; then exec {upd_err_fd}>&2; fi` from each.
+- `upd_workers`: `upd_err_keep` as its first command after the `local` lines; `upd_err_drop` directly after the loop's `done <<<"$2"`.
+- `upd_drift_summary`, the hint's probe loop (the `while read -r wname wuser waddr wport` that calls `upd_remote … "$UPD_PROBE_LIMIT"`): `upd_err_keep` directly before the `while`, `upd_err_drop` directly after its `done <<<"$entries"`.
+- `upd_remote_job`: its first line becomes `[[ -z "$upd_err_fd" ]] || exec {upd_err_fd}>&-`, and its header comment gains: `It closes its copy of upd_err_fd first, so that neither the command nor anything it leaves behind holds the run's stderr.`
+- `upd_cleanup`, `upd_remote` and `upd_remote_stop` do not change.
+
+- [ ] **Step 4: Sync the copies**
+
+Run: `bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check`
+Expected: the last command exits 0 and reports no drift.
+
+- [ ] **Step 5: Run the tests and see them pass**
+
+Run: `bash tests/codeo-command-update-3.test.sh`
+Expected: `all cases passed`, exit 0: the new case, and `t_interrupt_shows_a_cleanup_error`, `t_closed_stderr_does_not_stop_the_run`, `t_signal_stops_the_worker_call_at_once` and `t_watchdog_leaves_nothing_after_a_normal_run` with their assertions unchanged.
+
+- [ ] **Step 6: Documentation**
+
+- `docs/updating.md`, the paragraph that starts ``` `codeo update --check` checks the workers too ```: replace the sentence `No git index is refreshed, on the host or in a home container: every git status it runs takes no optional lock.` with: `The check refreshes no git index on the machine it runs on, on the host or in its home container: every git status it runs takes no optional lock. Each worker runs its own installed codeo, so a worker on v1.15.0 or older may still refresh the index of its home container's checkout.` (`codeo` in code formatting, as elsewhere on the page.)
+- `changelog.d/758.md`: no new bullet; the two there still describe the change.
+
+- [ ] **Step 7: Lint, full run and commit**
+
+Run: `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh`
+Expected: exit 0, no finding.
+
+Run: `bash tests/run.sh` (long; in the background, output to a log file)
+Expected: its last line is `failed: agy-spike-fixtures.test.sh` and no other file is named; or `all cases passed` if that case has been fixed on the base branch.
+
+Run: `ls -d /tmp/codeo-host.* /tmp/codeo-check.*` after the test run
+Expected: no such directory left by this run.
+
+```bash
+git add templates/containers/.devcontainer/codeo templates/containers.manifest .devcontainer/codeo tests/codeo-command-update-3.test.sh docs/updating.md
+git commit -m "fix(update): keep stderr for cleanup only during worker calls (#758)"
+```
+
+**Proof of done:** suite `tests`, `bash tests/run.sh`: no file fails other than `agy-spike-fixtures.test.sh` (F29, failing on `origin/main`); suite `shellcheck`, `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` exits 0; suite `containers`, `bash scripts/containers.sh --check` exits 0. While working, `bash tests/codeo-command-update-3.test.sh` prints `all cases passed`.
