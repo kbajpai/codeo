@@ -855,6 +855,67 @@ t_signal_stops_the_worker_call_at_once() {
     done
 }
 
+# bash 4.3 and 4.4 lose a signal sent to a job that has not yet reset the run's traps, and any child can be slow or
+# deaf to one. A TERM sent once would leave the run waiting, with INT and TERM ignored. No bash does this on demand,
+# so the miss is made: in an installed copy the run is signalled just before the job starts and the job consumes one
+# TERM ("fork"), ssh consumes one ("once") or all of them ("deaf"), and the watchdog's sleep consumes one ("sleep").
+t_a_missed_signal_still_stops_the_run() {
+    local limiter miss i left real_sleep
+    real_sleep=$(command -v sleep)
+    for limiter in watchdog timeout; do
+        [[ "$limiter" != timeout ]] || command -v timeout >/dev/null 2>&1 || continue
+        for miss in fork once deaf sleep; do
+            [[ "$miss" != sleep || "$limiter" == watchdog ]] || continue
+            pool_setup "$current-$limiter-$miss"
+            limit_workers "$own_limit"
+            # ps lists what a job that will not end has started.
+            ln -s "$(command -v ps)" "$cm_dir/bin/ps"
+            [[ "$limiter" != timeout ]] || ln -s "$(command -v timeout)" "$cm_dir/bin/timeout"
+            printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\nexec "${BASH}" "%s/inst/codeo" "$@"\n' "$cm_dir" "$cm_dir" >"$cm_dir/run"
+            cm_script="$cm_dir/run"
+            : >"$cm_dir/stall_10.0.0.2"
+            case "$miss" in
+                fork)
+                    awk -v d="$cm_dir" '
+                        /^    upd_remote_job \$\{limit/ { print "    kill -TERM $$" }
+                        /^    \[\[ -z "\$sig" \]\] \|\| upd_remote_stop/ { print "    sleep 0.2" }
+                        { print }
+                        /^upd_remote_job\(\) \{$/ { print "    trap : TERM; : >\"" d "/stall_pids\"; sleep 0.5; trap - TERM" }
+                    ' "$cm_dir/inst/codeo" >"$cm_dir/missing"
+                    cp "$cm_dir/missing" "$cm_dir/inst/codeo"
+                    [[ "$(grep -cE '^    (kill -TERM \$\$|sleep 0\.2$|trap : TERM; )' "$cm_dir/inst/codeo")" == 3 ]] || fail "$miss: not injected"
+                    ;;
+                once) sed 's/^    exec sleep 60$/    trap "trap - TERM" TERM; for ((i = 0; i < 600; i++)); do sleep 0.1; done/' "$cm_dir/bin/ssh" >"$cm_dir/ssh" ;;
+                deaf) sed 's/^    exec sleep 60$/    trap "" TERM; exec sleep 60/' "$cm_dir/bin/ssh" >"$cm_dir/ssh" ;;
+                sleep)
+                    printf '#!/bin/bash\nif [[ "$1" == %s ]]; then trap : TERM; "%s" 3; trap - TERM; fi\nexec "%s" "$@"\n' \
+                        "$own_limit" "$real_sleep" "$real_sleep" >"$cm_dir/bin/sleep"
+                    chmod +x "$cm_dir/bin/sleep"
+                    ;;
+            esac
+            if [[ "$miss" == once || "$miss" == deaf ]]; then
+                cp "$cm_dir/ssh" "$cm_dir/bin/ssh"
+                ! grep -q '^    exec sleep 60$' "$cm_dir/bin/ssh" || fail "$miss: the stub was not changed"
+            fi
+            start_group update
+            i=0
+            while [[ ! -e "$cm_dir/stall_pids" ]] && ((i < 200)); do
+                sleep 0.1
+                i=$((i + 1))
+            done
+            if [[ "$miss" != fork ]]; then
+                sleep 0.3
+                kill -TERM "$(cat "$cm_dir/codeo_pid")"
+            fi
+            wait_group 15
+            [[ "$cm_status" == 143 ]] || fail "$limiter $miss: exit $cm_status, want 143: $cm_err"
+            left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+            [[ -z "$left" ]] || fail "$limiter $miss: left behind: $left"
+            kill -KILL -- "-$run_pid" 2>/dev/null || true
+        done
+    done
+}
+
 t_timeout_without_foreground_still_limits_a_worker() {
     pool_setup "$current"
     limit_workers 1
@@ -930,6 +991,7 @@ cases=(
     t_watchdog_leaves_nothing_after_a_normal_run
     t_interrupt_stops_the_worker_call_and_its_watchdog
     t_signal_stops_the_worker_call_at_once
+    t_a_missed_signal_still_stops_the_run
     t_timeout_without_foreground_still_limits_a_worker
     t_hint_probe_has_a_short_limit
     t_worker_errors_lose_nested_c1_characters

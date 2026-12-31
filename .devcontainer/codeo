@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 311
+# codeo-template: 319
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5900,27 +5900,70 @@ upd_bad_fail() {
     upd_workers_failed=1
 }
 
+# upd_job_tree <pid>: print <pid> and the pids of its descendants on one line; fail when ps cannot list them.
+upd_job_tree() {
+    local all pid ppid tree=" $1 " grew=1
+    all=$(ps -A -o pid=,ppid= 2>/dev/null) || return 1
+    while ((grew)); do
+        grew=0
+        while read -r pid ppid; do
+            [[ -n "$ppid" && "$tree" == *" $ppid "* && "$tree" != *" $pid "* ]] || continue
+            tree+="$pid "
+            grew=1
+        done <<<"$all"
+    done
+    printf '%s' "$tree"
+}
+
+# upd_stop_job <pid>: end a background job of this shell and wait for it. One TERM is not enough: bash 4.3 and 4.4
+# discard one that reaches a job before it has reset this shell's traps, so it is repeated until the job is gone. After
+# 1 s it goes to the job's descendants too (a timeout that is past passing it on), and after 5 s KILL goes to all of
+# them at once, so that none is left without its parent; where ps cannot list them there is no KILL, for that reason.
+upd_stop_job() {
+    local n=0 sig=TERM all
+    local -a tree=()
+    kill "$1" 2>/dev/null || true
+    while kill -0 "$1" 2>/dev/null; do
+        sleep 0.2
+        n=$((n + 1))
+        if ((n < 5)); then
+            kill "$1" 2>/dev/null || true
+        elif ((n % 5 == 0)); then
+            ((n < 25)) || sig=KILL
+            if all=$(upd_job_tree "$1"); then
+                read -r -a tree <<<"$all"
+                kill -s "$sig" "${tree[@]}" 2>/dev/null || true
+            else
+                kill "$1" 2>/dev/null || true
+            fi
+        fi
+    done
+    wait "$1" 2>/dev/null || true
+}
+
 # upd_bounded <seconds> <command...>: run the command and return its status, or 124 when it ran past the limit and
-# was stopped; on INT or TERM stop it and return 130 or 143. For a host with neither timeout nor gtimeout (macOS);
+# was stopped; on TERM stop it and return 143. For a host with neither timeout nor gtimeout (macOS);
 # the watchdog is that of bounded in codeo-pool.sh. It is run only as a background job, so its traps and its exit are
 # its own, and it ends only when the command, the watchdog and the watchdog's sleep have. Its body is not a ( )
 # subshell, which could put a second process between the caller's kill and these traps.
 upd_bounded() {
-    local secs pid wd sig fired rc
+    local secs pid wd sig fired rc n
     secs=$1
     shift
     trap - EXIT
     pid="" wd="" sig="" fired="" rc=0
+    # Ctrl-C is the run's to act on, and it sends TERM. SIGINT is ignored by name, as the wait builtin takes it
+    # otherwise, even in a background job, and would end this shell and leave the command running.
+    trap '' INT
     # A signal that arrives before both pids are known is acted on once they are.
-    trap 'sig=130' INT
     trap 'sig=143' TERM
-    # A background command ignores Ctrl-C, so the traps below have to stop it.
+    # The command ignores Ctrl-C too, so the trap below has to stop it.
     "$@" &
     pid=$!
     # The watchdog is a fresh bash, not a fork of this script, and it is signalled only once it has said it is up (its
     # pid, on fd 9); it says "fired" before it kills. "kill $!" reaches the sleep from the moment there is one.
     exec 9< <("${BASH:-bash}" -c '
-        trap "kill \$! 2>/dev/null; exit 1" INT TERM
+        trap "while kill \$! 2>/dev/null; do sleep 0.1; done; exit 1" INT TERM
         sleep "$1" &
         echo "$$"
         wait "$!" || exit 1
@@ -5928,19 +5971,17 @@ upd_bounded() {
         kill "$2" 2>/dev/null
         exit 0
     ' watchdog "$secs" "$pid" 2>/dev/null)
-    # Read again when a signal cut the first read short.
-    read -r wd <&9 || read -r wd <&9 || true
+    # Read again when a signal, which upd_stop_job repeats, cut the read short.
+    for ((n = 0; n < 50; n++)); do ! read -r wd <&9 || break; done
     # upd_bounded_end <status>: stop the command and the watchdog, wait for both and the sleep, and exit.
     upd_bounded_end() {
         trap '' INT TERM
-        kill "$pid" 2>/dev/null || true
+        upd_stop_job "$pid"
         [[ -z "$wd" ]] || kill "$wd" 2>/dev/null || true
-        wait "$pid" 2>/dev/null || true
         # The end of the file is the watchdog and its sleep both gone.
         while read -r fired <&9; do :; done
         exit "$1"
     }
-    trap 'upd_bounded_end 130' INT
     trap 'upd_bounded_end 143' TERM
     [[ -z "$sig" ]] || upd_bounded_end "$sig"
     wait "$pid" 2>/dev/null || rc=$?
@@ -5950,20 +5991,23 @@ upd_bounded() {
     exit "$rc"
 }
 
-# upd_remote_job <command...>: what upd_remote runs in the background. bash has such a job ignore Ctrl-C, so SIGINT
-# and SIGQUIT get their defaults back first: they reach ssh and timeout as they would in the foreground. An external
-# command replaces the job's shell, so that a kill of the job reaches it.
+# upd_remote_job <command...>: what upd_remote runs in the background. bash has such a job ignore Ctrl-C, so for an
+# external command SIGINT and SIGQUIT get their defaults back first: they reach ssh and timeout as they would in the
+# foreground, and it replaces the job's shell, so that a kill of the job reaches it. upd_bounded keeps them ignored and
+# is stopped by the run's TERM alone: bash 3.2 can crash in a job that takes Ctrl-C itself, leaving ssh running.
 upd_remote_job() {
-    trap - INT QUIT
     [[ "$1" != upd_bounded ]] || "$@"
+    trap - INT QUIT
     exec "$@"
 }
 
-# upd_remote_stop <pid> <status>: stop the worker call upd_remote waits for, wait until it has ended and exit.
+# upd_remote_stop <pid> <status>: stop the worker call upd_remote waits for, wait until it and the poll's sleep have
+# ended and exit. The sleep is read from $!, which names it even when the signal came before upd_remote could note it.
 upd_remote_stop() {
+    local nap=$!
     trap '' INT TERM
-    kill "$1" 2>/dev/null || true
-    wait "$1" 2>/dev/null || true
+    upd_stop_job "$1"
+    [[ "$nap" == "$1" ]] || wait "$nap" 2>/dev/null || true
     exit "$2"
 }
 
@@ -5973,10 +6017,11 @@ upd_remote_stop() {
 # quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
 # --foreground so that it signals ssh alone, by a timeout without that option (BusyBox), else by upd_bounded.
 #
-# The call is a background job that is waited for, because bash answers a signal during wait at once, but during a
-# foreground command or a $(...) only when that ends: call it from the run's own shell, never inside $(...). On INT or
-# TERM the call is stopped and the run exits 130 or 143; on return they are trapped as cmd_update and upd_host_run
-# trap them.
+# The call is a background job, because bash holds a trap back while a foreground command or a $(...) runs: call it
+# from the run's own shell, never inside $(...). The job is polled rather than waited for, as a signal that arrives just
+# as bash starts to wait can go unnoticed until the job ends; the poll's sleep is a background job too, as bash can
+# drop a Ctrl-C that arrives while it runs a foreground command. On INT or TERM the call is stopped and the run exits
+# 130 or 143; on return they are trapped as cmd_update and upd_host_run trap them.
 upd_remote() {
     local rc=0 began=$SECONDS busybox="" pid="" sig=""
     local -a limit=()
@@ -6003,7 +6048,13 @@ upd_remote() {
     trap 'upd_remote_stop "$pid" 143' TERM
     [[ -z "$sig" ]] || upd_remote_stop "$pid" "$sig"
     # 2>/dev/null drops bash's message about a job that a signal ended.
-    wait "$pid" 2>/dev/null || rc=$?
+    {
+        while kill -0 "$pid"; do
+            sleep 0.1 &
+            wait "$!" || true
+        done
+        wait "$pid" || rc=$?
+    } 2>/dev/null
     trap 'exit 130' INT
     trap 'exit 143' TERM
     # BusyBox's timeout returns the status of the command it stopped, not 124: 143, or 255 from an ssh that caught TERM.
