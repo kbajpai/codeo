@@ -48,6 +48,10 @@ setup() {
 new=${STUB_NEW:-1.15.0}
 if [[ "$*" == --version ]]; then echo "codeo $new"; exit 0; fi
 echo "codeo $*" >>"$STUB_DIR/calls"
+echo "${CODEO_SERVE_HOME:-}" >>"$STUB_DIR/homes"
+for f in serve.conf pool.conf; do [[ ! -f "${CODEO_SERVE_HOME:-}/$f" ]] || cat "$CODEO_SERVE_HOME/$f" >"$STUB_DIR/seen.$f"; done
+{ command -v timeout; command -v gtimeout; } >>"$STUB_DIR/limits"
+command -v ssh >"$STUB_DIR/ssh.path"
 echo "out: $*"
 echo "err: $*" >&2
 if [[ -n "${STUB_FAIL:-}" && "$*" == $STUB_FAIL ]]; then exit 1; fi
@@ -309,6 +313,130 @@ t_out_names_the_log_and_no_environment_is_logged() {
     lacks sekret-token
 }
 
+# pool_live [VAR=value ...] -- [<args>...]: live with two --pool workers and a private TMPDIR; the pool.conf of
+# the real serve home lists another worker, which must not be used.
+pool_setup() {
+    setup "$1"
+    mkdir -p "$dir/tmp"
+    printf 'other dev other.lan\n' >"$dir/serve/pool.conf"
+    echo 1.15.0 >"$dir/state/spark"
+    echo 1.15.0 >"$dir/state/mac"
+}
+pool_args=(--from v1.14.1 --pool spark=dev@spark.lan --pool mac=me@mac.lan:2222)
+want_tmp_empty() { [[ -z "$(ls -A "$dir/tmp")" ]] || fail "left in TMPDIR: $(ls -A "$dir/tmp")"; }
+
+t_pool_builds_a_temporary_serve_home() {
+    pool_setup pool
+    local before
+    before=$(<"$dir/serve/pool.conf")
+    live "TMPDIR=$dir/tmp" -- "${pool_args[@]}"
+    want_rc 0
+    want_calls "$(step spark)" "$(step mac)" 'codeo update --check' 'codeo update' 'codeo update --check'
+    [[ "$(<"$dir/seen.serve.conf")" == role=controller ]] || fail "serve.conf: $(<"$dir/seen.serve.conf")"
+    [[ "$(<"$dir/seen.pool.conf")" == $'spark dev spark.lan 22\nmac me mac.lan 2222' ]] ||
+        fail "pool.conf: $(<"$dir/seen.pool.conf")"
+    grep -q "^$dir/tmp/" "$dir/homes" || fail "codeo saw no temporary home: $(<"$dir/homes")"
+    if grep -qvF "$dir/tmp/" "$dir/homes"; then fail "a call used another home: $(<"$dir/homes")"; fi
+    grep -qF -- '-p 2222 -- me@mac.lan' "$dir/sshcalls" || fail "ssh: $(<"$dir/sshcalls")"
+    [[ "$(<"$dir/serve/pool.conf")" == "$before" && ! -e "$dir/serve/serve.conf" ]] || fail 'the real serve home changed'
+    want_tmp_empty
+}
+
+t_pool_home_is_removed_after_the_restore() {
+    pool_setup poolint
+    live "TMPDIR=$dir/tmp" STUB_SIGNAL=INT "STUB_SIGNAL_AT=update --host spark *" -- "${pool_args[@]}"
+    want_rc 130
+    want_calls "$(step spark)" 'codeo update'
+    has 'restored'
+    [[ "$(tail -n1 "$dir/homes")" == "$dir/tmp/"* ]] || fail "restore home: $(<"$dir/homes")"
+    [[ "$(<"$dir/seen.pool.conf")" == *'mac me mac.lan 2222'* ]] || fail 'the restore saw no pool.conf'
+    want_tmp_empty
+}
+
+# The printed command is run after the script has removed its temporary home.
+t_pool_restore_command_works_after_removal() {
+    pool_setup poolfail
+    live "TMPDIR=$dir/tmp" STUB_FAIL=update -- "${pool_args[@]}"
+    want_rc 1
+    want_tmp_empty
+    has 'restore failed'
+    local cmd
+    cmd=$(sed -n 's/^FAIL restore: .*; run: //p' <<<"$log")
+    [[ -n "$cmd" ]] || fail "no restore command: $log"
+    rm -f "$dir/seen.serve.conf" "$dir/seen.pool.conf"
+    : >"$dir/calls"
+    env -i PATH="$dir/bin:$mirror" HOME="$dir" TMPDIR="$dir/tmp" STUB_DIR="$dir" "$bash_abs" -c "$cmd" >/dev/null 2>&1 ||
+        fail "the restore command failed: $cmd"
+    want_calls 'codeo update'
+    [[ "$(<"$dir/seen.serve.conf")" == role=controller ]] || fail 'restore command: no serve.conf'
+    [[ "$(<"$dir/seen.pool.conf")" == $'spark dev spark.lan 22\nmac me mac.lan 2222' ]] ||
+        fail "restore command pool.conf: $(<"$dir/seen.pool.conf")"
+}
+
+t_bad_pool_options_run_nothing() {
+    pool_setup badpool
+    local a
+    local -a args
+    for a in '--pool' '--pool spark' '--pool spark=spark.lan' '--pool local=dev@a.lan' '--pool Bad=dev@a.lan' \
+        '--pool a=dev@-x' '--pool a=dev@a.lan:abc' '--pool a=dev@a.lan:70000' '--pool a=dev@a.lan --pool a=dev@b.lan'; do
+        read -r -a args <<<"$a"
+        live "TMPDIR=$dir/tmp" -- --from v1.14.1 "${args[@]}"
+        want_rc 2
+        [[ -z "$(<"$dir/calls")" && ! -e "$dir/sshcalls" ]] || fail "'$a' ran something"
+        want_tmp_empty
+    done
+    live "TMPDIR=$dir/tmp" -- --from v1.14.1 --pool a=dev@a.lan --out /nonexistent/x.log
+    want_rc 2
+    want_tmp_empty
+}
+
+t_log_names_bash_and_time_limit() {
+    setup limits spark
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$dir/bin/timeout"
+    chmod +x "$dir/bin/timeout"
+    live -- --from v1.14.1
+    has "bash: $BASH_VERSION"
+    has 'time limit: timeout --foreground'
+    printf '#!/usr/bin/env bash\nexit 1\n' >"$dir/bin/timeout"
+    cp "$dir/bin/timeout" "$dir/bin/gtimeout"
+    echo 1.15.0 >"$dir/state/spark"
+    live -- --from v1.14.1
+    has 'time limit: gtimeout --foreground'
+}
+
+t_no_timeout_masks_both() {
+    setup mask spark
+    mkdir -p "$dir/tmp"
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$dir/bin/timeout"
+    cp "$dir/bin/timeout" "$dir/bin/gtimeout"
+    chmod +x "$dir/bin/timeout" "$dir/bin/gtimeout"
+    live "TMPDIR=$dir/tmp" -- --from v1.14.1 --no-timeout
+    want_rc 0
+    want_calls "$(step spark)" 'codeo update --check' 'codeo update' 'codeo update --check'
+    [[ -z "$(<"$dir/limits")" ]] || fail "codeo could find: $(<"$dir/limits")"
+    [[ "$(<"$dir/ssh.path")" -ef "$dir/bin/ssh" || "$(<"$dir/ssh.path")" == "$dir/tmp/"*/ssh ]] ||
+        fail "ssh: $(<"$dir/ssh.path")"
+    has "bash: $BASH_VERSION"
+    has "time limit: codeo's bash watchdog"
+    lacks 'FAIL '
+    want_tmp_empty
+}
+
+# A BASH_ENV file puts gtimeout back on the PATH of every bash, codeo's included.
+t_no_timeout_still_found_changes_nothing() {
+    setup stillfound spark
+    mkdir -p "$dir/extra" "$dir/tmp"
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$dir/extra/gtimeout"
+    chmod +x "$dir/extra/gtimeout"
+    echo "PATH=\$PATH:$dir/extra" >"$dir/benv"
+    live "TMPDIR=$dir/tmp" "BASH_ENV=$dir/benv" -- --from v1.14.1 --no-timeout
+    want_rc 1
+    has 'FAIL --no-timeout'
+    has "$dir/extra/gtimeout"
+    [[ -z "$(<"$dir/calls")" && ! -e "$dir/sshcalls" ]] || fail "ran: $(<"$dir/calls")"
+    want_tmp_empty
+}
+
 cases=(
     t_clean_run_calls_in_order_and_logs
     t_ssh_uses_the_options_codeo_uses
@@ -328,6 +456,13 @@ cases=(
     t_invalid_pool_line_fails
     t_pool_conf_is_found_as_codeo_finds_it
     t_out_names_the_log_and_no_environment_is_logged
+    t_pool_builds_a_temporary_serve_home
+    t_pool_home_is_removed_after_the_restore
+    t_pool_restore_command_works_after_removal
+    t_bad_pool_options_run_nothing
+    t_log_names_bash_and_time_limit
+    t_no_timeout_masks_both
+    t_no_timeout_still_found_changes_nothing
 )
 
 for current in "${cases[@]}"; do

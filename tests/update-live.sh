@@ -3,11 +3,19 @@
 # Not part of tests/run.sh (the name is not *.test.sh). It steps every worker of pool.conf back to an older
 # release, then brings the pool forward with a plain `codeo update`, so it changes real machines.
 #
-# Needs: a pool controller with `codeo` on PATH (or CODEO_BIN), ssh, and the workers in pool.conf.
+# Needs: a pool controller with `codeo` on PATH (or CODEO_BIN), ssh, and the workers in pool.conf; or, with
+# --pool, any host with those that can ssh to the workers.
 #
-#   bash tests/update-live.sh --from <tag> [--out <file>]
+#   bash tests/update-live.sh --from <tag> [--out <file>] [--pool <worker>]... [--no-timeout]
 #       --from <tag>   the release to step the workers back to, like v1.14.1 (required)
 #       --out <file>   the log (default: update-live.log); it is printed too
+#       --pool <name>=<user>@<address>[:<port>]
+#                      a worker (repeatable). The run then acts as the controller of these workers alone: codeo
+#                      gets a temporary CODEO_SERVE_HOME holding role=controller and them, removed after any
+#                      restore; the real serve.conf and pool.conf are neither read nor written
+#       --no-timeout   run codeo with a PATH holding neither timeout nor gtimeout, so that it keeps the worker
+#                      time limit with its own bash watchdog; a FAIL, with no worker changed, if either is
+#                      still found
 #       -h, --help     print this help and exit 0
 #
 # The calls, in order: `codeo update --host <worker> --version <tag>` for each worker, `codeo update --check`
@@ -16,6 +24,7 @@
 # A failing worker does not stop the others. From the first step back until a plain `codeo update` succeeds, any
 # exit (Ctrl-C, SIGTERM and SIGHUP included) runs `codeo update`; if that fails too, the log gives the command.
 # The command is also logged before the step back, for a run killed outright, and after a failed final check.
+# The log names the Bash codeo runs with and the time limit codeo keeps on a worker call.
 #
 # The log holds host names and user names: read it before posting it anywhere.
 #
@@ -31,7 +40,7 @@ set -euo pipefail
 usage() {
     {
         [[ $# -eq 0 ]] || echo "update-live.sh: $1"
-        echo 'usage: update-live.sh --from <tag> [--out <file>]'
+        echo 'usage: update-live.sh --from <tag> [--out <file>] [--pool <name>=<user>@<address>[:<port>]]... [--no-timeout]'
         echo "Try 'update-live.sh --help' for more information."
     } >&2
     exit 2
@@ -42,8 +51,32 @@ help_text() {
     sed -n '2,/^set -euo pipefail/p' "${BASH_SOURCE[0]}" | grep '^#' | sed 's/^# \{0,1\}//'
 }
 
+# valid_worker <name> <user> <address> <port>: the checks of upd_pool_entries in .devcontainer/codeo.
+valid_worker() {
+    [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ && "$1" != local ]] &&
+        [[ "$2" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] &&
+        [[ "$3" =~ ^[A-Za-z0-9._:-]+$ && "$3" != -* ]] &&
+        [[ "$4" =~ ^[1-9][0-9]{0,4}$ ]] && ((10#$4 <= 65535))
+}
+
+# add_pool <name>=<user>@<address>[:<port>]: add one --pool worker to pool. An address holding more than one
+# colon is an IPv6 address, taken whole.
+pool=""  # newline-terminated "<name> <user> <address> <port>"
+add_pool() {
+    local name user addr port=22
+    [[ "$1" =~ ^([^=]+)=([^@]+)@(.+)$ ]] || usage "--pool $1 is not <name>=<user>@<address>[:<port>]"
+    name=${BASH_REMATCH[1]} user=${BASH_REMATCH[2]} addr=${BASH_REMATCH[3]}
+    if [[ "$addr" =~ ^([^:]*):([^:]*)$ ]]; then
+        addr=${BASH_REMATCH[1]} port=${BASH_REMATCH[2]}
+    fi
+    valid_worker "$name" "$user" "$addr" "$port" || usage "--pool $1 is not a valid worker"
+    [[ $'\n'"$pool" != *$'\n'"$name "* ]] || usage "--pool names $name twice"
+    pool="$pool$name $user $addr $port"$'\n'
+}
+
 from=""
 log=update-live.log
+no_timeout=0
 while (($# > 0)); do
     case "$1" in
         -h | --help) help_text; exit 0 ;;
@@ -58,6 +91,12 @@ while (($# > 0)); do
             log=$2
             shift 2
             ;;
+        --pool)
+            (($# >= 2)) || usage "--pool needs a worker"
+            add_pool "$2"
+            shift 2
+            ;;
+        --no-timeout) no_timeout=1; shift ;;
         *) usage "unknown option $1" ;;
     esac
 done
@@ -86,6 +125,21 @@ serve_home() {
     fi
 }
 
+# The temporary files of --pool and --no-timeout. finish removes them after the restore; this trap covers the
+# exits before it.
+scratch=""
+remove_scratch() { [[ -z "$scratch" ]] || rm -rf "$scratch"; }
+trap remove_scratch EXIT
+if [[ -n "$pool" ]] || ((no_timeout)); then
+    scratch=$(mktemp -d "${TMPDIR:-/tmp}/update-live.XXXXXX") || usage "cannot create a temporary directory"
+fi
+if [[ -n "$pool" ]]; then
+    mkdir "$scratch/serve"
+    printf 'role=controller\n' >"$scratch/serve/serve.conf"
+    printf '%s' "$pool" >"$scratch/serve/pool.conf"
+    export CODEO_SERVE_HOME="$scratch/serve"
+fi
+
 # Read pool.conf as upd_pool_entries in .devcontainer/codeo does: "name user address [port]".
 conf="$(serve_home)/pool.conf"
 [[ -f "$conf" && -r "$conf" ]] || usage "no workers: cannot read $conf"
@@ -99,10 +153,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     name="" user="" addr="" port=""
     read -r name user addr port _ <<<"$line" || true
     port=${port:-22}
-    if [[ ! "$name" =~ ^[a-z][a-z0-9-]{0,23}$ || "$name" == local ]] ||
-        [[ ! "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] ||
-        [[ ! "$addr" =~ ^[A-Za-z0-9._:-]+$ || "$addr" == -* ]] ||
-        [[ ! "$port" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$port > 65535)); then
+    if ! valid_worker "$name" "$user" "$addr" "$port"; then
         bad_lines="$bad_lines $n"
         continue
     fi
@@ -112,6 +163,20 @@ done <"$conf"
 workers=${workers%$'\n'}
 
 { : >"$log"; } 2>/dev/null || usage "cannot write $log"
+
+# codeo runs with run_path as its PATH: this one, or under --no-timeout a mirror of it without the two
+# commands. It is run by the path found here, and its `env bash` finds the first bash of run_path.
+codeo_run=$(command -v "$codeo")
+[[ "$codeo_run" == */* ]] || usage "$codeo is not a program"
+[[ "$codeo_run" == /* ]] || codeo_run=$PWD/$codeo_run
+run_path=$PATH
+if ((no_timeout)); then
+    # shellcheck source=fixtures/path-without.sh
+    source "$(dirname "${BASH_SOURCE[0]}")/fixtures/path-without.sh"
+    run_path=$(path_without "$scratch/bin" timeout gtimeout)
+fi
+# codeo_cmd <args...>: run codeo.
+codeo_cmd() { PATH=$run_path "$codeo_run" "$@"; }
 
 passes=0
 fails=0
@@ -136,7 +201,7 @@ run() {
     say ""
     say "\$ codeo $*"
     set +e
-    "$codeo" "$@" </dev/null 2>&1 | tee -a "$log"
+    codeo_cmd "$@" </dev/null 2>&1 | tee -a "$log"
     rc=${PIPESTATUS[0]}
     set -e
     say "exit status: $rc"
@@ -199,9 +264,17 @@ worker_versions() {
     done <<<"$workers"
 }
 
-# restore_command: the command that brings the workers forward, with the pool it must be run against.
+# restore_command: the command that brings the workers forward, with the pool it must be run against. The
+# --pool serve home is removed when the run ends, so its command makes one again.
 restore_command() {
-    local prefix=""
+    local prefix="" entry entries=""
+    if [[ -n "$pool" ]]; then
+        while read -r entry; do entries="$entries '$entry'"; done <<<"$workers"
+        # shellcheck disable=SC2016  # $d expands where the command is run
+        printf 'd=$(mktemp -d) && echo role=controller >"$d/serve.conf" && printf "%%s\\n"%s >"$d/pool.conf" && CODEO_SERVE_HOME="$d" %s update' \
+            "$entries" "$codeo"
+        return 0
+    fi
     if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then
         prefix="CODEO_SERVE_HOME=$CODEO_SERVE_HOME "
     elif [[ -n "${CODEO_HOME:-}" ]]; then
@@ -228,6 +301,7 @@ finish() {
             fail "restore" "restore failed; workers may still be on $from; run: $(restore_command)"
         fi
     fi
+    remove_scratch
     say ""
     say "summary: $passes ok, $fails FAIL"
     if ((status == 0 && fails > 0)); then status=1; fi
@@ -240,8 +314,36 @@ trap 'exit 129' HUP
 
 say "codeo update live run, $(date -u '+%Y-%m-%d %H:%M UTC')"
 say "platform: $(uname -s) $(uname -m)"
-say "controller before: $("$codeo" --version </dev/null 2>&1)"
+say "controller before: $(codeo_cmd --version </dev/null 2>&1)"
 say "stepping workers back to: $from"
+# The Bash and the time limit codeo gets; the order of the limit is that of upd_remote in .devcontainer/codeo.
+# shellcheck disable=SC2016  # expands in the probe
+say "bash: $(env PATH="$run_path" bash -c 'echo "$BASH_VERSION"' </dev/null)"
+# shellcheck disable=SC2016
+say "time limit: $(env PATH="$run_path" bash -c '
+    if timeout --foreground 60 "${BASH:-bash}" -c : >/dev/null 2>&1; then echo "timeout --foreground"
+    elif command -v gtimeout >/dev/null 2>&1; then echo "gtimeout --foreground"
+    elif command -v timeout >/dev/null 2>&1; then echo "timeout (without --foreground)"
+    else echo "codeo'\''s bash watchdog"
+    fi' </dev/null)"
+
+if ((no_timeout)); then
+    # Judged before any worker is changed: a run that keeps another time limit proves nothing about the watchdog.
+    found=$(env PATH="$run_path" bash -c 'command -v timeout; command -v gtimeout; true' </dev/null)
+    if [[ -n "$found" ]]; then
+        fail "--no-timeout" "codeo still finds ${found//$'\n'/ }; nothing changed"
+        exit 1
+    fi
+    for tool in bash ssh git gh; do
+        here=$(command -v "$tool") || continue
+        there=$(PATH=$run_path command -v "$tool") || there=""
+        if [[ -z "$there" || ! "$there" -ef "$here" ]]; then
+            fail "--no-timeout" "the masked PATH does not find the same $tool as $here; nothing changed"
+            exit 1
+        fi
+    done
+fi
+
 for n in $bad_lines; do
     fail "pool.conf line $n" "not a valid worker entry; codeo update counts it as a failed worker"
 done
@@ -263,7 +365,7 @@ check "update" 0 update
 if [[ "$rc" -eq 0 ]]; then restore_needed=0; fi
 
 after_fails=$fails
-out=$("$codeo" --version </dev/null 2>&1) || true
+out=$(codeo_cmd --version </dev/null 2>&1) || true
 expected=$(version_of "$out")
 say ""
 say "controller after: $out"
