@@ -91,7 +91,7 @@ t_pool_update_brings_both_workers_to_the_release() {
     [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
     grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
     grep -qxF '2 workers: 2 updated, 0 unchanged' <<<"$cm_out" || fail "summary: $cm_out"
-    grep -qF "PATH=\$HOME/.local/bin:$worker_dirs:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    grep -qF "PATH=\$PATH:\$HOME/.local/bin:$worker_dirs; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
     ! grep -q 'another version' <<<"$cm_out" || fail "the drift hint is still printed: $cm_out"
 }
@@ -986,6 +986,74 @@ t_pool_update_takes_the_last_serve_env_line_of_a_key() {
     ! grep -qE 'banner|DOCKER_HOST' "$cm_dir/ssh_calls" || fail "an earlier line won: $(cat "$cm_dir/ssh_calls")"
 }
 
+# real_shell_worker: after pool_setup, w1 and w2 run the sent command in a real shell, each with a home of its own
+# whose login PATH starts with ~/login.
+real_shell_worker() {
+    local a
+    for a in 10.0.0.2 10.0.0.3; do
+        mkdir -p "$cm_dir/w_$a/login" "$cm_dir/w_$a/.local/bin"
+        # shellcheck disable=SC2016 # expanded by the worker's login shell
+        echo 'PATH="$HOME/login:$PATH"' >"$cm_dir/w_$a/.profile"
+    done
+    cat >"$cm_dir/bin/ssh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+args=("$@")
+n=${#args[@]}
+a=${args[n - 2]#*@}
+printf '%s|%s\n' "$a" "${args[n - 1]}" >>"$d/ssh_calls"
+HOME="$d/w_$a" exec bash -c "${args[n - 1]}"
+STUB
+}
+
+# worker_codeo <path> <version>: a codeo there that keeps its version in <path>.ver; its update exits <path>.rc.
+worker_codeo() {
+    cat >"$1" <<'FAKE'
+#!/bin/bash
+case "$*" in
+    --version) echo "codeo $(cat "$0.ver")" ;;
+    "update --version v"*)
+        [[ ! -e "$0.rc" ]] || exit "$(cat "$0.rc")"
+        a=$*
+        v=${a#update --version v}
+        echo "${v%% *}" >"$0.ver"
+        ;;
+esac
+FAKE
+    chmod +x "$1"
+    echo "$2" >"$1.ver"
+}
+
+t_pool_update_updates_the_codeo_the_login_path_finds() {
+    pool_setup "$current"
+    real_shell_worker
+    local a
+    for a in 10.0.0.2 10.0.0.3; do
+        worker_codeo "$cm_dir/w_$a/login/codeo" 1.0.10
+        worker_codeo "$cm_dir/w_$a/.local/bin/codeo" 1.0.10
+    done
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    for a in 10.0.0.2 10.0.0.3; do
+        [[ "$(cat "$cm_dir/w_$a/login/codeo.ver")" == 1.0.14 ]] || fail "$a login codeo: $(cat "$cm_dir/w_$a/login/codeo.ver")"
+        [[ "$(cat "$cm_dir/w_$a/.local/bin/codeo.ver")" == 1.0.10 ]] || fail "$a ~/.local/bin codeo: $(cat "$cm_dir/w_$a/.local/bin/codeo.ver")"
+    done
+}
+
+t_pool_update_finds_codeo_outside_the_login_path() {
+    pool_setup "$current"
+    real_shell_worker
+    local a
+    for a in 10.0.0.2 10.0.0.3; do
+        worker_codeo "$cm_dir/w_$a/.local/bin/codeo" 1.0.10
+    done
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    for a in 10.0.0.2 10.0.0.3; do
+        [[ "$(cat "$cm_dir/w_$a/.local/bin/codeo.ver")" == 1.0.14 ]] || fail "$a: $(cat "$cm_dir/w_$a/.local/bin/codeo.ver")"
+    done
+}
+
 cases=(
     t_stalled_worker_times_out_and_the_next_one_is_updated
     t_watchdog_leaves_nothing_after_a_normal_run
@@ -1044,6 +1112,8 @@ cases=(
     t_remote_run_reports_a_failed_host_plugin_update_under_quiet
     t_pool_update_says_a_dropped_update_may_still_run
     t_pool_update_names_a_failed_version_command
+    t_pool_update_updates_the_codeo_the_login_path_finds
+    t_pool_update_finds_codeo_outside_the_login_path
 )
 for current in "${cases[@]}"; do
     "$current"
