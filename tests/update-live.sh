@@ -15,6 +15,7 @@
 # over ssh before, after the step back and after the update; afterwards it must report the controller's release.
 # A failing worker does not stop the others. From the first step back until a plain `codeo update` succeeds, any
 # exit (Ctrl-C, SIGTERM and SIGHUP included) runs `codeo update`; if that fails too, the log gives the command.
+# The command is also logged before the step back, for a run killed outright, and after a failed final check.
 #
 # The log holds host names and user names: read it before posting it anywhere.
 #
@@ -117,6 +118,10 @@ fails=0
 restore_needed=0
 rc=0
 version=""
+
+# A dead stdout (a closed pipe, a dropped session) must not kill the run before it restores, so PIPE is ignored,
+# as cmd_update does.
+trap '' PIPE
 
 # say <line>: append to the log, then print; a lost terminal never stops the run or the restore.
 say() {
@@ -243,17 +248,21 @@ done
 
 worker_versions before
 
+# Logged now: after SIGKILL or a reboot nothing else would say how to restore.
+say ""
+say "to restore the workers if this run is cut short: $(restore_command)"
 restore_needed=1
 # The worker list is read on fd 3 so that nothing run inside the loop can consume it.
 while read -r -u 3 name _; do
     check "update --host $name --version $from" 0 update --host "$name" --version "$from"
 done 3<<<"$workers"
-worker_versions "stepped back"
+worker_versions "stepped back" "${from#v}"
 
 check "update --check before the update" 100 update --check
 check "update" 0 update
 if [[ "$rc" -eq 0 ]]; then restore_needed=0; fi
 
+after_fails=$fails
 out=$("$codeo" --version </dev/null 2>&1) || true
 expected=$(version_of "$out")
 say ""
@@ -264,3 +273,7 @@ fi
 worker_versions after "$expected"
 
 check "update --check after the update" 0 update --check
+if ((fails > after_fails)); then
+    say ""
+    say "to restore the workers: $(restore_command)"
+fi

@@ -55,8 +55,14 @@ if [[ -n "${STUB_SIGNAL:-}" && "$*" == $STUB_SIGNAL_AT && ! -e "$STUB_DIR/signal
     : >"$STUB_DIR/signalled"
     kill -"$STUB_SIGNAL" "$(<"$STUB_DIR/pid")"
 fi
+# Break the run's stdout pipe mid-run: kill its reader.
+if [[ -n "${STUB_BREAK_AT:-}" && "$*" == $STUB_BREAK_AT && ! -e "$STUB_DIR/broken" ]]; then
+    : >"$STUB_DIR/broken"
+    kill -KILL "$(<"$STUB_DIR/reader")"
+    sleep 0.5
+fi
 case "$*" in
-    "update --host "*) v=$5; echo "${v#v}" >"$STUB_DIR/state/$3" ;;
+    "update --host "*) v=$5; [[ "$3" == "${STUB_NOSTEP:-}" ]] || echo "${v#v}" >"$STUB_DIR/state/$3" ;;
     "update --check")
         [[ -z "${STUB_CHECK_RC:-}" ]] || exit "$STUB_CHECK_RC"
         for f in "$STUB_DIR"/state/*; do [[ "$(<"$f")" == "$new" ]] || exit 100; done
@@ -118,7 +124,8 @@ t_clean_run_calls_in_order_and_logs() {
         has "$s"
     done
     lacks 'FAIL '
-    lacks 'restor'
+    lacks 'restoring'
+    lacks 'restored'
     [[ "$out" == "$log" ]] || fail "stdout differs from the log: $out"
 }
 
@@ -202,6 +209,51 @@ t_interrupted_run_restores() {
     done
 }
 
+# The run's stdout and stderr are a pipe whose reader dies during the first step back, then Ctrl-C arrives.
+t_broken_stdout_pipe_still_restores() {
+    setup pipe spark ubuntu
+    mkfifo "$dir/fifo"
+    cat "$dir/fifo" >/dev/null &
+    echo $! >"$dir/reader"
+    disown
+    rc=0
+    (cd "$dir/run" && exec env -i PATH="$dir/bin:$mirror" HOME="$dir" STUB_DIR="$dir" CODEO_BIN="$dir/bin/codeo" \
+        CODEO_SERVE_HOME="$dir/serve" STUB_SIGNAL=INT "STUB_SIGNAL_AT=update --host spark *" \
+        "STUB_BREAK_AT=update --host spark *" \
+        "$bash_abs" -c 'echo $$ >"$STUB_DIR/pid"; exec "$0" "$@"' "$bash_abs" "$repo/tests/update-live.sh" \
+        --from v1.14.1 >"$dir/fifo" 2>&1) || rc=$?
+    log=$(<"$dir/run/update-live.log")
+    [[ "$rc" -eq 130 ]] || fail "exit $rc, expected 130"
+    want_calls "$(step spark)" 'codeo update'
+    has 'restored'
+    has 'summary:'
+    [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail 'spark not restored'
+}
+
+# A run killed outright leaves no chance to restore, so the command is in the log before the first step back.
+t_restore_command_is_logged_before_the_step_back() {
+    setup killed spark
+    live STUB_SIGNAL=KILL "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+    want_rc 137
+    has "CODEO_SERVE_HOME=$dir/serve $dir/bin/codeo update"
+}
+
+t_failed_after_check_gives_the_restore_command() {
+    setup afterfail spark
+    live STUB_STUCK=spark -- --from v1.14.1
+    want_rc 1
+    local after=${log#*update --check after the update}
+    grep -qF -- "$dir/bin/codeo update" <<<"$after" || fail "no restore command after the failed checks: $log"
+}
+
+t_step_back_that_does_nothing_fails() {
+    setup nostep spark studio
+    live STUB_NOSTEP=studio -- --from v1.14.1
+    want_rc 1
+    has 'FAIL worker studio stepped back: codeo 1.15.0, expected 1.14.1'
+    has 'ok worker spark stepped back'
+}
+
 t_usage_errors_run_nothing() {
     setup usage spark
     local -a args
@@ -267,6 +319,10 @@ cases=(
     t_failing_worker_does_not_stop_the_others
     t_failed_update_restores_and_names_the_command
     t_interrupted_run_restores
+    t_broken_stdout_pipe_still_restores
+    t_restore_command_is_logged_before_the_step_back
+    t_failed_after_check_gives_the_restore_command
+    t_step_back_that_does_nothing_fails
     t_usage_errors_run_nothing
     t_no_workers_runs_nothing
     t_invalid_pool_line_fails
