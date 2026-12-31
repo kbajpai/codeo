@@ -22,7 +22,9 @@ worker_dirs=/opt/homebrew/bin:/usr/local/bin
 # other arguments to ssh_args; it exits 255 when down_<address> exists; prints env_<address> for codeo serve env
 # and for the serve.conf read of --check, and banner_<address> then "codeo <ver_address>" for codeo --version (exiting
 # vrc_<address>, default 0); codeo update exits rc_<address> (default 0), prints err_<address> to stderr, and on
-# success without --check writes the --version number into ver_<address>. Every call adds its pid to ssh_pids;
+# success without --check writes the --version number into ver_<address>, and when the command asks for the version
+# after the update prints banner_<address>, "codeo-after-update" and "codeo <v>", <v> from after_<address>, else
+# ver_<address>. Every call adds its pid to ssh_pids;
 # one whose command holds the text in stall_<address> (any command when the file is empty) adds it to stall_pids
 # too and sleeps for 60 s.
 pool_setup() {
@@ -50,11 +52,6 @@ if [[ -e "$d/stall_$a" && "$cmd" == *"$(cat "$d/stall_$a")"* ]]; then
 fi
 case "$cmd" in
     *"codeo serve env"* | *serve.conf*) cat "$d/env_$a" 2>/dev/null || true ;;
-    *"codeo --version"*)
-        cat "$d/banner_$a" 2>/dev/null || true
-        echo "codeo $(cat "$d/ver_$a")"
-        exit "$(cat "$d/vrc_$a" 2>/dev/null || echo 0)"
-        ;;
     *"codeo update"* | *"codeo --project codeo update"*)
         rc=$(cat "$d/rc_$a" 2>/dev/null || echo 0)
         cat "$d/err_$a" >&2 2>/dev/null || true
@@ -63,7 +60,17 @@ case "$cmd" in
             v=${v%% *}
             echo "${v%\'}" >"$d/ver_$a"
         fi
+        if [[ "$rc" == 0 && "$cmd" == *codeo-after-update* ]]; then
+            cat "$d/banner_$a" 2>/dev/null || true
+            echo codeo-after-update
+            echo "codeo $(cat "$d/after_$a" 2>/dev/null || cat "$d/ver_$a")"
+        fi
         exit "$rc"
+        ;;
+    *"codeo --version"*)
+        cat "$d/banner_$a" 2>/dev/null || true
+        echo "codeo $(cat "$d/ver_$a")"
+        exit "$(cat "$d/vrc_$a" 2>/dev/null || echo 0)"
         ;;
 esac
 exit 0
@@ -91,7 +98,7 @@ t_pool_update_brings_both_workers_to_the_release() {
     [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
     grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
     grep -qxF '2 workers: 2 updated, 0 unchanged' <<<"$cm_out" || fail "summary: $cm_out"
-    grep -qF "PATH=\$PATH:\$HOME/.local/bin:$worker_dirs; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    grep -qF "PATH=\$PATH:\$HOME/.local/bin:$worker_dirs; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q || exit; hash -r; echo codeo-after-update; codeo --version || true" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
     ! grep -q 'another version' <<<"$cm_out" || fail "the drift hint is still printed: $cm_out"
 }
@@ -436,6 +443,7 @@ t_check_writes_no_man_page_on_a_worker() {
     for c in 'h=${CODEO_SERVE_HOME' 'codeo --version'; do
         grep -qF "export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $c" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
     done
+    ! grep -q 'codeo-after-update' "$cm_dir/ssh_calls" || fail "--check read the version back: $(cat "$cm_dir/ssh_calls")"
 }
 
 t_check_reads_serve_conf_without_serve_env() {
@@ -1054,6 +1062,51 @@ t_pool_update_finds_codeo_outside_the_login_path() {
     done
 }
 
+t_pool_update_fails_a_worker_left_on_another_version() {
+    pool_setup "$current"
+    echo 1.0.10 >"$cm_dir/after_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    expect_err_line 'w1: failed: its codeo is v1.0.10 after the update, not v1.0.14'
+    expect_err_line '2 workers: 1 updated, 0 unchanged; failed: w1'
+    ! grep -q '^w1: codeo' <<<"$cm_out" || fail "w1 was reported updated: $cm_out"
+    # The first run replaced the controller's codeo with the fixture's, so -q needs a setup of its own.
+    pool_setup "$current-quiet"
+    echo 1.0.10 >"$cm_dir/after_10.0.0.2"
+    cm_run update -q
+    [[ "$cm_status" -eq 1 ]] || fail "-q: exit $cm_status, want 1: $cm_err"
+    expect_err_line 'w1: failed: its codeo is v1.0.10 after the update, not v1.0.14'
+}
+
+t_pool_update_fails_a_worker_whose_version_cannot_be_read() {
+    pool_setup "$current"
+    : >"$cm_dir/after_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    expect_err_line 'w1: failed: could not read its version after the update'
+}
+
+t_pool_update_reads_the_version_after_the_marker() {
+    pool_setup "$current"
+    echo 'codeo 9.9.9 build' >"$cm_dir/banner_10.0.0.2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF 'w1: codeo v9.9.9 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
+}
+
+t_pool_update_keeps_the_status_of_a_failed_update() {
+    pool_setup "$current"
+    real_shell_worker
+    local a
+    for a in 10.0.0.2 10.0.0.3; do
+        worker_codeo "$cm_dir/w_$a/login/codeo" 1.0.10
+    done
+    echo 3 >"$cm_dir/w_10.0.0.2/login/codeo.rc"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    expect_err_line 'w1: failed: codeo update exited 3'
+}
+
 cases=(
     t_stalled_worker_times_out_and_the_next_one_is_updated
     t_watchdog_leaves_nothing_after_a_normal_run
@@ -1114,6 +1167,10 @@ cases=(
     t_pool_update_names_a_failed_version_command
     t_pool_update_updates_the_codeo_the_login_path_finds
     t_pool_update_finds_codeo_outside_the_login_path
+    t_pool_update_fails_a_worker_left_on_another_version
+    t_pool_update_fails_a_worker_whose_version_cannot_be_read
+    t_pool_update_reads_the_version_after_the_marker
+    t_pool_update_keeps_the_status_of_a_failed_update
 )
 for current in "${cases[@]}"; do
     "$current"

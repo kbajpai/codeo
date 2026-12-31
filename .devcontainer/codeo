@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 322
+# codeo-template: 323
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -6146,10 +6146,11 @@ upd_worker_stderr() {
 
 # upd_worker <name> <user> <address> <port> <tag>: run the worker's own codeo update to <tag> (with this run's
 # --cli-only and --check), set upd_worker_state to updated, current, would or failed, and print the worker's line.
+# Without --check, a worker counts only when its codeo then reports <tag>, read back in the same ssh call.
 # A failure goes to stderr, under -q too, with the worker's own stderr, which a success shows too unless this run is
 # under -q. Nothing of this host's token is sent.
 upd_worker() {
-    local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err" step="codeo --version" cli=codeo
+    local name=$1 tag=$5 env out old="" new="" rc=0 cmd reason="" errf="$upd_tmp/worker.err" step="codeo --version" cli=codeo
     upd_worker_state=failed
     : >"$errf"
     upd_worker_env "$2" "$3" "$4"
@@ -6167,8 +6168,11 @@ upd_worker() {
         [[ ! "$old" =~ ^1\.(9|10)\. ]] || cli="codeo --project $proj_builtin_codename"
         # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
         cmd="${env}CODEO_UPDATE_REMOTE=1 $cli update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
+        # The marker sets the version apart from the update's own output and a login banner; hash -r makes the
+        # worker's shell look codeo up again, so that the one just installed answers.
+        [[ -n "$upd_check" ]] || cmd+=" || exit; hash -r; echo codeo-after-update; ${env}codeo --version || true"
         step="codeo update"
-        upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >/dev/null 2>"$errf" || rc=$?
+        upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
         if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
             upd_worker_state=would
             if [[ "v$old" == "$tag" ]]; then
@@ -6180,7 +6184,16 @@ upd_worker() {
             return 0
         fi
     fi
-    if [[ "$rc" -eq 0 ]]; then
+    if [[ "$rc" -eq 0 && -z "$upd_check" ]]; then
+        out=$(<"$upd_tmp/worker.out")
+        [[ "$out" != *codeo-after-update* ]] || new=$(upd_version_of "${out##*codeo-after-update}")
+        if [[ -z "$new" ]]; then
+            reason="could not read its version after the update"
+        elif [[ "v$new" != "$tag" ]]; then
+            reason="its codeo is v$new after the update, not $tag"
+        fi
+    fi
+    if [[ "$rc" -eq 0 && -z "$reason" ]]; then
         # Under --check, status 0 says nothing differs, whatever version line the worker printed.
         if [[ -n "$upd_check" || "v$old" == "$tag" ]]; then
             upd_worker_state=current
@@ -6192,7 +6205,8 @@ upd_worker() {
         [[ -n "$upd_quiet" ]] || upd_worker_stderr "$name" "$errf"
         return 0
     fi
-    case $rc in
+    # A reason is already set when the update succeeded and the version read back is not <tag>.
+    [[ -n "$reason" ]] || case $rc in
         255)
             # The version command already connected, so a 255 from the update is a connection that dropped.
             if [[ "$step" != "codeo update" ]]; then reason="could not connect"
