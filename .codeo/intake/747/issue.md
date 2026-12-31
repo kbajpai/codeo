@@ -1,4 +1,4 @@
-# Draft — gate-test-sighup-ignored
+# Issue #747 — issue
 
 ## Questions
 
@@ -53,3 +53,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 - `tests/gate.test.sh`, `signal_while_blocked`
 - Found in QC of #739
+
+## Outcome
+
+Filed as #747 (https://github.com/kbajpai/codeo/issues/747), approved by the engineer.
