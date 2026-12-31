@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered and the plan is approved. Checking the footprint against other workflows.
+The plan is approved and saved to `docs/plans/2026-12-31-update-live-run-759.md`, unstaged for the engineer to commit. No lock needed. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -84,6 +84,20 @@ Proceed and coordinate: the draft stated this proposal and the engineer replied 
 - 2026-12-31 — my call, for correction at the draft: no page under `docs/` changes. A difference between the documentation and what a run shows is a failure, and gets its own issue.
 - 2026-12-31 — every task that runs on the pool will be marked `Runs on: the engineer's host` (the lock's host is `container`).
 
+## Outcome
+
+Plan: `docs/plans/2026-12-31-update-live-run-759.md`, a scoped plan of five tasks, approved by the engineer and left unstaged.
+
+Decided:
+
+- A script, `tests/update-live.sh`, makes the runs and writes a log that the engineer reads and posts (rejected: typing each command by hand).
+- All three workers are stepped back to v1.14.1 with `--host`, then brought forward by a plain update (rejected: one worker only, unchanged runs only, waiting for the next release).
+- The macOS controller run is made on `studio` with a temporary `CODEO_SERVE_HOME`, under the Bash watchdog with `timeout` masked; the 300-second limit is not forced.
+- `/bin/bash` 3.2 does not apply, because `codeo` needs Bash 4.3 or later.
+- #758 overlaps on `changelog.d/**`; this workflow proceeds beside it (Q5).
+
+Documentation: no page under `docs/` changes. Intake had nothing open.
+
 ### Footprint
 
 ```
@@ -93,10 +107,7 @@ exclusive:  none
 sequenced:  beside #758 — glob:changelog.d/** (Q5)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-31 — Q1-Q4 raised · cost: codeo 1.15.0 · 2m · fable-5-2 86k in + 758k cached / 6k out · time: model 1m50s · tools 0m02s · network 0m05s · engineer 0m00s · idle 0m00s · wall 1m57s · on macos-arm64
+- 2026-12-31 — planned: docs/plans/2026-12-31-update-live-run-759.md · cost: codeo 1.15.0 · 18m · fable-5-2 93k in + 971k cached / 10k out · sonnet-5-6 131k in + 1.1M cached / 15k out · time: model 3m27s · tools 0m04s · network 0m23s · engineer 14m08s · idle 0m00s · wall 18m02s · on macos-arm64
