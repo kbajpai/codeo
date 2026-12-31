@@ -30,7 +30,7 @@ Plan: `docs/plans/2026-12-31-746-spinner-stops-and-ticks.md` (one pull request, 
 ### Footprint
 
 ```
-files:      lib/ui.sh, install.sh, scripts/gate.sh, scripts/release.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-container.sh, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-pool.sh, .devcontainer/codeo-container.sh, tests/spinner-stops.test.sh, tests/mac-check.sh, changelog.d/746.md, docs/plans/2026-12-31-746-spinner-stops-and-ticks.md
+files:      lib/ui.sh, install.sh, scripts/gate.sh, scripts/release.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-container.sh, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-pool.sh, .devcontainer/codeo-container.sh, tests/spinner-stops.test.sh, tests/mac-check.sh, tests/cmd-mode.test.sh, tests/serve-portable.test.sh, changelog.d/746.md, docs/plans/2026-12-31-746-spinner-stops-and-ticks.md
 wiki:       none
 exclusive:  none
 sequenced:  none

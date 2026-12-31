@@ -239,7 +239,7 @@ DRV
         export TERM=xterm-256color
         "$pty_run" "$d/tty" "$bash_abs $d/driver.sh" </dev/null >/dev/null 2>&1
     ) || fail "$name tick driver failed"
-    frames=$(LC_ALL=C grep -o "$marker" "$d/tty" | wc -l)
+    frames=$(LC_ALL=C grep -o "$marker" "$d/tty" | wc -l || true)
     frames=$((frames + 0))
     ((frames >= 2 && frames < 30)) || fail "$name: expected 2..29 frames in 0.5 s when read -t fails, got $frames"
 }
@@ -275,10 +275,12 @@ read() {
     builtin read "\$@"
 }
 (
-    trap 'command sleep 0.35; printf "clean\\n" >"$d/exit-state"; exit 0' TERM
+    sp=""
+    trap '[ -z "\$sp" ] || kill "\$sp" 2>/dev/null || true; command sleep 0.35; printf "clean\\n" >"$d/exit-state"; exit 0' TERM
     printf "ready\\n" >"$d/ready"
     command sleep 10 &
-    wait \$! || true
+    sp=\$!
+    wait "\$sp" || true
 ) &
 pid=\$!
 for ((i = 0; i < 40; i++)); do
