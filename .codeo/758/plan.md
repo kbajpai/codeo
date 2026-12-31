@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Sent back by `qc.md` round 1 (F1, F2). The round 2 draft, one more task, is in `.codeo/758/plan-draft.md` (uncommitted, by rule) and waits for the engineer's approval. No question is open.
+Round 2 approved and added to `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md` (Task 3), unstaged for the engineer to commit. No new overlap and no lock. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -36,15 +36,6 @@ Round 2, after `qc.md` round 1. My calls, made without a question:
 - The round is appended to the same plan file as `## Round 2 (after QC round 1)`, Task 3, as #745's plan did.
 - `tests/run.sh` fails on `origin/main` too (`agy-spike-fixtures.test.sh`, F29), so Task 3's proof is "no other file fails".
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/758.md, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/codeo-command-update-3.test.sh, docs/updating.md (implement.md Q1); beside #759 — changelog.d/759.md (qc.md Q1)
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, approved by the engineer 2026-12-31 as drafted. Shape: an implementation plan, two tasks, one pull request; no reference doc.
@@ -57,8 +48,32 @@ Decisions:
 
 Documentation: `docs/updating.md` (one sentence replaced) and `changelog.d/758.md`. `codeo help update` and `codeo.1` do not change. Intake left nothing open.
 
+### Round 2
+
+2026-12-31
+(send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, section "Round 2 (after QC round 1)", Task 3, approved by the engineer 2026-12-31 as drafted.
+
+Decisions:
+
+- The kept stderr descriptor exists only around the worker calls (`upd_workers` and the hint's probe loop), and the call's job closes its copy before `ssh` starts. Rejected: keeping the run-wide descriptor and closing it on named calls (every later child that can linger would need the same), and opening it inside `upd_remote` (the caller's redirect is already in effect there).
+- The `docs/updating.md` sentence is limited to the machine the check runs on, and names what a worker on v1.15.0 or older may still do.
+
+Documentation: `docs/updating.md` (the same paragraph); `changelog.d/758.md` needs no new bullet.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/758.md, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/codeo-command-update-3.test.sh, docs/updating.md (implement.md Q1); beside #759 — changelog.d/759.md (qc.md Q1)
+```
+
 ## Log
 
 - 2026-12-31 — draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 4m · fable-5-2 130k in + 1.6M cached / 22k out · time: model 3m41s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m49s · on linux-x86_64
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md; engineering skills not needed · cost: codeo 1.15.0 · 9m · fable-5-2 134k in + 2.2M cached / 25k out · sonnet-5-6 128k in + 167k cached / 2k out · time: model 4m24s · tools 0m08s · network 0m10s · engineer 4m47s · idle 0m00s · wall 9m29s · on linux-x86_64
 - 2026-12-31 — round 2 draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 2m · fable-5-2 300k in + 955k cached / 11k out · time: model 1m56s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on linux-x86_64
+- 2026-12-31 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md (round 2); engineering skills not needed · cost: codeo 1.15.0 · 3m · fable-5-2 302k in + 1.3M cached / 12k out · sonnet-5-6 31k in + 607k cached / 3k out · time: model 2m18s · tools 0m07s · network 0m14s · engineer 0m44s · idle 0m00s · wall 3m23s · on linux-x86_64
