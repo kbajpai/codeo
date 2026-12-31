@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 304
+# codeo-template: 305
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5949,7 +5949,8 @@ upd_remote() {
     local rc=0 began=$SECONDS busybox=""
     local -a limit=()
     if [[ -n "$5" ]]; then
-        if timeout --foreground 1 "${BASH:-bash}" -c : >/dev/null 2>&1; then
+        # The probe's limit is generous: a slow start on a loaded host must not pass for BusyBox, which loses Ctrl-C.
+        if timeout --foreground 60 "${BASH:-bash}" -c : >/dev/null 2>&1; then
             limit=(timeout --foreground "$5")
         elif command -v gtimeout >/dev/null 2>&1; then
             limit=(gtimeout --foreground "$5")
@@ -5962,8 +5963,8 @@ upd_remote() {
     ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
         "bash -lc 'PATH=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $4'" </dev/null || rc=$?
-    # BusyBox's timeout returns the status of the command it stopped (143), not 124.
-    if [[ -n "$busybox" && "$rc" -eq 143 ]] && ((SECONDS - began >= $5)); then rc=124; fi
+    # BusyBox's timeout returns the status of the command it stopped, not 124: 143, or 255 from an ssh that caught TERM.
+    if [[ -n "$busybox" && ("$rc" -eq 143 || "$rc" -eq 255) ]] && ((SECONDS - began >= $5)); then rc=124; fi
     return "$rc"
 }
 

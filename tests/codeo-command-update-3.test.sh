@@ -686,14 +686,15 @@ limit_workers() {
 # A limit no other process is likely to sleep for, so that ps can tell this run's watchdog and its sleep.
 own_limit=$((4000 + $$ % 997))
 
-# timers <seconds>: the running watchdogs of that limit and their sleeps, one command line each.
+# timers <seconds>: the watchdogs of that limit and their sleeps still running in the process group of start_group's
+# run, one "<pgid> <command line>" each. -ww keeps macOS from cutting the line to 79 columns.
 timers() {
     local all
-    all=$(ps -A -o args=)
-    grep -E "(^|/)sleep $1\$|watchdog $1 " <<<"$all" || true
+    all=$(ps -A -ww -o pgid=,args=)
+    grep -E "^ *$run_pid +([^ ]*/)?sleep $1\$|^ *$run_pid .*watchdog $1 " <<<"$all" || true
 }
 
-# expect_nothing_left <seconds>: no ssh stub and no watchdog or sleep of that limit is running.
+# expect_nothing_left <seconds>: no ssh stub is running, nor a watchdog or sleep of that limit from start_group's run.
 expect_nothing_left() {
     local pid left
     while read -r pid; do
@@ -796,7 +797,8 @@ t_interrupt_stops_the_worker_call_and_its_watchdog() {
 t_timeout_without_foreground_still_limits_a_worker() {
     pool_setup "$current"
     limit_workers 1
-    # As BusyBox: no --foreground, and 143 rather than 124 when the time is up.
+    # As BusyBox: no --foreground, and when the time is up the status of the command it stopped, not 124: OpenSSH
+    # stopped by TERM in a session exits 255.
     cat >"$cm_dir/bin/timeout" <<'STUB'
 #!/bin/bash
 [[ "$1" != --foreground ]] || exit 1
@@ -805,7 +807,7 @@ secs=$1
 shift
 if [[ "$*" == *10.0.0.2*"codeo update"* ]]; then
     sleep "$secs"
-    exit 143
+    exit 255
 fi
 exec "$@"
 STUB
@@ -828,6 +830,8 @@ STUB
     chmod +x "$cm_dir/bin/timeout"
     cm_run update --host local
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    # The probe for --foreground is generous, so that a loaded host is not taken for BusyBox.
+    grep -q '^--foreground 60 .* -c :$' "$cm_dir/timeout_calls" || fail "short probe: $(cat "$cm_dir/timeout_calls")"
     grep -q '^--foreground 20 ssh .*codeo --version' "$cm_dir/timeout_calls" || fail "no limit: $(cat "$cm_dir/timeout_calls")"
 }
 
