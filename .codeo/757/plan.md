@@ -1,0 +1,63 @@
+# Issue #757 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/757 |
+| Branch | `fix/757-fix-update-pool-update-can` |
+| Updated | 2026-12-31 |
+
+## Where this stands
+
+The code, the tests and the pages are read. Three questions decide what the controller prints and sends; nothing is drafted until they are answered. The calls I made myself are under `## Notes`, to correct if any is wrong.
+
+## Questions
+
+### Q1 — How is a worker counted when its CLI update worked but its home checkout sync or a completion update failed?
+
+**Why it matters:** it sets the worker's line, the summary and the exit status of the pool run. On a single host these failures are notes: the update still exits 0. The issue's title says such a worker "was not fully updated"; its acceptance criterion says the failure "is shown on the controller".
+
+**Options:**
+- *Updated, with its notes shown* (recommended): the worker's line stays `w1: codeo v1.14.1 → v1.15.0`, each note follows it on stderr as `  w1: codeo: note: …`, under `-q` too, and the run exits 0. This is what the same failure does on the controller itself.
+- *Counted apart:* as above, and the summary names them: `2 workers: 1 updated, 1 updated with notes, 0 unchanged`. The run still exits 0.
+- *Failed:* the worker is reported `w1: failed: …`, is named in the summary and the run exits 1, although the worker's own `codeo update` exited 0.
+
+**Answer:**
+
+### Q2 — What does the controller do about a worker that starts on v1.15.0 or older, whose own updater drops these notes under `-q`?
+
+**Why it matters:** the update on a worker is run by the `codeo` installed there before the update, so the first update from an older release cannot report a failed home checkout sync or completion update, whatever the controller does afterwards. The issue asks that older workers keep working and that what they cannot report is documented.
+
+**Options:**
+- *Document it* (recommended, as the issue words it): the worker is sent the same command as today. `docs/updating.md` says a worker updated from v1.15.0 or older reports no such failure on that run, and that `codeo update --host <name>` run again shows it. No extra work on the worker.
+- *Update such a worker twice:* after the first update succeeds, the controller runs the update once more on a worker that started on v1.15.0 or older; the second run is the new `codeo`, so it reports. It costs a second download on each such worker, once. It would also finish a v1.9.x or v1.10.x worker that keeps its old `codeo-worktree.sh` after one update (#745's F24).
+- *Send no `-q` to such a worker:* its notes then reach stderr, and the controller shows only its `codeo: note:` lines. It depends on what each release from v1.1.0 on writes to stderr without `-q`, which was not tried on real workers.
+
+**Answer:**
+
+### Q3 — Where does the controller look for `codeo` on a worker?
+
+**Why it matters:** today the update command puts `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` ahead of the worker's login `PATH`. The pool scripts (`codeo serve …`, `codeo issue`, `codeo shell`) use the login `PATH`, with the `path=` of `codeo serve env` in front. On a worker with two installs the two can find different files.
+
+**Options:**
+- *Login `PATH` first, the three directories after it* (recommended): the update finds the `codeo` the pool scripts find. A worker whose login `PATH` has no `codeo` is still updated from one of the three directories, as today.
+- *Login `PATH` only:* exactly what the pool scripts do. A worker with `codeo` only in `~/.local/bin` and not on its login `PATH` then fails with `codeo not found on its PATH`; the pool scripts already fail on such a worker.
+
+**Answer:**
+
+## Notes
+
+My calls, made without a question because the issue or the code settles them. Say so if one is wrong.
+
+- The version is read back in the same `ssh` call as the update (`… update … && codeo --version`), so there is no third connection and the 300 s limit covers both. A worker whose version afterwards is not the requested tag is `failed`, on stderr under `-q` too, with exit 1: `w1: failed: its codeo is v1.14.1 after the update, not v1.15.0`, or `could not read its version after the update`. `--check` is unchanged (out of scope).
+- A worker under a controller's run (`CODEO_UPDATE_REMOTE`) prints the notes for a failed home checkout sync, completion update and man page update under `-q`, as it already does for a failed host plugin update. The man page is included because #745's F26 names it with the other two. The two "downloads were not verified" notes stay silent under `-q`: they are not failed steps.
+- Under the controller's `-q`, a successful worker's stderr is shown only for its `codeo:` lines, so a login script's noise stays out of a quiet run.
+- One pull request. Pages that change: `docs/updating.md` (text and the sequence diagram), `.devcontainer/README.md`, `codeo.1` and `codeo help update`, with `changelog.d/757.md`.
+- #758 (`fix/758-fix-update-check-can-refresh`, kbajpai) is at `init` and has no footprint yet. It is about `codeo update --check`, so it will probably change `.devcontainer/codeo` too; the footprint check at the hand-off decides whether that is a question.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-31 — Q1-Q3 raised · cost: codeo 1.15.0 · 2m · fable-5-2 109k in + 751k cached / 7k out · time: model 1m41s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-aarch64
