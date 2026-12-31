@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The code, the tests and the pages are read. Three questions decide what the controller prints and sends; nothing is drafted until they are answered. The calls I made myself are under `## Notes`, to correct if any is wrong.
+Q1-Q3 are answered. The draft plan (`.codeo/757/plan-draft.md`, not committed) is waiting for the engineer's approval.
 
 ## Questions
 
@@ -22,6 +22,7 @@ The code, the tests and the pages are read. Three questions decide what the cont
 - *Failed:* the worker is reported `w1: failed: …`, is named in the summary and the run exits 1, although the worker's own `codeo update` exited 0.
 
 **Answer:**
+Updated, with its notes shown (engineer, in the conversation, 2026-12-31).
 
 ### Q2 — What does the controller do about a worker that starts on v1.15.0 or older, whose own updater drops these notes under `-q`?
 
@@ -33,6 +34,7 @@ The code, the tests and the pages are read. Three questions decide what the cont
 - *Send no `-q` to such a worker:* its notes then reach stderr, and the controller shows only its `codeo: note:` lines. It depends on what each release from v1.1.0 on writes to stderr without `-q`, which was not tried on real workers.
 
 **Answer:**
+Document it (engineer, in the conversation, 2026-12-31).
 
 ### Q3 — Where does the controller look for `codeo` on a worker?
 
@@ -43,6 +45,7 @@ The code, the tests and the pages are read. Three questions decide what the cont
 - *Login `PATH` only:* exactly what the pool scripts do. A worker with `codeo` only in `~/.local/bin` and not on its login `PATH` then fails with `codeo not found on its PATH`; the pool scripts already fail on such a worker.
 
 **Answer:**
+Login `PATH` first, the three directories after it (engineer, in the conversation, 2026-12-31).
 
 ## Notes
 
@@ -54,6 +57,8 @@ My calls, made without a question because the issue or the code settles them. Sa
 - One pull request. Pages that change: `docs/updating.md` (text and the sequence diagram), `.devcontainer/README.md`, `codeo.1` and `codeo help update`, with `changelog.d/757.md`.
 - #758 (`fix/758-fix-update-check-can-refresh`, kbajpai) is at `init` and has no footprint yet. It is about `codeo update --check`, so it will probably change `.devcontainer/codeo` too; the footprint check at the hand-off decides whether that is a question.
 
+The engineer accepted the calls above and added: the version read-back in the same `ssh` call must invoke the resolved binary path or run `hash -r`, so it reads the newly installed binary (2026-12-31).
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -61,3 +66,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-31 — Q1-Q3 raised · cost: codeo 1.15.0 · 2m · fable-5-2 109k in + 751k cached / 7k out · time: model 1m41s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-aarch64
+- 2026-12-31 — Q1-Q3 answered, draft presented for approval · cost: codeo 1.15.0 · 17m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 144k in + 1.1M cached / 22k out · time: model 4m30s · tools 2m45s · network 0m02s · engineer 10m03s · idle 0m00s · wall 17m20s · on linux-aarch64
