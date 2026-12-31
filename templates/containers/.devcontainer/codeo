@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 325
+# codeo-template: 326
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5313,8 +5313,10 @@ upd_err_keep() {
     if true >&2; then exec {upd_err_fd}>&2; fi
 }
 upd_err_drop() {
-    [[ -z "$upd_err_fd" ]] || exec {upd_err_fd}>&-
+    local fd=$upd_err_fd
+    # Emptied first: an INT or TERM in between must not leave upd_cleanup a closed descriptor to restore from.
     upd_err_fd=""
+    [[ -z "$fd" ]] || exec {fd}>&-
 }
 
 # upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
