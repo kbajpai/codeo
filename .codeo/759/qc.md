@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 is not clear: back to `/codeo:implement` (F1, F2, F3). Do not run `tests/update-live.sh` on the pool until F1 and F2 are fixed.
+Round 2 is not clear: back to `/codeo:implement` for F4 only, the pool runs. F1-F3 are fixed, and the script can be run on the pool.
 
 ## Questions
 
@@ -66,6 +66,59 @@ Findings:
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-31
+
+Graded base: 200400be4617401428f6319d7b6cd62f9976e31b
+
+Graded `1b1a773f`. `sync-main`: the branch already contains `origin/main`. `overlap.sh 759` and `overlap.sh --outside 759` printed nothing.
+
+Scope (`scope.sh origin/main HEAD`): `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true` (each named `changelog.d/759.md` and the dossier files as unclassified paths).
+
+Build: each suite's build command is `true`; nothing to compile.
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | exit 0; last line `containers: ok .sbx/codeo-sandbox.sh` |
+| `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | exit 0 |
+| `bash tests/run.sh` | exit 0; `all cases passed` |
+| `bash tests/run.sh '^update-live'` with `timeout` and `gtimeout` masked from `PATH` | exit 0; `all cases passed` |
+| `bash tests/mac-check.sh` (suite `mac`, runner `macos`) | not run: this checkout is Linux. Not counted as a pass. |
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `codeo update --check` and `codeo update` across the pool are recorded on this issue with their output. | not met | The issue's one comment is codeo's tracking table; plan Tasks 3 and 5 have not run |
+| `codeo update --host <worker>` is recorded on this issue. | not met | As above |
+| A run from a macOS controller under `/bin/bash` 3.2 is recorded, or the reason it does not apply. | not met | The plan gives the reason; neither it nor a run is on the issue |
+| Each failure found has its own issue. | not yet checkable | No run has been made on the pool |
+
+Documentation: no product behaviour changes, so no page under `docs/` moves, as the plan says. The changelog line is wrong in one claim (F14).
+
+Earlier findings:
+
+- F1 (blocking in round 1) — fixed by `76cc5e2a`: the run waits for a step back to end and reads each worker's version before saying `restored`.
+- F2 (blocking in round 1) — fixed by `76cc5e2a`: the restore runs in its own process group. The reviewer ran Ctrl-C and a closed terminal on a real pty with a stub `ssh`; both restored.
+- F3 (blocking in round 1) — fixed by `76cc5e2a`: the masked run above passes.
+- F5-F11 (non-blocking in round 1) — fixed by `76cc5e2a`; what is left of them is in F15.
+
+Findings:
+
+- F4 — blocking, `/codeo:implement`. Plan Tasks 3-5 have still not run, so criteria 1-3 are not met. They need the engineer's hosts. Nothing found in this round stops them.
+- F12 — non-blocking, `/codeo:plan`. Task 5 posts the raw log with `--body-file`, which GitHub renders as Markdown. Post it inside a `text` fence.
+- F13 — non-blocking, `/codeo:implement`. A restore can say `restored` while a worker's host plugin is still on the old release: with one engine, a failed plugin update is a note and `codeo update` exits 0 (`upd_plugin_note`), and `restore` judges only that status and `codeo --version` (`tests/update-live.sh:445-464`). The note is in the log. The normal path is covered by the final `--check`. Read, not reproduced.
+- F14 — non-blocking, `/codeo:implement`. `changelog.d/759.md` says `--pool` runs without touching the real serve home. Only `serve.conf` and `pool.conf` are left alone: the plain update installs the helper scripts into `script_home`, which by default is the same directory. Neither the changelog nor the header says that the temporary controller itself is updated.
+- F15 — non-blocking, `/codeo:implement`. The printed restore command leaves out `XDG_DATA_HOME` when it decides where `pool.conf` is, and `CODEO_HOME` when `CODEO_SERVE_HOME` or `--pool` is also in play (`:419-434`). Run without them it can miss the workers.
+- F16 — non-blocking, `/codeo:implement`. A worker still busy after the wait is sent `codeo update` anyway (`:449-450`, `:574-578`), though the header says it is not restored. Two updates could then run there at once. The run still logs a FAIL and the restore command. Reproduced by the reviewer.
+- F17 — non-blocking, `/codeo:implement`. `restored` is also the phase label of the version read, so a log can hold `worker ubuntu restored: codeo 1.14.1` before the FAIL line (`:453`, `:384`).
+- F18 — non-blocking, `/codeo:implement`. `run` turns `set -e` back on inside the restore (`:248`), so a failed log write there ends it with no verdict or summary and leaves the temporary directory. Reproduced by the reviewer with the log on `/dev/full`.
+- F19 — non-blocking, `/codeo:implement`. An interrupt after a successful plain update skips the `not restored` line for an unsettled worker (`:579`, `:591-593`). The earlier FAIL line and restore command remain.
+- F20 — non-blocking, `/codeo:implement`. The header's "at most 300 s" is checked only after a full pass, each probe taking up to 60 s; and a SIGTERM sent to the script alone waits for the current codeo call to end, which it does not say.
+- F21 — non-blocking, `/codeo:implement`. The tests send the first signal only to the script's pid, never to its process group as Ctrl-C does, and the probe test fails rather than skips without `pgrep`.
+
+Not verified: anything on macOS (BSD `pgrep`, `tee`, the masked `PATH`), Bash 3.2, and real SSH hosts.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-31 — round 1: back to implement (F1-F4) · cost: codeo 1.15.0 · 6m · opus-5-6 399k in + 1.5M cached / 21k out · sonnet-5-6 60k in + 1.1M cached / 3k out · time: model 4m47s · tools 0m38s · network 0m01s · engineer 0m11s · idle 0m00s · wall 5m37s · on macos-arm64
+- 2026-12-31 — round 2: back to implement (F4, the pool runs) · cost: codeo 1.15.0 · 8m · opus-5-6 314k in + 1.2M cached / 33k out · sonnet-5-6 182k in + 605k cached / 6k out · time: model 7m43s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m47s · on macos-arm64
