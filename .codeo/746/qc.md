@@ -18,7 +18,7 @@ None.
 
 ### Round 1 — clear
 
-Verdict: CLEAR — ready for `/codeo:close`.
+**Verdict: clear** — ready for `/codeo:close`.
 
 **Suites:**
 - `containers`: PASS (`bash scripts/containers.sh --check`)
