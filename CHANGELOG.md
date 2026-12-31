@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.15.0 — 2026-12-31
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- `codeo update` on a pool controller also updates every worker to the same release, and `codeo update --host <name>` updates one machine (#745). The first `codeo update` onto this release does not reach the workers, because the old command runs it; run `codeo update` once more. An invalid or unreadable `pool.conf` makes a controller's update exit 1.
+- Fixed remaining spinner stops (`inst_spin_stop`, `prog_spin_stop`, `pool_spin_stop`, `cap_spin_stop`) so they freeze, kill direct children, and terminate with `SIGKILL` instead of hanging in `wait` when `SIGTERM` is dropped, and guarded all remaining `read -t <> <(:)` tick loops in `install.sh`, `codeo`, `scripts/gate.sh`, and `scripts/release.sh` against busy-looping when reopening `<(:)` is refused (#746).
+- Fix `t_hangup_after_success_overwrites_it` in `tests/gate.test.sh` failing when invoked from a shell that ignores `SIGHUP`: restore default `SIGHUP` disposition via `env --default-signal=HUP` or `perl` when available, or skip with an explanation otherwise (#747).
+- Added Antigravity (`agy`) dev-container parity: Turbo / auto-accept defaults and terminal `title` command in `~/.gemini/antigravity-cli/settings.json` (preserving credential/`rm -rf` denies and `sudo` ask without clobbering existing user rules), safe `trustedWorkspaces` pre-seeding, an interactive `agy --remote-control` shell wrapper in `agy`-mode containers (`CODEO_AGY_REMOTE_CONTROL=0` to disable), and `<codename> [home|#N] · <NN>-<convId8>` conversation naming via `hooks.json`, `hooks/session-title.sh`, and `.devcontainer/scripts/session-title.sh` (#749).
+- Added root `AGENTS.md` and `CLAUDE.md` Pass-1 guides for `kbajpai/codeo`, added a fast mechanical pre-flight (`dossier-check.sh`, `overlap.sh --outside`, and conditional `containers.sh --check`) to `/codeo:implement` before hand-off while preserving `implement-09`, and instructed `/codeo:qc` independent reviewers not to run full test suites concurrently with QC step 4 (#750).
+
 ## v1.14.1 — 2026-12-30
 
 Config schema: 1 (unchanged)
