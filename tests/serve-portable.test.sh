@@ -41,7 +41,7 @@ scripts=(
 scripts_use_only_bash_3_2_and_bsd_constructs() {
     local target code pat hit
     local fixed=('declare -A' 'declare -n' 'local -n' 'mapfile' 'readarray' 'coproc' '&>' '|&' ';&' ';;&'
-        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'grep -P' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID' # gnu-free: ok
+        '[[ -v' 'readlink -f' 'sed -i' 'stat -c' 'date -d' 'xargs -r' '=(' '$EPOCHSECONDS' '$BASHPID' # gnu-free: ok
         '--pid' 'tail -F' 'local -a x=(')
     for target in "${scripts[@]}"; do
         # Whole-line comments and blank lines are dropped; a trailing comment is still scanned.
@@ -50,6 +50,8 @@ scripts_use_only_bash_3_2_and_bsd_constructs() {
             hit=$(printf '%s\n' "$code" | grep -nF -- "$pat") || hit=''
             [[ -z "$hit" ]] || fail "${target##*/} uses '$pat' (bash 4+ or GNU-only): $hit"
         done
+        hit=$(printf '%s\n' "$code" | grep -nE '(^|[^[:alnum:]_-])grep -P') || hit='' # gnu-free: ok
+        [[ -z "$hit" ]] || fail "${target##*/} uses 'grep -P' (bash 4+ or GNU-only): $hit"
         hit=$(printf '%s\n' "$code" | grep -nE '\$\{[^}]*(,,|\^\^)') || hit=''
         [[ -z "$hit" ]] || fail "${target##*/} uses a case-conversion expansion (bash 4+): $hit"
         hit=$(printf '%s\n' "$code" | grep -nE '\[\[.*=~[[:space:]]*["'"'"']') || hit=''

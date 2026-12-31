@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 55
+# codeo-template: 56
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -1128,7 +1128,14 @@ pool_cursor_show() {
 }
 pool_spin_stop() {
     if [[ -n "$pool_spin_pid" ]]; then
-        kill "$pool_spin_pid" 2>/dev/null || true
+        local child
+        kill -STOP "$pool_spin_pid" 2>/dev/null || true
+        if command -v pgrep >/dev/null 2>&1; then
+            for child in $(pgrep -P "$pool_spin_pid" 2>/dev/null || true); do
+                kill -KILL "$child" 2>/dev/null || true
+            done
+        fi
+        kill -KILL "$pool_spin_pid" 2>/dev/null || true
         wait "$pool_spin_pid" 2>/dev/null || true
         pool_spin_pid=""
         if pool_is_tty; then
@@ -1152,7 +1159,6 @@ pool_spin_start() {
         fi
         return 0
     fi
-    command -v sleep >/dev/null 2>&1 || return 0
     pool_tick_init
     tick=$pool_tick
     pool_is_utf8 && use_utf8=1
@@ -1161,7 +1167,7 @@ pool_spin_start() {
     (
         sp=""
         trap '[ -z "$sp" ] || kill "$sp" 2>/dev/null || true; exit 0' INT TERM HUP
-        local i=0 start_s=$SECONDS elapsed ef f
+        local i=0 start_s=$SECONDS elapsed ef f rr
         while :; do
             elapsed=$((SECONDS - start_s))
             ef=$(pool_fmt_secs "$elapsed")
@@ -1185,10 +1191,17 @@ pool_spin_start() {
             else
                 printf '\r  %s %-58s (%s)   ' "$f" "$label" "$ef" >&2 2>/dev/null || exit 0
             fi
-            sleep "$tick" &
-            sp=$!
-            wait "$sp" || exit 0
-            sp=""
+            rr=0
+            if [[ ${BASH_VERSINFO[0]:-0} -ge 4 ]]; then
+                read -r -t "$tick" _ 2>/dev/null <> <(:) || rr=$?
+            fi
+            if ((rr <= 128)); then
+                command -v sleep >/dev/null 2>&1 || exit 0
+                sleep "$tick" &
+                sp=$!
+                wait "$sp" || exit 0
+                sp=""
+            fi
             i=$((i + 1))
         done
     ) </dev/null &

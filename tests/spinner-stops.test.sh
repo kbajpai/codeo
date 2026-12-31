@@ -1,0 +1,356 @@
+#!/usr/bin/env bash
+# Regression tests for #746:
+#   - inst_spin_stop (install.sh), prog_spin_stop (.devcontainer/codeo),
+#     pool_spin_stop (.devcontainer/codeo-pool.sh), cap_spin_stop (.devcontainer/codeo-container.sh)
+#     return without hanging when SIGTERM is dropped and leave no spinner/sleep children behind.
+#   - All six read -t <> <(:)` tick sites (install.sh, .devcontainer/codeo, scripts/gate.sh x2,
+#     scripts/release.sh x2) fall back cleanly when reopening <(:)` is refused and never busy-loop
+#     or emit stderr errors.
+#   - lib/ui.sh comment does not limit the dropped-TERM hang to Bash 5.2.
+#
+#   bash tests/spinner-stops.test.sh
+set -euo pipefail
+# shellcheck source=git-env.sh
+source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=portable-helpers.sh
+source "$repo/tests/portable-helpers.sh"
+
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/codeo-spinner-stops.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+
+bash_abs=$(command -v bash)
+pty_run="$scratch/pty_run"
+make_pty_run "$pty_run" "$bash_abs"
+
+failures=0
+current=""
+
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+# extract_funcs <file> <start-regex> <stop-regex>: print lines from start-regex (inclusive)
+# up to stop-regex (exclusive).
+extract_funcs() {
+    local file=$1 start_re=$2 stop_re=$3
+    awk -v s="$start_re" -v e="$stop_re" '
+        !on && $0 ~ s { on = 1 }
+        on && e != "" && $0 ~ e { exit }
+        on { print }
+    ' "$file"
+}
+
+# Build self-contained helper libraries extracted directly from each production script so tests
+# execute the real spinner functions verbatim.
+prepare_libs() {
+    mkdir -p "$scratch/libs"
+
+    extract_funcs "$repo/install.sh" '^inst_spin_pid=""' '^inst_step_start\(\)' >"$scratch/libs/install.sh"
+    extract_funcs "$repo/.devcontainer/codeo" '^prog_text_w=' '^prog_trap_default\(\)' >"$scratch/libs/codeo-a.sh"
+    extract_funcs "$repo/.devcontainer/codeo" '^prog_spin_start\(\)' '^prog_transient_start\(\)' >"$scratch/libs/codeo-b.sh"
+    {
+        printf 'prog_spin_pid=""\nprog_cursor_hidden=0\nprog_tick=""\nprog_label_file=""\n'
+        cat "$scratch/libs/codeo-a.sh" "$scratch/libs/codeo-b.sh"
+    } >"$scratch/libs/codeo.sh"
+
+    {
+        printf '_pool_orig_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}\n'
+        extract_funcs "$repo/.devcontainer/codeo-pool.sh" '^pool_spin_pid=""' '^# The fixed script run inside'
+    } >"$scratch/libs/pool.sh"
+
+    {
+        printf 'cap_spin_pid=""\ncap_cursor_hidden=0\ncap_tick=""\ncap_step_t=0\ncap_step_lbl=""\ncap_file=""\n'
+        extract_funcs "$repo/.devcontainer/codeo-container.sh" '^cap_fmt_secs\(\)' '^# cap_step_settle '
+    } >"$scratch/libs/container.sh"
+
+    {
+        printf 'source "%s/lib/env.sh"\n' "$repo"
+        printf 'source "%s/lib/ui.sh"\n' "$repo"
+        printf '_rel_watch_pid=""\n'
+        extract_funcs "$repo/scripts/release.sh" '^rel_dry_test_watch_stop\(\)' '^rel_cleanup\(\)'
+        extract_funcs "$repo/scripts/release.sh" '^rel_parse_test_progress\(\)' '^# rel_run_gate_cmd '
+    } >"$scratch/libs/release.sh"
+
+    {
+        printf 'source "%s/lib/ui.sh"\n' "$repo"
+        printf 'gate_prog_spin_pid=""\ngate_run_file=""\ngate_run_pid=$$\ngate_run_started=""\n'
+        printf 'gate_run_write() { :; }\n'
+        printf 'gate_prog_is_tty() { ui_is_tty; }\n'
+        printf 'gate_prog_use_color() { ui_use_color; }\n'
+        printf 'gate_prog_notice() { :; }\n'
+        printf 'gate_fmt_secs() { ui_fmt_secs "$1"; }\n'
+        printf 'gate_parse_progress() { printf "0\\t0\\t0\\t\\t\\t\\n"; }\n'
+        extract_funcs "$repo/scripts/gate.sh" '^gate_kill_group\(\)' '^gate_prog_spin_pid='
+        extract_funcs "$repo/scripts/gate.sh" '^gate_prog_spin_stop\(\)' '^# gate_prog_notice '
+        extract_funcs "$repo/scripts/gate.sh" '^gate_prog_spin_start\(\)' '^# gate_prog_start '
+    } >"$scratch/libs/gate.sh"
+}
+
+# run_drop_term_check <name> <lib> <pid_var> <tick_var> <start_fn> <stop_fn> <extra_init>
+run_drop_term_check() {
+    local name=$1 lib=$2 pid_var=$3 tick_var=$4 start_fn=$5 stop_fn=$6 extra_init=$7
+    local sh d mode n=0 i p
+    local shells=("$bash_abs") has_pgrep=1
+    [[ /bin/bash -ef "$bash_abs" ]] || shells+=(/bin/bash)
+    command -v pgrep >/dev/null 2>&1 || has_pgrep=0
+
+    for sh in "${shells[@]}"; do
+        for mode in read-tick sleep-tick; do
+            n=$((n + 1))
+            d="$scratch/drop-$name-$n"
+            mkdir -p "$d"
+            cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$lib"
+$extra_init
+trap 'exit 143' TERM
+kill() {
+    if [[ "\${!#}" == "\$$pid_var" ]]; then
+        case "\$1" in
+            -KILL | -STOP | -0) ;;
+            *) return 0 ;;
+        esac
+        builtin kill "\$@"
+    else
+        builtin kill "\$@" || return
+        [[ "\$1" != -KILL ]] || command sleep 0.05
+    fi
+}
+if [[ $mode == sleep-tick ]]; then
+    read() {
+        local a
+        for a in "\$@"; do
+            [[ "\$a" != -t ]] || return 1
+        done
+        builtin read "\$@"
+    }
+fi
+printf '%s\n' "\$\$" >"$d/driver.pid"
+for _ in 1 2 3; do
+    $start_fn "quick..."
+    $stop_fn
+done
+$tick_var=30
+$start_fn "working..."
+printf '%s\n' "\$$pid_var" >"$d/spin.pid"
+if [[ $mode == sleep-tick && $has_pgrep == 1 ]]; then
+    for ((i = 0; i < 100; i++)); do
+        pgrep -P "\$$pid_var" -x sleep >/dev/null && break
+        command sleep 0.05
+    done
+else
+    command sleep 0.35
+fi
+pgrep -P "\$$pid_var" -x sleep >"$d/child.pids" 2>/dev/null || true
+$stop_fn
+for p in \$(cat "$d/spin.pid" "$d/child.pids"); do
+    st=""
+    for ((i = 0; i < 20; i++)); do
+        st=\$(ps -o stat= -p "\$p" 2>/dev/null || true)
+        [[ -n "\$st" && "\$st" != Z* ]] || break
+        command sleep 0.05
+    done
+    if [[ -n "\$st" && "\$st" != Z* ]]; then
+        printf '%s\n' "\$p" >>"$d/survivors"
+        builtin kill -KILL "\$p" 2>/dev/null || true
+    fi
+done
+PATH=/nonexistent
+$tick_var=0.12
+$start_fn "bare..."
+$stop_fn
+: >"$d/done"
+DRV
+            (
+                unset NO_COLOR CODEO_PROGRESS
+                export TERM=xterm-256color
+                "$pty_run" "$d/tty" "$sh $d/driver.sh" </dev/null >/dev/null 2>&1
+            ) &
+            local runner=$!
+            for ((i = 0; i < 100; i++)); do
+                [[ -e "$d/done" ]] && break
+                sleep 0.1
+            done
+            if [[ ! -e "$d/done" ]]; then
+                fail "$name ($sh $mode): $stop_fn did not return"
+                p=$(cat "$d/driver.pid" 2>/dev/null || true)
+                if [[ -n "$p" ]]; then
+                    # shellcheck disable=SC2046
+                    kill -KILL $(pgrep -P "$p" 2>/dev/null) "$p" 2>/dev/null || true
+                else
+                    kill "$runner" 2>/dev/null || true
+                fi
+                for p in $(cat "$d/spin.pid" "$d/child.pids" 2>/dev/null || true); do
+                    kill -KILL "$p" 2>/dev/null || true
+                done
+            fi
+            wait "$runner" 2>/dev/null || true
+            for p in $(cat "$d/survivors" 2>/dev/null || true); do
+                fail "$name ($sh $mode): process $p survived $stop_fn"
+            done
+            [[ "$mode" != sleep-tick || "$has_pgrep" == 0 || -s "$d/child.pids" ]] ||
+                fail "$name ($sh $mode): no sleep child to stop"
+            LC_ALL=C grep -q $'\r\033\[K' "$d/tty" || fail "$name ($sh $mode): spinner line was not erased"
+            ! grep -q 'Killed' "$d/tty" || fail "$name ($sh $mode): job-control 'Killed' notice on terminal"
+        done
+    done
+}
+
+t_inst_spin_stop_returns_and_reaps() {
+    run_drop_term_check inst "$scratch/libs/install.sh" inst_spin_pid inst_tick inst_spin_start inst_spin_stop ""
+}
+
+t_prog_spin_stop_returns_and_reaps() {
+    run_drop_term_check prog "$scratch/libs/codeo.sh" prog_spin_pid prog_tick prog_spin_start prog_spin_stop ""
+}
+
+t_pool_spin_stop_returns_and_reaps() {
+    run_drop_term_check pool "$scratch/libs/pool.sh" pool_spin_pid pool_tick pool_spin_start pool_spin_stop ""
+}
+
+t_cap_spin_stop_returns_and_reaps() {
+    local capf="$scratch/cap-dummy.log"
+    : >"$capf"
+    run_drop_term_check cap "$scratch/libs/container.sh" cap_spin_pid cap_tick cap_spin_start cap_spin_stop "cap_file='$capf'"
+}
+
+# run_no_busy_loop_check <name> <lib> <setup_and_run_snippet> <marker>
+run_no_busy_loop_check() {
+    local name=$1 lib=$2 body=$3 marker=$4
+    local d="$scratch/tick-$name" frames
+    mkdir -p "$d"
+    cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$lib"
+read() {
+    local a
+    for a in "\$@"; do
+        [[ "\$a" != -t ]] || return 1
+    done
+    builtin read "\$@"
+}
+$body
+DRV
+    (
+        unset NO_COLOR CODEO_PROGRESS
+        export TERM=xterm-256color
+        "$pty_run" "$d/tty" "$bash_abs $d/driver.sh" </dev/null >/dev/null 2>&1
+    ) || fail "$name tick driver failed"
+    frames=$(LC_ALL=C grep -o "$marker" "$d/tty" | wc -l || true)
+    frames=$((frames + 0))
+    ((frames >= 2 && frames < 30)) || fail "$name: expected 2..29 frames in 0.5 s when read -t fails, got $frames"
+}
+
+t_spinner_ticks_do_not_busy_loop_when_read_refused() {
+    run_no_busy_loop_check inst "$scratch/libs/install.sh" \
+        'inst_spin_start "inst-tick..."; sleep 0.5; inst_spin_stop' 'inst-tick\.\.\.'
+    run_no_busy_loop_check codeo "$scratch/libs/codeo.sh" \
+        'prog_spin_start "codeo-tick..."; sleep 0.5; prog_spin_stop' 'codeo-tick\.\.\.'
+    run_no_busy_loop_check gate-prog "$scratch/libs/gate.sh" \
+        'gate_prog_spin_start "tests" "gate-tick..."; sleep 0.5; gate_prog_spin_stop' 'gate-tick\.\.\.'
+    local dummy_log="$scratch/dummy-watch.log"
+    : >"$dummy_log"
+    run_no_busy_loop_check rel-dry "$scratch/libs/release.sh" \
+        "rel_dry_test_watch_start '$dummy_log' '[1/1] dry'; sleep 0.5; rel_dry_test_watch_stop" 'running test suite\.\.\.'
+    run_no_busy_loop_check rel-gate "$scratch/libs/release.sh" \
+        "rel_gate_watch_start '$dummy_log' '[1/1] gate' 'relgate-tick...' 0; sleep 0.5; rel_dry_test_watch_stop" 'relgate-tick\.\.\.'
+}
+
+t_gate_kill_group_waits_when_read_refused() {
+    local d="$scratch/gate-kill"
+    mkdir -p "$d"
+    # Spawn a target that ignores TERM for 0.35s then exits cleanly, with read -t stubbed to fail.
+    # If gate_kill_group busy-looped without sleeping, it would SIGKILL immediately instead of waiting.
+    cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$scratch/libs/gate.sh"
+read() {
+    local a
+    for a in "\$@"; do
+        [[ "\$a" != -t ]] || return 1
+    done
+    builtin read "\$@"
+}
+(
+    sp=""
+    trap '[ -z "\$sp" ] || kill "\$sp" 2>/dev/null || true; command sleep 0.35; printf "clean\\n" >"$d/exit-state"; exit 0' TERM
+    printf "ready\\n" >"$d/ready"
+    command sleep 10 &
+    sp=\$!
+    wait "\$sp" || true
+) &
+pid=\$!
+for ((i = 0; i < 40; i++)); do
+    [[ -f "$d/ready" ]] && break
+    command sleep 0.05
+done
+gate_kill_group "\$pid"
+wait "\$pid" 2>/dev/null || true
+DRV
+    "$bash_abs" "$d/driver.sh" || fail "gate_kill_group driver failed"
+    [[ "$(cat "$d/exit-state" 2>/dev/null || true)" == "clean" ]] ||
+        fail "gate_kill_group did not wait when read -t was refused (killed process before graceful 0.35s exit)"
+}
+
+t_all_read_tick_sites_silence_refused_open_and_check_status() {
+    local file line count err
+    local files=(
+        "$repo/lib/ui.sh"
+        "$repo/install.sh"
+        "$repo/.devcontainer/codeo"
+        "$repo/.devcontainer/codeo-pool.sh"
+        "$repo/.devcontainer/codeo-container.sh"
+        "$repo/scripts/gate.sh"
+        "$repo/scripts/release.sh"
+    )
+    for file in "${files[@]}"; do
+        count=0
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            count=$((count + 1))
+            if [[ "$line" != *'|| rr=$?'* ]]; then
+                fail "$file: tick line does not capture rr: $line"
+                continue
+            fi
+            local probe=${line/'<(:)'/"$scratch/no-such-dir/fifo"}
+            err=$("$bash_abs" -c "tick=1; rr=0; $probe; ((rr > 0 && rr <= 128))" 2>&1) ||
+                fail "$file: refused open was not reported in rr: $line"
+            [[ -z "$err" ]] || fail "$file: refused open wrote to stderr ($err): $line"
+        done < <(grep -E '^[[:space:]]*read -r -t ' "$file" | grep -F '<(:)' || true)
+        ((count > 0)) || fail "$file: expected at least one guarded read -t <> <(:) line"
+    done
+}
+
+t_lib_ui_comment_not_limited_to_bash_5_2() {
+    local comment
+    comment=$(sed -n '/^ui_spin_stop()/,/local child/p' "$repo/lib/ui.sh")
+    if grep -Fq 'Bash 5.2 can drop' <<<"$comment"; then
+        fail "lib/ui.sh comment still limits dropped-TERM hang to Bash 5.2"
+    fi
+    grep -Fq '4.4' <<<"$comment" && grep -Fq '5.3' <<<"$comment" ||
+        fail "lib/ui.sh comment should note multiple Bash versions (e.g., 4.4, 5.2, 5.3)"
+}
+
+prepare_libs
+
+for fn in \
+    t_inst_spin_stop_returns_and_reaps \
+    t_prog_spin_stop_returns_and_reaps \
+    t_pool_spin_stop_returns_and_reaps \
+    t_cap_spin_stop_returns_and_reaps \
+    t_spinner_ticks_do_not_busy_loop_when_read_refused \
+    t_gate_kill_group_waits_when_read_refused \
+    t_all_read_tick_sites_silence_refused_open_and_check_status \
+    t_lib_ui_comment_not_limited_to_bash_5_2; do
+    current=$fn
+    "$fn"
+done
+
+if ((failures > 0)); then
+    printf '%d failure(s)\n' "$failures"
+    exit 1
+fi
+echo "ok: spinner-stops.test.sh"

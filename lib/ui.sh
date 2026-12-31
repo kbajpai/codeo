@@ -90,11 +90,11 @@ ui_cursor_show() {
 # ui_spin_stop: terminate any active spinner, restore the cursor, and erase the transient TTY line.
 ui_spin_stop() {
     if [[ -n "$_ui_spin_pid" ]]; then
-        # SIGKILL, not SIGTERM: Bash 5.2 can drop a TERM sent while the subshell is starting when the
-        # caller traps TERM, and wait would never return. KILL skips the spinner's trap, so its
-        # children (the sleep tick, on Bash 3.2 or where the timed read is refused) are killed first.
-        # STOP freezes it before that, so it cannot report the killed sleep ("Killed") or start
-        # another after pgrep has looked.
+        # SIGKILL, not SIGTERM: Bash (seen on 4.4, 5.2 and 5.3) can drop a TERM sent while the subshell
+        # is starting when the caller traps TERM, and wait would never return. KILL skips the spinner's
+        # trap, so its children (the sleep tick, on Bash 3.2 or where the timed read is refused) are
+        # killed first. STOP freezes it before that, so it cannot report the killed sleep ("Killed") or
+        # start another after pgrep has looked.
         local child
         kill -STOP "$_ui_spin_pid" 2>/dev/null || true
         if command -v pgrep >/dev/null 2>&1; then
