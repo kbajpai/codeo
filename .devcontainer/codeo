@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 302
+# codeo-template: 303
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5362,7 +5362,11 @@ upd_host_check() {
     [[ "$(serve_role)" == controller ]] ||
         die "--host $upd_host: only a pool controller can update another host; nothing changed"
     while read -r name rest; do
-        [[ "$name" != "$upd_host" ]] || { upd_host_entry="$name $rest"; break; }
+        if [[ "$name" == '!' ]]; then
+            upd_note "$(upd_bad_pool "${rest%% *}" "${rest#* }")"
+        elif [[ "$name" == "$upd_host" && -z "$upd_host_entry" ]]; then
+            upd_host_entry="$name $rest"
+        fi
     done <<<"$(upd_pool_entries)"
     [[ -n "$upd_host_entry" ]] || die "--host $upd_host: no such host in pool.conf; nothing changed"
     [[ -z "${CODEO_RAW_URL:-}" ]] ||
@@ -5842,13 +5846,16 @@ upd_sync_homes() {
     return 0
 }
 
-# upd_pool_entries: print "name user address port" for each valid line of pool.conf in the serve home; blank and
-# comment lines are skipped and an invalid one gets a note. Nothing with no readable pool.conf.
+# upd_pool_entries: print "name user address port" for each valid line of pool.conf in the serve home and
+# "! <line-number> <first-word>" for each invalid one, or "! 0 -" when pool.conf exists but is not a readable file;
+# blank and comment lines are skipped. Nothing with no pool.conf. Every caller handles the "!" lines.
 upd_pool_entries() {
-    local conf line wname wuser waddr wport
+    local conf line wname wuser waddr wport n=0
     conf="$(serve_home)/pool.conf"
-    [[ -r "$conf" && -f "$conf" ]] || return 0
+    [[ -e "$conf" || -L "$conf" ]] || return 0
+    [[ -r "$conf" && -f "$conf" ]] || { echo '! 0 -'; return 0; }
     while IFS= read -r line || [[ -n "$line" ]]; do
+        n=$((n + 1))
         line=${line//$'\r'/}
         [[ -n "${line//[[:space:]]/}" && "$line" != \#* ]] || continue
         wname="" wuser="" waddr="" wport=""
@@ -5858,11 +5865,27 @@ upd_pool_entries() {
             [[ ! "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] ||
             [[ ! "$waddr" =~ ^[A-Za-z0-9._:-]+$ || "$waddr" == -* ]] ||
             [[ ! "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || ((10#$wport > 65535)); then
-            upd_note "skipping invalid pool.conf entry"
+            printf '! %s %s\n' "$n" "$wname"
             continue
         fi
         printf '%s %s %s %s\n' "$wname" "$wuser" "$waddr" "$wport"
     done <"$conf"
+}
+
+# upd_bad_pool <line-number> <first-word>: what to say about a "!" line of upd_pool_entries; line 0 is a pool.conf
+# that cannot be read.
+upd_bad_pool() {
+    if [[ "$1" -eq 0 ]]; then
+        printf 'cannot read %s; pool workers %s updated' "$(serve_home)/pool.conf" "$([[ -n "$upd_check" ]] && echo "would not be" || echo "were not")"
+    else
+        printf 'pool.conf line %s (%s): invalid, worker not %s' "$1" "$(printf '%s' "$2" | upd_printable)" "$([[ -n "$upd_check" ]] && echo checked || echo updated)"
+    fi
+}
+
+# upd_bad_fail <line-number> <first-word>: a "!" line as a failed worker: say so on stderr, under -q too.
+upd_bad_fail() {
+    echo "codeo: $(upd_bad_pool "$1" "$2")" >&2 || true
+    upd_workers_failed=1
 }
 
 # upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
@@ -5943,15 +5966,22 @@ upd_worker_stderr() {
 # A failure goes to stderr, under -q too, with the worker's own stderr, which a success shows too unless this run is
 # under -q. Nothing of this host's token is sent.
 upd_worker() {
-    local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err" step="codeo --version"
+    local name=$1 tag=$5 env out old="" rc=0 cmd reason errf="$upd_tmp/worker.err" step="codeo --version" cli=codeo
     upd_worker_state=failed
     : >"$errf"
     env=$(upd_worker_env "$2" "$3" "$4")
     out=$(upd_remote "$2" "$3" "$4" "${env}codeo --version" "$UPD_WORKER_LIMIT" 2>"$errf") || rc=$?
     if [[ "$rc" -eq 0 ]]; then
         old=$(upd_version_of "$out")
+        # codeo update has had --cli-only since v1.6.0, so an older worker is sent nothing.
+        if [[ -n "$upd_cli_only" && "$old" =~ ^(0|1\.[0-5])\. ]]; then
+            echo "$name: failed: its codeo v$old has no --cli-only; update it without --cli-only" >&2 || true
+            return 0
+        fi
+        # v1.9.x and v1.10.x choose a project before update; older releases reject --project, newer need none.
+        [[ ! "$old" =~ ^1\.(9|10)\. ]] || cli="codeo --project $proj_builtin_codename"
         # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
-        cmd="${env}CODEO_UPDATE_REMOTE=1 codeo update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
+        cmd="${env}CODEO_UPDATE_REMOTE=1 $cli update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
         step="codeo update"
         upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >/dev/null 2>"$errf" || rc=$?
         if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
@@ -5969,7 +5999,7 @@ upd_worker() {
         # Under --check, status 0 says nothing differs, whatever version line the worker printed.
         if [[ -n "$upd_check" || "v$old" == "$tag" ]]; then
             upd_worker_state=current
-            upd_say "$name: already $tag"
+            if [[ -n "$upd_check" ]]; then upd_say "$name: already $tag"; else upd_say "$name: $tag, no version change"; fi
         else
             upd_worker_state=updated
             upd_say "$name: codeo v${old:-?} → $tag"
@@ -5993,17 +6023,25 @@ upd_worker() {
     upd_worker_stderr "$name" "$errf"
 }
 
-# upd_workers <tag> <entries>: upd_worker for each line of upd_pool_entries, one at a time in pool.conf order; set
-# upd_workers_failed and upd_workers_would (0 or 1) and, for more than one worker, print a summary of the workers
-# updated, or under --check of those that would change.
+# upd_workers <tag> <entries>: upd_worker for each line of upd_pool_entries, one at a time in pool.conf order, a "!"
+# line counting as a failed worker named "line <n>"; set upd_workers_failed and upd_workers_would (0 or 1) and, for
+# more than one entry, print a summary of the workers updated and unchanged, or under --check of those that would
+# change.
 upd_workers() {
-    local tag=$1 name user address port total=0 would=0 summary
+    local tag=$1 name user address port total=0 updated=0 unchanged=0 would=0 summary
     local -a failed=()
     while read -r name user address port; do
         total=$((total + 1))
+        if [[ "$name" == '!' ]]; then
+            upd_bad_fail "$user" "$address"
+            failed+=("line $user")
+            continue
+        fi
         upd_worker "$name" "$user" "$address" "$port" "$tag"
         case "$upd_worker_state" in
             failed) failed+=("$name") upd_workers_failed=1 ;;
+            updated) updated=$((updated + 1)) ;;
+            current) unchanged=$((unchanged + 1)) ;;
             would) would=$((would + 1)) upd_workers_would=1 ;;
         esac
     done <<<"$2"
@@ -6011,7 +6049,7 @@ upd_workers() {
     if [[ -n "$upd_check" ]]; then
         summary="$would of $total workers would change"
     else
-        summary="$((total - ${#failed[@]})) of $total workers updated"
+        summary="$total workers: $updated updated, $unchanged unchanged"
     fi
     if ((${#failed[@]} > 0)); then
         echo "$summary; failed: $(upd_join "${failed[@]}")" >&2 || true
@@ -6049,11 +6087,12 @@ upd_host_run() {
 
 # upd_drift_summary <new-version>: what follows this host's own update. A running home container whose image
 # Dockerfile hash mismatches gets a hint (not under -q). On a pool controller the workers in pool.conf are updated
-# to upd_tag (under -q too), or under --check only checked against it; on an unconfigured host with a pool.conf,
-# and on a controller under --host local, workers running a different codeo version get a hint (not under -q) and
-# an unreachable one a non-fatal note.
+# to upd_tag (under -q too), or under --check only checked against it, and an invalid pool.conf line fails the run.
+# On an unconfigured host with a pool.conf, on a controller under --host local and after a plain update by an adopted
+# project's controller, which cannot update workers, workers running a different codeo version get a hint (not under
+# -q), and an unreachable one or an invalid line a non-fatal note.
 upd_drift_summary() {
-    local want=${1#v} fresh role entries wname wuser waddr wport wout wver advice="run codeo update on each"
+    local want=${1#v} fresh role entries wname wuser waddr wport wout wver valid="" advice="run codeo update on each"
     local -a behind=()
     if [[ -z "$upd_quiet" && -n "$upd_home_c" ]]; then
         fresh=$(docker exec "$upd_home_c" bash "/workspaces/$proj_codename-home/.devcontainer/scripts/image-check.sh" 2>/dev/null </dev/null) || fresh=""
@@ -6064,28 +6103,42 @@ upd_drift_summary() {
     role=$(serve_role)
     if [[ "$role" == controller && "$upd_host" != local ]]; then
         [[ -z "${CODEO_UPDATE_REMOTE:-}" ]] || return 0
-        entries=$(upd_pool_entries)
-        [[ -n "$entries" ]] || return 0
-        if [[ -n "${CODEO_RAW_URL:-}" ]]; then
-            if [[ -n "$upd_check" ]]; then upd_note "CODEO_RAW_URL is set; pool workers would not be updated"; else upd_note "CODEO_RAW_URL is set; pool workers were not updated"; fi
-        elif [[ -z "$upd_tag" ]]; then
-            return 0
-        elif ! command -v ssh >/dev/null 2>&1; then
-            if [[ -n "$upd_check" ]]; then
-                echo "codeo: ssh is not installed; pool workers would not be updated" >&2 || true
-            else
-                echo "codeo: ssh is not installed; pool workers were not updated" >&2 || true
+        if [[ -n "${CODEO_RAW_URL:-}" || -n "$upd_tag" ]]; then
+            entries=$(upd_pool_entries)
+            [[ -n "$entries" ]] || return 0
+            if [[ -z "${CODEO_RAW_URL:-}" ]] && command -v ssh >/dev/null 2>&1; then
+                upd_workers "$upd_tag" "$entries"
+                return 0
             fi
-            upd_workers_failed=1
-        else
-            upd_workers "$upd_tag" "$entries"
+            # Nothing is sent to any worker; an invalid line still fails the run.
+            while read -r wname wuser waddr wport; do
+                if [[ "$wname" == '!' ]]; then upd_bad_fail "$wuser" "$waddr"; else valid=1; fi
+            done <<<"$entries"
+            [[ -n "$valid" ]] || return 0
+            if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+                if [[ -n "$upd_check" ]]; then upd_note "CODEO_RAW_URL is set; pool workers would not be updated"; else upd_note "CODEO_RAW_URL is set; pool workers were not updated"; fi
+            else
+                if [[ -n "$upd_check" ]]; then
+                    echo "codeo: ssh is not installed; pool workers would not be updated" >&2 || true
+                else
+                    echo "codeo: ssh is not installed; pool workers were not updated" >&2 || true
+                fi
+                upd_workers_failed=1
+            fi
+            return 0
         fi
-    elif [[ ( "$role" == unconfigured || "$role" == controller ) && -z "$upd_quiet" ]] && command -v ssh >/dev/null 2>&1; then
-        [[ "$role" != controller ]] || advice="run codeo update to update them"
+        # An adopted project's command looks up no release to send: after a plain update, the hint below.
+        [[ -z "$upd_check" ]] || return 0
+    fi
+    if [[ ( "$role" == unconfigured || "$role" == controller ) && -z "$upd_quiet" ]] && command -v ssh >/dev/null 2>&1; then
+        [[ "$role" != controller || "$(upd_mode)" != releases || -n "${CODEO_RAW_URL:-}" ]] ||
+            advice="run codeo update --host <name> to update one"
         entries=$(upd_pool_entries)
         [[ -n "$entries" ]] || return 0
         while read -r wname wuser waddr wport; do
-            if wout=$(upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "" 2>/dev/null); then
+            if [[ "$wname" == '!' ]]; then
+                upd_note "$(upd_bad_pool "$wuser" "$waddr")"
+            elif wout=$(upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "" 2>/dev/null); then
                 wver=$(upd_version_of "$wout")
                 if [[ -n "$wver" && "$wver" != "$want" ]]; then
                     behind+=("$wname (v$wver)")
@@ -6095,7 +6148,7 @@ upd_drift_summary() {
             fi
         done <<<"$entries"
         if ((${#behind[@]} > 0)); then
-            upd_say "codeo: pool worker(s) behind v$want: $(upd_join "${behind[@]}"); $advice"
+            upd_say "codeo: pool worker(s) on another version than v$want: $(upd_join "${behind[@]}"); $advice"
         fi
     fi
     return 0
