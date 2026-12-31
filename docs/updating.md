@@ -254,6 +254,8 @@ Move the plugin and the pin with the install command and [Moving a project's pin
 
 On a [pool](../.devcontainer/README.md#a-pool-of-hosts) controller, a plain `codeo update` updates the controller and then every worker in `pool.conf` to the same release, one at a time, in file order. This needs codeo's own command: the command of an adopted project has no release to pass on. For each worker the controller uses your own SSH login (`BatchMode`, no agent forwarding) and runs the worker's own `codeo update --version <tag> -q`, with `--cli-only` or `--check` when you gave it. Each worker downloads and verifies its own files with its own GitHub token; the controller sends no file and no token, so each worker needs its own network access and, for a private repository, its own sign-in.
 
+The controller reads each worker's version first. A worker on codeo v1.9.x or v1.10.x is sent `codeo --project codeo update …`, because those releases choose a project before `update`. `--cli-only` needs a worker on v1.6.0 or later: an older one is sent nothing and is reported as failed.
+
 ```mermaid
 sequenceDiagram
     participant C as controller
@@ -262,25 +264,36 @@ sequenceDiagram
     C->>C: own update or --check, to <tag>
     C->>W: codeo serve env (--check: read serve.conf)
     C->>W: codeo --version
-    C->>W: codeo update --version <tag> -q [--cli-only] [--check]
-    W-->>C: exit 0 / 100 / failure
+    alt --cli-only and the worker is older than v1.6.0
+        C->>C: failed, nothing sent
+    else the worker is on v1.9.x or v1.10.x
+        C->>W: codeo --project codeo update --version <tag> -q [--cli-only] [--check]
+        W-->>C: exit 0 / 100 / failure
+    else any other release
+        C->>W: codeo update --version <tag> -q [--cli-only] [--check]
+        W-->>C: exit 0 / 100 / failure
+    end
     C->>C: one line per worker, summary, exit status
 ```
 
 The worker needs `codeo` in `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`, or on its login `PATH`.
 
-Each worker gets one line, such as `w1: codeo v1.0.13 → v1.0.14` or `w2: already v1.0.14`, and with more than one worker a summary follows (`2 of 2 workers updated`). A worker that cannot be reached or whose update fails prints `<name>: failed: <reason>` and its own error output on stderr, under `-q` too, the other workers are still updated, and the run exits 1. A controller with workers and no `ssh` program says so and exits 1.
+Each worker gets one line, `w1: codeo v1.0.13 → v1.0.14` or `w2: v1.0.14, no version change`, and with more than one worker a summary follows (`2 workers: 1 updated, 1 unchanged`, then `; failed: <names>` on stderr when any failed). A worker that fails prints `<name>: failed: <reason>` on stderr, under `-q` too; the other workers are still updated and the run exits 1. The reason is `could not connect`, `codeo not found on its PATH`, `timed out after 300 s`, `connection lost; the update may still be running` (`connection lost` under `--check`), `codeo --version exited <N>`, `codeo update exited <N>`, or, for `--cli-only`, that its codeo has no such option. A worker's own error output follows its line on stderr, after a success too unless `-q` is given. A controller with workers and no `ssh` program says so and exits 1.
 
-Each command of a worker update is limited to 300 seconds (under `timeout` or `gtimeout`; unlimited with neither). The limit stops only the controller's `ssh`: the worker's update may still be running, so wait before you run it again.
+A plain update or `--check` on a controller, in codeo's own repository, counts an invalid `pool.conf` line as a failed worker: it prints `codeo: pool.conf line 3 (w3): invalid, worker not updated` (`not checked` under `--check`) on stderr, under `-q` too, names it `line 3` in the summary and exits 1. A `pool.conf` that cannot be read exits 1 the same way. Both still exit 1 when nothing is sent to any worker, with `CODEO_RAW_URL` set or no `ssh` program.
 
-`codeo update --check` checks the workers too and writes nothing on any machine: it reads each worker's `serve.conf` with a shell command of its own, because `codeo serve env` can create the worker's home directory and download helper scripts. A worker that would change prints `<name>: codeo v<old> → v<new> (would update)`, or `<name>: v<new>, files, plugin or home checkout would change`, and the run exits 100. A failed worker exits 1, which beats 100.
+Every worker `ssh` gives up connecting after 5 seconds and sends keepalives (`ServerAliveInterval=30`, `ServerAliveCountMax=3`), so a connection that goes silent ends after about 90 seconds. Each command of a worker update is also limited to 300 seconds on every controller, with or without `timeout` or `gtimeout`. The limit stops only the controller's `ssh`: the worker's update may still be running, so wait before you run it again.
+
+`codeo update --check` checks the workers too and installs nothing on any machine. Each worker's own `codeo update --check` downloads into a temporary directory that it removes. The controller reads the worker's `serve.conf` with a shell command of its own, because `codeo serve env` can create the worker's home directory and download helper scripts. Git's index cache in a running home container's checkout may be refreshed. A worker that would change prints `<name>: codeo v<old> → v<new> (would update)`, or `<name>: v<new>, files, plugin or home checkout would change`, one that would not prints `<name>: already v<new>`, and the summary reads `1 of 2 workers would change`. The run exits 100 when something would change. A failed worker exits 1, which beats 100.
 
 `--host <name>` updates one machine:
 
 - `codeo update --host local` updates only this host. On a controller it then names the workers that run another version, without updating them (not under `-q`).
 - `codeo update --host <worker>` updates only that worker, to the release `--version` names, else to the controller's own version. The controller downloads nothing. It is refused, with exit 1 and nothing changed, on a host that is not a controller, for a name `pool.conf` does not list, with `CODEO_RAW_URL` set, and by the command of an adopted project.
 
-With `CODEO_RAW_URL` set, a plain update leaves the workers alone and prints a note (none under `-q`). A host with a `pool.conf` but no role does not update anything remotely: it names the workers that run another version and asks you to run `codeo update` on each.
+With `CODEO_RAW_URL` set, a plain update leaves the workers alone and prints a note (none under `-q`). 
+
+Some runs update no worker and, unless `-q` is given, name those on another version: a host with a `pool.conf` but no role, a controller under `--host local`, and the controller of an adopted project after a plain update (under `--check` it says nothing about workers). The line is `codeo: pool worker(s) on another version than v1.0.14: w1 (v1.0.13); run codeo update on each`; on a controller in codeo's own repository without `CODEO_RAW_URL` it ends `run codeo update --host <name> to update one`. Each worker gets 20 seconds to report its version. One that does not, and an invalid `pool.conf` line, get a note that leaves the exit status alone.
 
 ## Moving a project's pin
 

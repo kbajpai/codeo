@@ -1,4 +1,4 @@
-.\" codeo-template: 145
+.\" codeo-template: 146
 .TH CODEO 1 "2026-12-30" "codeo 1.14.1" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -831,14 +831,21 @@ to the same release, one at a time, over your ssh login.
 Each worker runs its own \fBcodeo update\fR
 and downloads its own files with its own token;
 the controller sends no file and no token.
+A worker on v1.9.x or v1.10.x is sent
+\fBcodeo \-\-project codeo update\fR.
+With \fB\-\-cli\-only\fR, a worker older than v1.6.0 is sent nothing and fails.
 It prints one line per worker (failures also under \fB\-q\fR)
 and, for more than one, a summary.
-A worker that cannot be reached or fails makes the exit status 1.
+A worker's error output follows its line,
+after a success too unless \fB\-q\fR is given.
+A worker that cannot be reached or fails,
+an invalid \fBpool.conf\fR line or an unreadable \fBpool.conf\fR
+makes the exit status 1.
 A worker needs \fBcodeo\fR in \fB$HOME/.local/bin\fR,
 \fB/opt/homebrew/bin\fR or \fB/usr/local/bin\fR,
 or on its login \fBPATH\fR.
-Each command of a worker update is limited to 300 seconds
-(with \fBtimeout\fR or \fBgtimeout\fR);
+Every worker ssh sends keepalives,
+and each command of a worker update is limited to 300 seconds;
 the limit stops only the controller's ssh,
 so the worker's update may still be running: wait before you run it again.
 With \fBCODEO_RAW_URL\fR set, workers are left alone.
@@ -851,8 +858,9 @@ and downloads nothing here;
 only a controller can, for a worker that \fBpool.conf\fR lists,
 and not with \fBCODEO_RAW_URL\fR set.
 A host that has a \fBpool.conf\fR but no role,
-and a controller under \fB\-\-host local\fR,
-only names (not with \fB\-q\fR)
+a controller under \fB\-\-host local\fR,
+and an adopted project's controller after a plain update
+only name (not with \fB\-q\fR)
 the workers running another codeo version.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
@@ -1142,6 +1150,7 @@ For \fBrm\fR also nothing to remove (see \fBcodeo rm\fR);
 for \fBgate\fR a failed gate, a trial merge that conflicts,
 or \fBconfig get\fR of a key your own settings do not hold;
 for \fBupdate\fR, also a pool worker that cannot be reached or fails,
+an invalid or unreadable \fBpool.conf\fR on a controller,
 or a \fB\-\-host\fR that is refused.
 .TP
 .B 2
