@@ -1,4 +1,4 @@
-# Draft — spinner-stops-kill-wait
+# Issue #746 — issue
 
 ## Questions
 
@@ -53,3 +53,7 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ### Reference
 
 - #733, its dossier under `.codeo/done/733/`
+
+## Outcome
+
+Filed as #746 (https://github.com/kbajpai/codeo/issues/746), approved by the engineer.
