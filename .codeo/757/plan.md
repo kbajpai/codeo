@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered. The draft plan (`.codeo/757/plan-draft.md`, not committed) is waiting for the engineer's approval.
+The plan is approved and saved to `docs/plans/2026-12-31-update-pool-report-757.md` (unstaged, for the engineer to commit). The footprint overlaps #758; Q4 has to be answered before the hand-off.
 
 ## Questions
 
@@ -47,6 +47,17 @@ Document it (engineer, in the conversation, 2026-12-31).
 **Answer:**
 Login `PATH` first, the three directories after it (engineer, in the conversation, 2026-12-31).
 
+### Q4 — How should this work go with #758, which changes the same files?
+
+**Why it matters:** #758 (`fix/758-fix-update-check-can-refresh`, kbajpai, step `plan`, waiting for `/codeo:implement`, live in its container) has a footprint that meets this one in six places: `glob:.devcontainer/codeo`, `glob:changelog.d/**`, `glob:docs/updating.md`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo` and `glob:tests/codeo-command-update-3.test.sh`. Its plan changes other behaviour (the `--check` git lock, cleanup errors after an interrupt), but both edit the comment above `upd_remote`, `upd_sync_homes` (different lines) and the same test file, and each bumps the revision in the manifest. Nothing exclusive is shared.
+
+**Options:**
+- *Proceed and coordinate* (recommended): build both now. Whichever merges second merges `main`, resolves the few textual conflicts and re-runs `containers.sh --stamp` and `--force`.
+- *Sequence after #758:* no conflicts to resolve, but this workflow waits for #758 to merge.
+- *Re-scope:* drop a part of this plan. None of the four tasks can go without leaving an acceptance criterion unmet.
+
+**Answer:**
+
 ## Notes
 
 My calls, made without a question because the issue or the code settles them. Say so if one is wrong.
@@ -76,3 +87,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-31 — Q1-Q3 raised · cost: codeo 1.15.0 · 2m · fable-5-2 109k in + 751k cached / 7k out · time: model 1m41s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-aarch64
 - 2026-12-31 — Q1-Q3 answered, draft presented for approval · cost: codeo 1.15.0 · 17m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 144k in + 1.1M cached / 22k out · time: model 4m30s · tools 2m45s · network 0m02s · engineer 10m03s · idle 0m00s · wall 17m20s · on linux-aarch64
+- 2026-12-31 — plan approved, Q4 raised (overlap with #758) · cost: codeo 1.15.0 · 27m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 167k in + 1.8M cached / 26k out · time: model 4m55s · tools 2m45s · network 0m16s · engineer 19m23s · idle 0m00s · wall 27m19s · on linux-aarch64
