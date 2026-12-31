@@ -822,13 +822,45 @@ t_merge_gives_up_after_three_retries() {
     assert_eq "states" "pending success error " "$(status_states)"
 }
 
+# sighup_is_ignored: returns 0 iff SIGHUP is ignored on entry (POSIX non-interactive shells cannot
+# re-trap a signal that was ignored when the shell started).
+sighup_is_ignored() {
+    local probe_rc=0
+    bash -c 'trap "exit 42" HUP; kill -HUP $$ 2>/dev/null; exit 0' || probe_rc=$?
+    [[ $probe_rc -ne 42 ]]
+}
+
 # signal_while_blocked <fifo> <marker> <signal>: starts `run 7`, signals it once the gh stub has touched
 # $GH_STATE/<marker>, then releases the fifo (only then: with no reader the write would hang); sets wrc
+# (or wrc=skip when $3 is HUP, SIGHUP is ignored on entry, and no tool can restore SIG_DFL).
 signal_while_blocked() {
-    local fifo=$GH_STATE/$1 marker=$GH_STATE/$2 pid
+    local fifo=$GH_STATE/$1 marker=$GH_STATE/$2 pid probe_rc
     mkfifo "$fifo"
-    (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
-    pid=$!
+    if [[ $3 == HUP ]] && sighup_is_ignored; then
+        probe_rc=0
+        env --default-signal=HUP bash -c 'trap "exit 42" HUP; kill -HUP $$ 2>/dev/null; exit 0' >/dev/null 2>&1 || probe_rc=$?
+        if [[ $probe_rc -eq 42 ]]; then
+            (cd "$work" && exec env --default-signal=HUP PATH="$gate_path" bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
+            pid=$!
+        else
+            probe_rc=0
+            if command -v perl >/dev/null 2>&1; then
+                perl -e '$SIG{HUP} = "DEFAULT"; exec @ARGV' bash -c 'trap "exit 42" HUP; kill -HUP $$ 2>/dev/null; exit 0' >/dev/null 2>&1 || probe_rc=$?
+            fi
+            if [[ $probe_rc -eq 42 ]]; then
+                (cd "$work" && exec perl -e '$SIG{HUP} = "DEFAULT"; $ENV{PATH} = shift; exec @ARGV' "$gate_path" bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
+                pid=$!
+            else
+                rm -f "$fifo"
+                echo "SKIP: $case_desc — SIGHUP is ignored on entry and cannot be restored to default disposition"
+                wrc=skip
+                return 0
+            fi
+        fi
+    else
+        (cd "$work" && PATH="$gate_path" exec bash "$plugin_root/scripts/gate.sh" run 7 >/dev/null 2>&1) &
+        pid=$!
+    fi
     for _ in $(seq 1 200); do
         [[ -e $marker ]] && break
         sleep 0.05
@@ -876,8 +908,18 @@ t_hangup_after_success_overwrites_it() {
     local wrc
     echo 'GraphQL: Pull request is not mergeable' >"$GH_STATE/merge-fail"
     signal_while_blocked merge-block merge-blocked HUP
+    if [[ $wrc == skip ]]; then
+        return 0
+    fi
     assert_eq "exit code" 129 "$wrc"
     assert_eq "states" "pending success error " "$(status_states)"
+}
+
+t_hangup_under_ignored_sighup_passes() {
+    local out rc=0
+    out=$(trap '' HUP; GATE_ONLY=t_hangup_after_success bash "$plugin_root/tests/gate.test.sh" 2>&1) || rc=$?
+    assert_eq "ignored HUP rc" 0 "$rc"
+    assert_contains "ignored HUP passed" "all cases passed" "$out"
 }
 
 t_main_moving_during_a_merge_retry_stops_the_merge() {
@@ -3022,6 +3064,7 @@ cases=(
     t_signal_during_merge_that_lands_keeps_success
     t_signal_during_the_success_write_overwrites_it
     t_hangup_after_success_overwrites_it
+    t_hangup_under_ignored_sighup_passes
     t_main_moving_during_a_merge_retry_stops_the_merge
     t_live_progress_tty_counts_and_first_failure
     t_non_tty_heartbeat_plain_and_progress_off_silent
