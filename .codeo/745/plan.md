@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Sent back by `qc.md` round 2 (F16). Q6 and Q7 answered; the round 2 draft (`plan-draft.md`, not committed) awaits approval.
+Round 2 approved and added to `docs/plans/2026-12-30-update-pool-workers-745.md` (Tasks 5-7), unstaged for the engineer to commit. No overlap and no lock. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -118,15 +118,6 @@ Round 2 (send-back from `qc.md` round 2), assumed unless you object:
 - The footprint gains `docs/quickstart.md`, `tests/codeo-help.test.sh` and `tests/env-allow.tsv` (F3).
 - The plan file is amended in place with a round 2 section. Nothing is tried on a real worker or a Mac here; the plan says so.
 
-### Footprint
-
-```
-files: templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, docs/updating.md, docs/quickstart.md, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, tests/env-allow.tsv, changelog.d/**, docs/plans/2026-12-30-update-pool-workers-745.md
-wiki: none
-exclusive: none
-sequenced: none
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-30-update-pool-workers-745.md` (an executable plan, four tasks, one pull request; no separate reference doc). Approved by the engineer, 2026-12-30.
@@ -141,9 +132,34 @@ Decisions:
 
 Documentation the plan changes: `codeo.1`, `codeo help update`, `docs/updating.md`, `.devcontainer/README.md`, `changelog.d/745.md`. Intake left nothing open.
 
+### Round 2
+
+2026-12-31
+(send-back from qc.md round 2)
+
+Plan: `docs/plans/2026-12-30-update-pool-workers-745.md`, "Round 2" section (Tasks 5-7; Tasks 1-4 are built). Approved by the engineer, 2026-12-31.
+
+Decisions:
+- A worker on v1.9.x or v1.10.x is sent `codeo --project codeo update …` (F16). Rejected: sending it to every worker; updating such workers by hand.
+- An invalid or unreadable `pool.conf` is a failed worker, exit 1 (Q6). Rejected: keep skipping.
+- Keepalives on every worker `ssh`, and a bash watchdog with a 300 s limit where `timeout` is absent, leaving no child process behind (Q7). Rejected: keepalive only; unlimited.
+- The other round 2 assumptions in `## Notes`, covering the smaller QC findings.
+
+Documentation the round changes: `docs/updating.md`, `.devcontainer/README.md`, `docs/quickstart.md`, `codeo.1`, `codeo help update`, `changelog.d/745.md`.
+
+### Footprint
+
+```
+files: templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, docs/updating.md, docs/quickstart.md, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, tests/env-allow.tsv, changelog.d/**, docs/plans/2026-12-30-update-pool-workers-745.md
+wiki: none
+exclusive: none
+sequenced: none
+```
+
 ## Log
 - 2026-12-30 — Q1-Q5 raised · cost: codeo 1.14.1 · 2m · fable-5-2 96k in + 632k cached / 9k out · time: model 1m30s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m34s · on linux-x86_64
 - 2026-12-30 — Q1-Q5 answered, draft presented for approval · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 151k in + 1.2M cached / 23k out · time: model 4m06s · tools 0m06s · network 0m03s · engineer 1m33s · idle 0m00s · wall 5m48s · on linux-x86_64
 - 2026-12-30 — planned: docs/plans/2026-12-30-update-pool-workers-745.md · cost: codeo 1.14.1 · 6m · fable-5-2 101k in + 867k cached / 9k out · sonnet-5-6 165k in + 1.7M cached / 25k out · time: model 4m26s · tools 0m08s · network 0m07s · engineer 1m47s · idle 0m00s · wall 6m28s · on linux-x86_64
 - 2026-12-31 — Q6-Q7 raised (send-back from qc.md round 2) · cost: codeo 1.14.1 · 2m · fable-5-2 266k in + 569k cached / 8k out · time: model 1m28s · tools 0m15s · network 0m01s · engineer 0m00s · idle 0m00s · wall 1m44s · on linux-x86_64
 - 2026-12-31 — Q6-Q7 answered, round 2 draft presented · cost: codeo 1.14.1 · 12m · fable-5-2 271k in + 855k cached / 9k out · sonnet-5-6 46k in + 851k cached / 11k out · time: model 2m45s · tools 0m16s · network 0m05s · engineer 9m08s · idle 0m00s · wall 12m14s · on linux-x86_64
+- 2026-12-31 — planned: docs/plans/2026-12-30-update-pool-workers-745.md (round 2) · cost: codeo 1.14.1 · 16m · fable-5-2 271k in + 855k cached / 9k out · sonnet-5-6 54k in + 1.8M cached / 14k out · time: model 3m03s · tools 0m16s · network 0m10s · engineer 12m36s · idle 0m00s · wall 16m05s · on linux-x86_64
