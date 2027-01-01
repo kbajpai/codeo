@@ -362,3 +362,143 @@ git commit -m "fix(update): keep stderr for cleanup only during worker calls (#7
 ```
 
 **Proof of done:** suite `tests`, `bash tests/run.sh`: no file fails other than `agy-spike-fixtures.test.sh` (F29, failing on `origin/main`); suite `shellcheck`, `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` exits 0; suite `containers`, `bash scripts/containers.sh --check` exits 0. While working, `bash tests/codeo-command-update-3.test.sh` prints `all cases passed`.
+
+## Round 3 (after QC round 2)
+
+Tasks 1-3 are built (`90046786`..`d122a976`); only Task 4 remains. Where this section and an earlier one differ, this section holds.
+
+**What QC found** (`.codeo/758/qc.md` round 2): the second acceptance criterion says "during an INT or TERM exit", not "during a worker call". Two calls outside the worker calls run a shell function with stderr redirected, so a signal that arrives there exits under the redirect and the cleanup error is lost (F3, blocking): `upd_fetch` (`fetch_src … 2>/dev/null`) and `upd_find_running_home` (`need_login 2>/dev/null`). Also: `upd_clone_behind` reads a failed `git status` as a clean tree (F4), and the `pipe` iteration of `t_interrupt_shows_a_cleanup_error` redirects on the `exec` line, so its held-pipe assertion says nothing about the kept descriptor (F5).
+
+**Changed goal.** The criterion holds for the whole run: a cleanup error written during an INT or TERM exit reaches stderr wherever the signal arrives. Rounds 1-2 limited it to worker calls.
+
+**Changed decision.** A redirect on a shell function (or a `{ }` group) changes the run's own stderr while it runs; a redirect on an external command or inside `$( )` does not. In the update run, the worker calls are covered already (the four `upd_remote` calls and the `{ } 2>/dev/null` inside `upd_remote`, round 2). Three calls are not: the two above, and `upd_git … >/dev/null 2>&1` in `upd_resolve`. One helper covers them:
+
+```mermaid
+sequenceDiagram
+    participant R as codeo update (run's shell)
+    participant F as fetch_src / need_login / upd_git
+    R->>R: upd_hush: upd_err_keep
+    R->>F: "$@" 2>/dev/null
+    Note over R,F: INT/TERM here: the trap exits under the redirect,<br/>upd_cleanup restores stderr from upd_err_fd
+    F-->>R: returns
+    R->>R: upd_hush: upd_err_drop
+```
+
+- **Chosen:** `upd_hush <function> [args…]` runs the function with stderr dropped and the run's stderr kept meanwhile (`upd_err_keep` before, `upd_err_drop` after). Tried in a scratch copy (bash 5.3) with the test below: TERM and INT during the download and during the login lookup print the cleanup error and exit 143 and 130; today's code prints nothing.
+- **Rejected:** narrowing the criterion to worker calls and filing the rest. The fix is three call sites and one helper; the criterion is then met as written.
+- **Rejected:** running the function in `( … ) 2>/dev/null`. `fetch_src` and `need_login` set variables the caller reads (`src_last_url`, `src_last_code`, `caller_login`).
+- **Rejected:** keeping the descriptor for the whole run (round 1's form, QC round 1 F1).
+- **Consequence:** `curl`, `gh` and `git ls-remote` inherit the descriptor for the length of their call. None leaves a process behind. `upd_resolve` runs before any staging directory exists, so nothing can be lost there today; it is changed so that the rule has no exception: in the update run, a function is never called under a stderr redirect except through `upd_hush` or between `upd_err_keep` and `upd_err_drop`.
+
+**Changed constraints:**
+- `tests/run.sh` passed whole in QC round 2 (`all cases passed`); the proof is again exit 0.
+- Keep to the named lines: #757 edits the same script and both test files (answered: proceed and coordinate).
+- Documentation moved: `changelog.d/758.md` (the second bullet loses "during a worker call"). `docs/updating.md`, `codeo help update` and `codeo.1` do not change.
+- Still out of scope: a cleanup command that itself fails ends the EXIT trap there (exit status 1, later removals skipped). The new test therefore uses an `rm` that prints its error and then removes, so the exit status stays 130 or 143.
+
+**Review focus (added):**
+- A signal that arrives while `curl` or `gh` runs is answered when that command returns, as before; the test sends it from inside the stub for that reason.
+- A run started with stderr closed still works through `upd_hush` (`upd_err_keep` opens nothing then).
+- `upd_hush` inside an open window (none today) must not close the outer descriptor.
+- Round 2's cases hold unchanged: no process left behind holds a piped stderr after a normal run.
+
+### Task 4: Cleanup errors survive an interrupt anywhere in the run
+
+**Files:**
+- Modify: `templates/containers/.devcontainer/codeo` (new `upd_hush` below `upd_err_drop`; `upd_resolve`, `upd_find_running_home`, `upd_clone_behind`, `upd_fetch`; two comments)
+- Modify: `.devcontainer/codeo`, `templates/containers.manifest` (by `containers.sh --stamp` and `--force`)
+- Modify: `tests/codeo-command-update-3.test.sh` (one new case; one change to `t_interrupt_shows_a_cleanup_error`)
+- Modify: `tests/codeo-command-update-2.test.sh` (one new case)
+- Modify: `changelog.d/758.md`
+
+**Interfaces:**
+- Consumes: `upd_err_keep`, `upd_err_drop`, `upd_err_fd` (round 2), unchanged.
+- Produces: `upd_hush <function> [args…]` — runs `"$@"` with stderr on `/dev/null` and returns its status. It calls `upd_err_keep` first and `upd_err_drop` after, but leaves the descriptor open when it was already open on entry. Stdout is untouched, so a caller may redirect it on the `upd_hush` call.
+
+```bash
+upd_hush() {
+    local rc=0 had=$upd_err_fd
+    upd_err_keep
+    "$@" 2>/dev/null || rc=$?
+    [[ -n "$had" ]] || upd_err_drop
+    return "$rc"
+}
+```
+
+- [ ] **Step 1: Write the failing tests**
+
+(a) `t_interrupt_outside_a_worker_call_shows_a_cleanup_error` in `tests/codeo-command-update-3.test.sh`, after `t_interrupt_shows_a_cleanup_error`, and in `cases=( )` after that name. Four iterations: `where` in `download login`, `sig` in `TERM INT`; `want` is 143 for TERM and 130 for INT. Each is a plain foreground `cm_run update --check`:
+
+- `update_setup "$current-$where-$sig"`, then `cm_tmp="$cm_dir/tmp"; mkdir -p "$cm_tmp"`.
+- `$cm_dir/bin/rm`: prints `rm: stub: cannot remove` on stderr when its arguments match `"-rf "*/codeo-check.??????`, then in every case `exec "$cm_dir/sys/rm" "$@"` (it prints and still removes; see the constraint above).
+- The run wrapper `$cm_dir/run` writes its pid to `$cm_dir/codeo_pid` and `exec`s `"${BASH}" "$cm_dir/inst/codeo" "$@"`, as in `t_interrupt_shows_a_cleanup_error`; `cm_script="$cm_dir/run"`.
+- `download`: move `$cm_dir/bin/curl` to `curl.real`; the new `curl`, when `"$*"` matches `*codeo-container.sh*`, creates `$cm_dir/signalled` and runs `kill -$sig "$(cat "$cm_dir/codeo_pid")"`; then always `exec`s `curl.real "$@"`.
+- `login`: `$cm_dir/bin/docker` becomes a stub that prints `codeo-alice-2bd806c9-home`; move `$cm_dir/bin/gh` to `gh.real`; the new `gh`, when `"$*"` matches `"api user"*`, creates `signalled` and sends the same signal; then always `exec`s `gh.real "$@"`.
+- `chmod +x` the stubs, run, then assert in this order:
+
+```bash
+[[ -e "$cm_dir/signalled" ]] || fail "$where $sig: the stub never sent the signal"
+[[ "$cm_status" == "$want" ]] || fail "$where $sig: exit $cm_status, want $want: $cm_err"
+grep -qxF 'rm: stub: cannot remove' "$cm_dir/err" || fail "$where $sig: the cleanup error is not on stderr: $cm_err"
+[[ -z "$(find "$cm_tmp" -mindepth 1 -maxdepth 1)" ]] || fail "$where $sig: the staging directory was left"
+```
+
+- End the case with `cm_tmp=""`.
+
+(b) `t_check_reads_a_failed_git_status_as_not_clean` in `tests/codeo-command-update-2.test.sh`, after `t_check_leaves_the_home_checkouts_index_alone`, and in `cases=( )` after that name. Build the same checkout as that case (clean `main`, one commit behind `origin/main`), then `echo b >"$c/f"` so it is dirty. Replace `$cm_dir/bin/git` with a wrapper that, when any argument is `--no-optional-locks`, prints `error: unknown option: --no-optional-locks` on stderr and exits 129, and otherwise `exec`s the real git (`$(command -v git)` resolved when the stub is written, as `update_setup` does). Run `CODEO_HOME_CLONE="$c" cm_run update --check` and assert:
+
+```bash
+! grep -qF "Would fast-forward home checkout" <<<"$cm_out" || fail "a checkout git status could not read was reported: $cm_out"
+```
+
+(c) In `t_interrupt_shows_a_cleanup_error`, one change and no other: for `via == pipe`, the wrapper redirects with an `exec` of its own, as `t_no_child_holds_stderr_after_the_run` does. The script becomes three lines (`echo $$ >…/codeo_pid`; `exec 2> >(cat >"$cm_dir/piped_err"; : >"$cm_dir/piped_end")`; `exec "${BASH}" "$cm_dir/inst/codeo" "$@"`), and for `via == file` it stays the two lines it is now. Copy that case's comment about the second descriptor.
+
+- [ ] **Step 2: Run them and see them fail**
+
+Run: `bash tests/codeo-command-update-3.test.sh`
+Expected: exit 1 with four lines `FAIL t_interrupt_outside_a_worker_call_shows_a_cleanup_error: <where> <sig>: the cleanup error is not on stderr: …` and no other `FAIL` line (change (c) passes on the code as it is).
+
+Run: `bash tests/codeo-command-update-2.test.sh`
+Expected: exit 1 with `FAIL t_check_reads_a_failed_git_status_as_not_clean: a checkout git status could not read was reported: …` and no other `FAIL` line.
+
+- [ ] **Step 3: Change the script** `templates/containers/.devcontainer/codeo`
+
+- Below `upd_err_drop`, add `upd_hush` as the Interfaces block gives it, with this comment above: `upd_hush <function> [args...]: run a shell function with stderr dropped. A redirect on a function is in effect in the run's own shell, so an INT or TERM trap that exits inside it would lose what upd_cleanup reports: the run's stderr is kept meanwhile. In the update run a function is never called under a stderr redirect in any other way.`
+- In the comment above `upd_tmp`, replace `(a worker call's 2>/dev/null is still in effect when an INT or TERM trap exits)` with `(the 2>/dev/null on a worker call or on an upd_hush call is still in effect when an INT or TERM trap exits)`; in the comment above `upd_err_keep`, replace `around the worker calls` with `around the worker calls and inside upd_hush`.
+- `upd_fetch`: `fetch_src "${upd_tag:-$proj_base_branch}" "$1" -fsSL -o "$2" 2>/dev/null` becomes `upd_hush fetch_src "${upd_tag:-$proj_base_branch}" "$1" -fsSL -o "$2"`.
+- `upd_find_running_home`: `if need_login 2>/dev/null; then` becomes `if upd_hush need_login; then`.
+- `upd_resolve`: `upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null 2>&1 || rc=$?` becomes `upd_hush upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null || rc=$?`.
+- `upd_clone_behind`: add `st` to its `local` line and replace the `git … status --porcelain` line with two: `st=$(git -C "$d" --no-optional-locks status --porcelain 2>/dev/null) || return 1` and `[[ -z "$st" ]] || return 1`. Its header comment gains: `A git status that fails is not a clean tree.`
+- Nothing else changes: `upd_cleanup`, `upd_err_keep`, `upd_err_drop`, `upd_remote*`, `upd_workers`, `upd_fetch_opt` and `upd_fetch_sums` (their redirects are inside `$( )`).
+
+- [ ] **Step 4: Sync the copies**
+
+Run: `bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check`
+Expected: the last command exits 0 and reports no drift.
+
+- [ ] **Step 5: Run the tests and see them pass**
+
+Run: `bash tests/codeo-command-update-3.test.sh` and `bash tests/codeo-command-update-2.test.sh`
+Expected: each prints `all cases passed`, exit 0.
+
+- [ ] **Step 6: Release note**
+
+`changelog.d/758.md`, second bullet becomes: ``- `codeo update`: an error from cleanup after Ctrl-C or TERM is now printed on stderr instead of being discarded (#758).``
+
+- [ ] **Step 7: Lint, full run and commit**
+
+Run: `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh`
+Expected: exit 0, no finding.
+
+Run: `bash tests/run.sh` (long; in the background, output to a log file)
+Expected: `all cases passed`, exit 0.
+
+Run: `ls -d /tmp/codeo-host.* /tmp/codeo-check.*` after the test run
+Expected: no such directory left by this run.
+
+```bash
+git add templates/containers/.devcontainer/codeo templates/containers.manifest .devcontainer/codeo tests/codeo-command-update-3.test.sh tests/codeo-command-update-2.test.sh changelog.d/758.md
+git commit -m "fix(update): keep cleanup errors after an interrupt anywhere in the run (#758)"
+```
+
+**Proof of done:** suite `tests`, `bash tests/run.sh` exits 0 with `all cases passed`; suite `shellcheck`, `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` exits 0; suite `containers`, `bash scripts/containers.sh --check` exits 0; suite `mac`, `bash tests/mac-check.sh` exits 0.
