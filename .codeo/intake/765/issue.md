@@ -1,13 +1,13 @@
-# Draft — doctor-host-readiness-checks — issue
+# Issue #765 — issue
 
 | | |
 |---|---|
-| Draft | `new-doctor-host-readiness-checks.kbajpai` |
+| Issue | https://github.com/kbajpai/codeo/issues/765 |
 | Updated | 2027-01-01 |
 
 ## Where this stands
 
-Duplicate check and codebase skim complete (no open issue covers these four `doctor.sh` checks). All three scope/severity questions were answered via the conversation prompt; the full draft is ready at the Step 6 review gate awaiting explicit approval before creating the GitHub issue.
+Filed as [#765](https://github.com/kbajpai/codeo/issues/765) after explicit engineer approval at the Step 6 review gate. Intake dossier renamed from `new-doctor-host-readiness-checks.kbajpai` to `765`.
 
 ## Questions
 
@@ -104,8 +104,12 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — awaiting review gate approval._
+- **Issue:** #765 — https://github.com/kbajpai/codeo/issues/765
+- **Title:** `feat(doctor): check installed plugin presence, host tools, local commit-signing, and host codeo CLI freshness`
+- **Labels:** `enhancement`, `priority: medium`
+- **Open at intake:** none
 
 ## Log
 
 - 2027-01-01 — Q1–Q3 answered and draft prepared for review gate · cost: codeo 1.15.0 · 2m · gemini-4-neon-high 21k in + 965k cached / 2k out
+- 2027-01-01 — Filed #765 and renamed intake dossier · cost: codeo 1.15.0 · 4m · gemini-4-neon-high 47k in + 3M cached / 12k out
