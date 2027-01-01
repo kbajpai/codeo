@@ -13,7 +13,8 @@
 #       --pool <name>=<user>@<address>[:<port>]
 #                      a worker (repeatable). The run then acts as the controller of these workers alone: codeo
 #                      gets a temporary CODEO_SERVE_HOME holding role=controller and them, removed after any
-#                      restore; the real serve.conf and pool.conf are neither read nor written
+#                      restore; the real serve.conf and pool.conf are neither read nor written. The plain
+#                      update still updates this host, its helper scripts included
 #       --no-timeout   run codeo with a PATH holding neither timeout nor gtimeout, so that it keeps the worker
 #                      time limit with its own bash watchdog; a FAIL, with no worker changed, if either is
 #                      still found, or if bash, ssh, git, gh, claude, agy or docker is no longer the same file
