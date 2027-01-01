@@ -17,10 +17,9 @@ None.
 ## Notes
 
 - Later work, not filed: `tests/agy-spike-fixtures.test.sh` case F29 (`item_env workspace fallback removes $work/.agents`) fails on a clean `origin/main` checkout in this container; it passed in the last two full runs on this branch, so it looks intermittent.
-- Later work, not filed: two help and docs wording points left from review (the `PATH` sentence omits serve.conf's `path=`; the man page's `-q` option entry does not mention the controller exception; one help line is 134 columns).
-- Later work, not filed: no test covers the running-home-container sync note, `-q --check` hiding a worker's stderr, the HOME-unset completion note, or `hash -r` behaviourally.
+- Later work, not filed: no test covers `-q --check` hiding a worker's stderr or the HOME-unset completion note.
 
-The behind hint (`codeo update --host local`) looks up a worker's `codeo` without `serve.conf`'s `path=`, so it can name another install than a pool update updates; file it as its own issue later.
+- Later work, not filed: the behind hint (`codeo update --host local`) looks up a worker's `codeo` without `serve.conf`'s `path=`, so it can name another install than a pool update updates.
 
 ## Outcome
 
