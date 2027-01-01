@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Planned, built, and the footprint amended for the one file the build added. Next: `/codeo:qc`.
+Sent back by `qc.md` round 1 (F1, F2, F5 blocking for the plan). Q6 and Q7 are open; the plan is not redrafted until they are answered.
 
 ## Questions
 
@@ -71,6 +71,27 @@ Proceed and coordinate (engineer, in the conversation, 2026-12-31).
 **Answer:**
 Proceed and coordinate (engineer, in the conversation, 2027-01-01).
 
+### Q6 — How should a worker's `codeo` run once it has been found, so that a Mac without Homebrew on its bash login `PATH` still updates?
+
+**Why it matters:** QC round 1 (F1) found that the Q3 order breaks a worker that updated before. `codeo` starts with `#!/usr/bin/env bash` and needs bash 4.3 or later. Before this change the controller put `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin` first on the worker's `PATH`, so `env bash` found Homebrew's bash. With those directories after the login `PATH`, a Mac whose bash login profile does not add Homebrew runs `codeo` under `/bin/bash` 3.2 and reports `failed: codeo --version exited 2`.
+
+**Options:**
+- *Find it login-first, run it as before* (recommended): look `codeo` up in the Q3 order (with `serve.conf`'s `path=` directories ahead, as the pool scripts do), keep its full path, then run that path with the three directories first on `PATH`, as before this change. The update and the version read-back use the same file, so `hash -r` is no longer needed. The `codeo` the pool scripts use is still the one updated, and everything it starts sees the `PATH` it saw before this change.
+- *Keep the Q3 order and document it:* `docs/updating.md` says a worker needs bash 4.3 or later first on its login `PATH`, as `docs/quickstart.md` already asks. The Mac above keeps failing until its profile is fixed.
+- *Go back to the old order:* the three directories first for the lookup too. That undoes acceptance criterion 3.
+
+**Answer:**
+
+### Q7 — What should the controller report after an update to a release older than v1.0.12, which has no `--version`?
+
+**Why it matters:** QC round 1 (F3, non-blocking). `codeo update --version v1.0.11` installs correctly, but the read-back gets usage text, so the worker is reported `failed: could not read its version after the update` and the run exits 1. Before this change it counted as updated. Only a deliberate downgrade to a very old release hits this.
+
+**Options:**
+- *Document it* (recommended): `docs/updating.md` says a worker updated to a release older than v1.0.12 is reported as failed because its version cannot be read. No code change.
+- *Skip the read-back for those tags:* the worker counts as before, unverified. A few lines of code and one test.
+
+**Answer:**
+
 ## Notes
 
 My calls, made without a question because the issue or the code settles them. Say so if one is wrong.
@@ -117,3 +138,4 @@ sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.m
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 29m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 171k in + 2.4M cached / 29k out · time: model 5m11s · tools 2m45s · network 0m26s · engineer 20m15s · idle 0m00s · wall 28m37s · on linux-aarch64
 - 2027-01-01 — footprint amended after the build, Q5 raised (overlap with #758) · cost: codeo 1.15.0 · 1m · fable-5-2 290k in + 633k cached / 3k out · time: model 0m28s · tools 0m00s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m42s · on linux-aarch64
 - 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 830m · fable-5-2 291k in + 943k cached / 3k out · sonnet-5-6 304k in + 20k cached / 1k out · time: model 0m40s · tools 0m00s · network 0m22s · engineer 829m25s · idle 0m00s · wall 830m27s · on linux-aarch64
+- 2027-01-01 — Q6-Q7 raised (send-back from qc.md round 1) · cost: codeo 1.15.0 · 1m · fable-5-2 188k in + 422k cached / 5k out · time: model 0m58s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m02s · on linux-aarch64
