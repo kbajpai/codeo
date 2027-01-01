@@ -855,6 +855,191 @@ t_signal_stops_the_worker_call_at_once() {
     done
 }
 
+# An INT or TERM during a worker call exits while that call's 2>/dev/null or 2>errf is in effect: what the EXIT
+# trap's cleanup then prints must still reach the run's own stderr (issue #758). rm is made to fail on the staging
+# directory: only on cleanup's own rm -rf of it, as the run also removes files inside it before the signal. No exit
+# status is asserted: the failing rm sets its own.
+t_interrupt_shows_a_cleanup_error() {
+    local sig i spec at args left via redirect
+    for sig in TERM INT; do
+        for spec in '|update' 'codeo --version|update' 'codeo update|update' 'codeo update|update --host w1' \
+            'codeo --version|update --host local'; do
+            at=${spec%|*}
+            args=${spec#*|}
+            # "pipe": stderr goes through a pipe, which no process may hold open after the run.
+            for via in file pipe; do
+                [[ "$via" == file || "$sig $spec" == 'TERM codeo update|update' ]] || continue
+                pool_setup "$current-$sig-${at// /}-${args// /}-$via"
+                # The failing rm keeps the staging directory of --host, which is made under TMPDIR: keep it in the case's own.
+                cm_tmp="$cm_dir/tmp"
+                mkdir -p "$cm_tmp"
+                limit_workers "$own_limit"
+                cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in "-rf "*/.update.?????? | "-rf "*/codeo-check.?????? | "-rf "*/codeo-host.??????) echo "rm: stub: cannot remove" >&2; exit 1 ;; esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+                chmod +x "$cm_dir/bin/rm"
+                # Redirected by an exec of its own: on the command's line, bash would leave it the >(...) pipe on a second descriptor.
+                redirect=""
+                [[ "$via" != pipe ]] || redirect="exec 2> >(cat >\"$cm_dir/piped_err\"; : >\"$cm_dir/piped_end\")"$'\n'
+                printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\n%sexec "${BASH}" "%s/inst/codeo" "$@"\n' \
+                    "$cm_dir" "$redirect" "$cm_dir" >"$cm_dir/run"
+                cm_script="$cm_dir/run"
+                printf '%s' "$at" >"$cm_dir/stall_10.0.0.2"
+                # shellcheck disable=SC2086 # the arguments are words
+                start_group $args
+                i=0
+                while [[ ! -s "$cm_dir/stall_pids" ]] && ((i < 200)); do
+                    sleep 0.1
+                    i=$((i + 1))
+                done
+                [[ -s "$cm_dir/stall_pids" ]] || fail "$sig '$spec': the stub never stalled"
+                sleep 0.3
+                if [[ "$sig" == TERM ]]; then
+                    kill -TERM "$(cat "$cm_dir/codeo_pid")"
+                else
+                    kill -INT -- "-$run_pid"
+                fi
+                wait_group 10
+                if [[ "$via" == pipe ]]; then
+                    i=0
+                    while [[ ! -e "$cm_dir/piped_end" ]] && ((i < 100)); do
+                        sleep 0.1
+                        i=$((i + 1))
+                    done
+                    [[ -e "$cm_dir/piped_end" ]] || fail "$sig '$spec': the stderr pipe is still held open"
+                    grep -qxF 'rm: stub: cannot remove' "$cm_dir/piped_err" ||
+                        fail "$sig '$spec': the cleanup error is not on the stderr pipe: $(cat "$cm_dir/piped_err")"
+                else
+                    grep -qxF 'rm: stub: cannot remove' "$cm_dir/err" || fail "$sig '$spec': the cleanup error is not on stderr: $cm_err"
+                    ! grep -q 'Terminated' <<<"$cm_err" || fail "$sig '$spec': a job message: $cm_err"
+                fi
+                ! grep -q '10\.0\.0\.3' "$cm_dir/ssh_calls" || fail "$sig '$spec': the run went on to w2"
+                left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+                # The >(...) that writes piped_end is in the run's process group and may not have been reaped yet.
+                i=0
+                while [[ "$via" == pipe && -n "$left" ]] && ((i < 10)); do
+                    sleep 0.1
+                    i=$((i + 1))
+                    left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+                done
+                [[ -z "$left" ]] || fail "$sig '$spec': left behind: $left"
+                kill -KILL -- "-$run_pid" 2>/dev/null || true
+            done
+        done
+    done
+    cm_tmp=""
+}
+
+t_interrupt_outside_a_worker_call_shows_a_cleanup_error() {
+    local where sig want
+    for where in download login; do
+        for sig in TERM INT; do
+            update_setup "$current-$where-$sig"
+            cm_tmp="$cm_dir/tmp"
+            mkdir -p "$cm_tmp"
+            want=143
+            [[ "$sig" == TERM ]] || want=130
+            cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in "-rf "*/codeo-check.??????) echo "rm: stub: cannot remove" >&2 ;; esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+            printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\nexec "${BASH}" "%s/inst/codeo" "$@"\n' \
+                "$cm_dir" "$cm_dir" >"$cm_dir/run"
+            cm_script="$cm_dir/run"
+            if [[ "$where" == download ]]; then
+                mv "$cm_dir/bin/curl" "$cm_dir/bin/curl.real"
+                cat >"$cm_dir/bin/curl" <<STUB
+#!/bin/bash
+if [[ "\$*" == *codeo-container.sh* ]]; then
+    : >"$cm_dir/signalled"
+    kill -$sig "\$(cat "$cm_dir/codeo_pid")"
+fi
+exec "$cm_dir/bin/curl.real" "\$@"
+STUB
+            else
+                printf '#!/bin/bash\necho codeo-alice-2bd806c9-home\n' >"$cm_dir/bin/docker"
+                mv "$cm_dir/bin/gh" "$cm_dir/bin/gh.real"
+                cat >"$cm_dir/bin/gh" <<STUB
+#!/bin/bash
+if [[ "\$*" == "api user"* ]]; then
+    : >"$cm_dir/signalled"
+    kill -$sig "\$(cat "$cm_dir/codeo_pid")"
+fi
+exec "$cm_dir/bin/gh.real" "\$@"
+STUB
+            fi
+            chmod +x "$cm_dir/bin/rm" "$cm_dir/bin/curl" "$cm_dir/bin/docker" "$cm_dir/bin/gh"
+            cm_run update --check
+            [[ -e "$cm_dir/signalled" ]] || fail "$where $sig: the stub never sent the signal"
+            [[ "$cm_status" == "$want" ]] || fail "$where $sig: exit $cm_status, want $want: $cm_err"
+            grep -qxF 'rm: stub: cannot remove' "$cm_dir/err" || fail "$where $sig: the cleanup error is not on stderr: $cm_err"
+            [[ -z "$(find "$cm_tmp" -mindepth 1 -maxdepth 1)" ]] || fail "$where $sig: the staging directory was left"
+        done
+    done
+    cm_tmp=""
+}
+
+# Keeping stderr for cleanup must not stop a run that has none. The wrapper closes it and sources codeo: "2>&-" on
+# codeo itself leaves fd 2 open, as bash's own handle on the script it reads lands there.
+t_closed_stderr_does_not_stop_the_run() {
+    local args want
+    for args in update 'update --host w1'; do
+        pool_setup "$current-${args// /}"
+        printf '#!/bin/bash\nexec 2>&-\nsource "%s/inst/codeo"\n' "$cm_dir" >"$cm_dir/run"
+        cm_script="$cm_dir/run"
+        # shellcheck disable=SC2086 # the arguments are words
+        cm_run $args
+        [[ "$cm_status" == 0 ]] || fail "'$args': exit $cm_status: $cm_out"
+        want="1.0.14 1.0.14"
+        [[ "$args" == update ]] || want="1.15.0 1.0.10"
+        [[ "$(worker_versions)" == "$want" ]] || fail "'$args': versions: $(worker_versions)"
+    done
+}
+
+# A process that outlives the run, left behind by the home sync (git's detached maintenance) or by a worker call (an
+# ssh control master), must not hold the caller's stderr pipe open through the descriptor kept for cleanup (#758).
+t_no_child_holds_stderr_after_the_run() {
+    local from i pid
+    for from in sync ssh; do
+        pool_setup "$current-$from"
+        cm_tmp="$cm_dir/tmp"
+        mkdir -p "$cm_tmp"
+        # Redirected by an exec of its own: on the command's line, bash would leave it the >(...) pipe on a second descriptor.
+        printf '#!/bin/bash\nexec 2> >(cat >"%s/piped_err"; : >"%s/piped_end")\nexec "${BASH}" "%s/inst/codeo" "$@"\n' \
+            "$cm_dir" "$cm_dir" "$cm_dir" >"$cm_dir/run"
+        cm_script="$cm_dir/run"
+        if [[ "$from" == sync ]]; then
+            mkdir -p "$cm_dir/clone/.devcontainer/scripts"
+            printf '#!/bin/bash\nsleep 20 </dev/null >/dev/null 2>&1 &\necho $! >>"%s/linger_pids"\n' "$cm_dir" \
+                >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+            CODEO_HOME_CLONE="$cm_dir/clone" cm_run update
+        else
+            mv "$cm_dir/bin/ssh" "$cm_dir/bin/ssh.real"
+            printf '#!/bin/bash\nsleep 20 </dev/null >/dev/null 2>&1 &\necho $! >>"%s/linger_pids"\nexec "%s/bin/ssh.real" "$@"\n' \
+                "$cm_dir" "$cm_dir" >"$cm_dir/bin/ssh"
+            chmod +x "$cm_dir/bin/ssh"
+            cm_run update
+        fi
+        [[ "$cm_status" == 0 ]] || fail "$from: exit $cm_status: $cm_out"
+        [[ -s "$cm_dir/linger_pids" ]] || fail "$from: nothing was left behind"
+        i=0
+        while [[ ! -e "$cm_dir/piped_end" ]] && ((i < 30)); do
+            sleep 0.1
+            i=$((i + 1))
+        done
+        [[ -e "$cm_dir/piped_end" ]] || fail "$from: a process left behind holds the stderr pipe"
+        kill -0 "$(tail -n 1 "$cm_dir/linger_pids")" 2>/dev/null || fail "$from: the process left behind had already ended"
+        [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "$from: versions: $(worker_versions)"
+        while read -r pid; do
+            kill "$pid" 2>/dev/null || true
+        done <"$cm_dir/linger_pids"
+    done
+    cm_tmp=""
+}
+
 # bash 4.3 and 4.4 lose a signal sent to a job that has not yet reset the run's traps, and any child can be slow or
 # deaf to one. A TERM sent once would leave the run waiting, with INT and TERM ignored. No bash does this on demand,
 # so the miss is made: in an installed copy the run is signalled just before the job starts and the job consumes one
@@ -991,6 +1176,10 @@ cases=(
     t_watchdog_leaves_nothing_after_a_normal_run
     t_interrupt_stops_the_worker_call_and_its_watchdog
     t_signal_stops_the_worker_call_at_once
+    t_interrupt_shows_a_cleanup_error
+    t_interrupt_outside_a_worker_call_shows_a_cleanup_error
+    t_closed_stderr_does_not_stop_the_run
+    t_no_child_holds_stderr_after_the_run
     t_a_missed_signal_still_stops_the_run
     t_timeout_without_foreground_still_limits_a_worker
     t_hint_probe_has_a_short_limit
