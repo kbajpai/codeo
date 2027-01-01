@@ -18,6 +18,8 @@ None.
 
 - The reviewer was dispatched on the review brief written directly, without loading `superpowers:requesting-code-review` through the Skill tool.
 
+- Later work, not filed: F22 (first) — on a worker with a running home container whose `gh` cannot answer, `codeo update` installs the release and exits 1 with no output, skipping the plugin and home sync (`upd_find_running_home` → `need_login`). With it F17, F18, F19, F20, F21 and F23 from round 4 and round 3. The engineer asked for an issue; `/codeo:issue` is refused in this checkout.
+
 ## Outcome
 
 ### Round 1 — 2027-01-01
