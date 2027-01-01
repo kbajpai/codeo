@@ -880,10 +880,11 @@ case "\$*" in "-rf "*/.update.?????? | "-rf "*/codeo-check.?????? | "-rf "*/code
 exec "$cm_dir/sys/rm" "\$@"
 STUB
                 chmod +x "$cm_dir/bin/rm"
+                # Redirected by an exec of its own: on the command's line, bash would leave it the >(...) pipe on a second descriptor.
                 redirect=""
-                [[ "$via" != pipe ]] || redirect=" 2> >(cat >\"$cm_dir/piped_err\"; : >\"$cm_dir/piped_end\")"
-                printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\nexec "${BASH}" "%s/inst/codeo" "$@"%s\n' \
-                    "$cm_dir" "$cm_dir" "$redirect" >"$cm_dir/run"
+                [[ "$via" != pipe ]] || redirect="exec 2> >(cat >\"$cm_dir/piped_err\"; : >\"$cm_dir/piped_end\")"$'\n'
+                printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\n%sexec "${BASH}" "%s/inst/codeo" "$@"\n' \
+                    "$cm_dir" "$redirect" "$cm_dir" >"$cm_dir/run"
                 cm_script="$cm_dir/run"
                 printf '%s' "$at" >"$cm_dir/stall_10.0.0.2"
                 # shellcheck disable=SC2086 # the arguments are words
@@ -926,6 +927,56 @@ STUB
                 [[ -z "$left" ]] || fail "$sig '$spec': left behind: $left"
                 kill -KILL -- "-$run_pid" 2>/dev/null || true
             done
+        done
+    done
+    cm_tmp=""
+}
+
+t_interrupt_outside_a_worker_call_shows_a_cleanup_error() {
+    local where sig want
+    for where in download login; do
+        for sig in TERM INT; do
+            update_setup "$current-$where-$sig"
+            cm_tmp="$cm_dir/tmp"
+            mkdir -p "$cm_tmp"
+            want=143
+            [[ "$sig" == TERM ]] || want=130
+            cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in "-rf "*/codeo-check.??????) echo "rm: stub: cannot remove" >&2 ;; esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+            printf '#!/bin/bash\necho $$ >"%s/codeo_pid"\nexec "${BASH}" "%s/inst/codeo" "$@"\n' \
+                "$cm_dir" "$cm_dir" >"$cm_dir/run"
+            cm_script="$cm_dir/run"
+            if [[ "$where" == download ]]; then
+                mv "$cm_dir/bin/curl" "$cm_dir/bin/curl.real"
+                cat >"$cm_dir/bin/curl" <<STUB
+#!/bin/bash
+if [[ "\$*" == *codeo-container.sh* ]]; then
+    : >"$cm_dir/signalled"
+    kill -$sig "\$(cat "$cm_dir/codeo_pid")"
+fi
+exec "$cm_dir/bin/curl.real" "\$@"
+STUB
+            else
+                printf '#!/bin/bash\necho codeo-alice-2bd806c9-home\n' >"$cm_dir/bin/docker"
+                mv "$cm_dir/bin/gh" "$cm_dir/bin/gh.real"
+                cat >"$cm_dir/bin/gh" <<STUB
+#!/bin/bash
+if [[ "\$*" == "api user"* ]]; then
+    : >"$cm_dir/signalled"
+    kill -$sig "\$(cat "$cm_dir/codeo_pid")"
+fi
+exec "$cm_dir/bin/gh.real" "\$@"
+STUB
+            fi
+            chmod +x "$cm_dir/bin/rm" "$cm_dir/bin/curl" "$cm_dir/bin/docker" "$cm_dir/bin/gh"
+            cm_run update --check
+            [[ -e "$cm_dir/signalled" ]] || fail "$where $sig: the stub never sent the signal"
+            [[ "$cm_status" == "$want" ]] || fail "$where $sig: exit $cm_status, want $want: $cm_err"
+            grep -qxF 'rm: stub: cannot remove' "$cm_dir/err" || fail "$where $sig: the cleanup error is not on stderr: $cm_err"
+            [[ -z "$(find "$cm_tmp" -mindepth 1 -maxdepth 1)" ]] || fail "$where $sig: the staging directory was left"
         done
     done
     cm_tmp=""
@@ -1126,6 +1177,7 @@ cases=(
     t_interrupt_stops_the_worker_call_and_its_watchdog
     t_signal_stops_the_worker_call_at_once
     t_interrupt_shows_a_cleanup_error
+    t_interrupt_outside_a_worker_call_shows_a_cleanup_error
     t_closed_stderr_does_not_stop_the_run
     t_no_child_holds_stderr_after_the_run
     t_a_missed_signal_still_stops_the_run

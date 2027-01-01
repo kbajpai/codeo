@@ -1088,6 +1088,33 @@ t_check_leaves_the_home_checkouts_index_alone() {
     ! grep -qF "Would fast-forward home checkout" <<<"$cm_out" || fail "a dirty checkout was reported: $cm_out"
 }
 
+t_check_reads_a_failed_git_status_as_not_clean() {
+    local c
+    update_setup "$current"
+    update_codeo_body 1.0.14 >"$cm_dir/body_codeo"
+    c="$cm_dir/clone"
+    # A checkout of main, one commit behind origin/main, with a real change, under a git that cannot run the status.
+    git init -q "$c"
+    git -C "$c" symbolic-ref HEAD refs/heads/main
+    echo a >"$c/f"
+    git -C "$c" add f
+    git -C "$c" -c user.name=t -c user.email=t@example.test commit -q -m one
+    git -C "$c" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m two
+    git -C "$c" update-ref refs/remotes/origin/main HEAD
+    git -C "$c" reset -q --hard HEAD~1
+    echo b >"$c/f"
+    cat >"$cm_dir/bin/git" <<STUB
+#!/bin/bash
+for a in "\$@"; do
+    [[ "\$a" != --no-optional-locks ]] || { echo "error: unknown option: --no-optional-locks" >&2; exit 129; }
+done
+exec $(command -v git) "\$@"
+STUB
+    chmod +x "$cm_dir/bin/git"
+    CODEO_HOME_CLONE="$c" cm_run update --check
+    ! grep -qF "Would fast-forward home checkout" <<<"$cm_out" || fail "a checkout git status could not read was reported: $cm_out"
+}
+
 t_check_takes_no_optional_lock_in_the_home_container() {
     update_setup "$current"
     echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"
@@ -1174,6 +1201,7 @@ cases=(
     t_update_skew_line_reads_the_agy_plugin_json
     t_update_syncs_home_clone_and_reports_worker_drift
     t_check_leaves_the_home_checkouts_index_alone
+    t_check_reads_a_failed_git_status_as_not_clean
     t_check_takes_no_optional_lock_in_the_home_container
     t_update_through_symlink
     t_update_through_symlink_without_readlink_f

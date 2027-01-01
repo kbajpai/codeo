@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 326
+# codeo-template: 327
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5293,7 +5293,8 @@ cmd_rm() {
 }
 
 # upd_tmp and upd_new: what cmd_update's cleanup removes. upd_err_fd: the run's own stderr, kept so that upd_cleanup
-# can report under a redirect (a worker call's 2>/dev/null is still in effect when an INT or TERM trap exits).
+# can report under a redirect (the 2>/dev/null on a worker call or on an upd_hush call is still in effect when an INT
+# or TERM trap exits).
 # It is open only between upd_err_keep and upd_err_drop, and stays empty when the run has no stderr.
 upd_tmp=""
 upd_new=""
@@ -5305,9 +5306,9 @@ upd_cleanup() {
     [[ -z "$upd_new" ]] || rm -f "$upd_new"
 }
 
-# upd_err_keep / upd_err_drop: open and close upd_err_fd around the worker calls. It is not kept for the whole run: a
-# process that outlives the run (git's detached maintenance after a home sync, an ssh control master) would hold the
-# caller's stderr pipe open through it.
+# upd_err_keep / upd_err_drop: open and close upd_err_fd around the worker calls and inside upd_hush. It is not kept
+# for the whole run: a process that outlives the run (git's detached maintenance after a home sync, an ssh control
+# master) would hold the caller's stderr pipe open through it.
 upd_err_keep() {
     [[ -z "$upd_err_fd" ]] || return 0
     if true >&2; then exec {upd_err_fd}>&2; fi
@@ -5317,6 +5318,17 @@ upd_err_drop() {
     # Emptied first: an INT or TERM in between must not leave upd_cleanup a closed descriptor to restore from.
     upd_err_fd=""
     [[ -z "$fd" ]] || exec {fd}>&-
+}
+
+# upd_hush <function> [args...]: run a shell function with stderr dropped. A redirect on a function is in effect in
+# the run's own shell, so an INT or TERM trap that exits inside it would lose what upd_cleanup reports: the run's
+# stderr is kept meanwhile. In the update run a function is never called under a stderr redirect in any other way.
+upd_hush() {
+    local rc=0 had=$upd_err_fd
+    upd_err_keep
+    "$@" 2>/dev/null || rc=$?
+    [[ -n "$had" ]] || upd_err_drop
+    return "$rc"
 }
 
 # upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
@@ -5446,7 +5458,7 @@ upd_resolve() {
     gh_token_load || true
     if [[ -n "$upd_version" ]]; then
         upd_tag=$upd_version
-        upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null 2>&1 || rc=$?
+        upd_hush upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null || rc=$?
         case $rc in
             0) ;;
             2) die "release $upd_tag not found in $proj_repo_slug" ;;
@@ -5788,7 +5800,7 @@ upd_find_running_home() {
     running=$(docker ps --filter status=running --format '{{.Names}}' 2>/dev/null </dev/null) || return 0
     cand=$(grep -E "^$proj_codename-(.+-)?home\$" <<<"$running" || true)
     [[ -n "$cand" ]] || return 0
-    if need_login 2>/dev/null; then
+    if upd_hush need_login; then
         slug=$(owner_slug "$caller_login" 2>/dev/null) || slug=""
         local lslug=""
         lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=""
@@ -5815,14 +5827,15 @@ upd_find_running_home() {
 }
 
 # upd_clone_behind <dir>: return 0 when <dir> is clean on base branch and behind origin/<base> (read-only).
-# git status takes no optional lock, so the index is not refreshed.
+# git status takes no optional lock, so the index is not refreshed. A git status that fails is not a clean tree.
 upd_clone_behind() {
-    local d=$1 br head remote
+    local d=$1 br head remote st
     command -v git >/dev/null 2>&1 || return 1
     [[ -d "$d/.git" || -f "$d/.git" ]] || return 1
     br=$(git -C "$d" symbolic-ref --quiet --short HEAD 2>/dev/null) || return 1
     [[ "$br" == "$proj_base_branch" ]] || return 1
-    [[ -z "$(git -C "$d" --no-optional-locks status --porcelain 2>/dev/null)" ]] || return 1
+    st=$(git -C "$d" --no-optional-locks status --porcelain 2>/dev/null) || return 1
+    [[ -z "$st" ]] || return 1
     head=$(git -C "$d" rev-parse HEAD 2>/dev/null) || return 1
     remote=$(git -C "$d" rev-parse "refs/remotes/origin/$proj_base_branch" 2>/dev/null) || return 1
     [[ "$head" != "$remote" ]] && git -C "$d" merge-base --is-ancestor "$head" "$remote" 2>/dev/null
@@ -6369,7 +6382,7 @@ upd_drift_summary() {
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
 upd_fetch() {
     [[ -n "${CODEO_RAW_URL:-}" ]] || gh_token_load || true
-    fetch_src "${upd_tag:-$proj_base_branch}" "$1" -fsSL -o "$2" 2>/dev/null
+    upd_hush fetch_src "${upd_tag:-$proj_base_branch}" "$1" -fsSL -o "$2"
 }
 
 # upd_skip: the files (by name) that the release does not hold (a 404 for codeo-serve.sh or codeo-pool.sh under
