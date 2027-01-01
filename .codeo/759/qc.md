@@ -5,11 +5,11 @@
 | Issue | https://github.com/kbajpai/codeo/issues/759 |
 | Branch | `chore/759-test-update-run-record-pool` |
 | Owner | kbajpai |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 ## Where this stands
 
-Round 2 is not clear: back to `/codeo:implement` for F4 only, the pool runs. F1-F3 are fixed, and the script can be run on the pool.
+Round 3 is clear: forward to `/codeo:close`. All four criteria are met. The open findings are non-blocking.
 
 ## Questions
 
@@ -118,7 +118,58 @@ Not verified: anything on macOS (BSD `pgrep`, `tee`, the masked `PATH`), Bash 3.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2027-01-01
+
+Graded base: 200400be4617401428f6319d7b6cd62f9976e31b
+
+Graded `c969d82f`. `sync-main`: the branch already contains `origin/main`. `overlap.sh 759` and `overlap.sh --outside 759` printed nothing. No further invariants or documentation rules (`overlay.sh` exit 3 for both), and no invariants file.
+
+Scope (`scope.sh origin/main HEAD`): `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true` (each named `changelog.d/759.md` and the dossier files as unclassified paths).
+
+Build: each suite's build command is `true`; nothing to compile.
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | exit 0; last line `containers: ok .sbx/codeo-sandbox.sh` |
+| `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | exit 0 |
+| `bash tests/run.sh` | exit 0; `all cases passed` |
+| `bash tests/run.sh '^update-live'` with `timeout` and `gtimeout` masked from `PATH` | exit 0; `all cases passed` |
+| `bash tests/mac-check.sh` (suite `mac`, runner `macos`) | not run: this checkout is Linux. Not counted as a pass. |
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `codeo update --check` and `codeo update` across the pool are recorded on this issue with their output. | met | [comment 8284667744](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284667744): `spark`, `studio`, `wsl`; `--check` exit 100, `update` exit 0, final `--check` exit 0; `summary: 12 ok, 0 FAIL` |
+| `codeo update --host <worker>` is recorded on this issue. | met | The same comment: `--host spark`, `studio` and `wsl`, each exit 0 with the version read back |
+| A run from a macOS controller under `/bin/bash` 3.2 is recorded, or the reason it does not apply. | met | [comment 8284689740](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284689740) gives the reason (`codeo` needs Bash 4.3); [comment 8284689362](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284689362) records a Darwin arm64 run under Bash 5.3.20, `summary: 6 ok, 0 FAIL` |
+| Each failure found has its own issue. | met | The 12 FAIL lines of [comment 8284667419](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284667419) all come from `ubuntu.lan` not resolving; `codeo` reported it, updated the others and exited 1. No `codeo` defect was found, so no issue was filed |
+
+`ubuntu`, which the plan names, is out of rotation; `wsl` took its place.
+
+Documentation: no product behaviour changes, so no page under `docs/` moves, as the plan says. The release note's `--pool` claim is now accurate. One header statement is not (F16).
+
+Earlier findings:
+
+- F4 (blocking in round 2) — fixed by the runs on #759, recorded in `c969d82f`.
+- F14 (non-blocking in round 2) — fixed by `61e30e6c`.
+- F12 — non-blocking, `/codeo:plan`. The plan's Task 5 still says `--body-file`; the logs were posted in `text` fences.
+- F13, F15, F17, F18, F19, F21 — non-blocking, `/codeo:implement`, unchanged since round 2.
+- F16 — non-blocking, `/codeo:implement`, unchanged. The reviewer reproduced it again: the header says a busy or unprobeable worker "is not restored", but it is still sent `codeo update`.
+- F20 — non-blocking, `/codeo:implement`, unchanged. Reproduced again: the 300 s wait can be exceeded by about 61 s for each hanging worker.
+
+New findings:
+
+- F22 — non-blocking, `/codeo:implement`. An `--out` name starting with `-` is read by `tee` as an option (`tests/update-live.sh:247`), so `codeo`'s output reaches neither the log nor the terminal while checks still say `ok`. Reproduced by the reviewer.
+- F23 — non-blocking, `/codeo:implement`. The comment above `pool_setup` (`tests/update-live.test.sh:497-498`) describes a `pool_live` function.
+- F24 — non-blocking, `/codeo:implement`. A step back that never connected is treated as possibly still running, which adds a wait, a `not restored` line and a second restore. Seen in comment 8284667419.
+
+The independent reviewer answered "Ready to merge? Yes", with no critical or important finding.
+
+Not verified: `tests/mac-check.sh`, and the automated tests on macOS.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-31 — round 1: back to implement (F1-F4) · cost: codeo 1.15.0 · 6m · opus-5-6 399k in + 1.5M cached / 21k out · sonnet-5-6 60k in + 1.1M cached / 3k out · time: model 4m47s · tools 0m38s · network 0m01s · engineer 0m11s · idle 0m00s · wall 5m37s · on macos-arm64
 - 2026-12-31 — round 2: back to implement (F4, the pool runs) · cost: codeo 1.15.0 · 8m · opus-5-6 314k in + 1.2M cached / 33k out · sonnet-5-6 182k in + 605k cached / 6k out · time: model 7m43s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 7m47s · on macos-arm64
+- 2027-01-01 — round 3: clear · cost: codeo 1.15.0 · 5m · opus-5-6 345k in + 1.4M cached / 18k out · sonnet-5-6 44k in + 900k cached / 4k out · time: model 4m33s · tools 0m50s · network 0m01s · engineer 0m00s · idle 0m00s · wall 5m24s · on macos-arm64
