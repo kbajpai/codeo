@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1: back to `/codeo:plan`. The suites pass; F1, F2, F5 and F6 are blocking.
+Round 2: back to `/codeo:plan`. The suites pass; F10 and F13 are blocking.
 
 ## Questions
 
@@ -68,6 +68,63 @@ Independent reviewer (opus), on the criteria and the diff only. It ran `tests/co
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2027-01-01
+
+Graded base: 7dee5b511e4ee78651a4f030192b290932604a7a
+Behind: merged 1 commit(s) from origin/main before grading
+
+Graded head: 363065cc. `overlap.sh 757` and `overlap.sh --outside 757` printed nothing.
+
+also changed on main: #759 (7dee5b51) added `tests/update-live.sh`, `tests/update-live.test.sh`, `changelog.d/759.md`, its plan and dossier. Re-checked against this branch: F10.
+
+#### Commands
+
+`scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`. No `deploy=` line.
+
+| Suite | Build | Test command | Result |
+|---|---|---|---|
+| containers | exit 0 | `bash scripts/containers.sh --check` | exit 0; 22 `containers: ok` lines, no other line |
+| shellcheck | exit 0 | `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | exit 0, no output |
+| tests | exit 0 | `bash tests/run.sh` | exit 0; `all cases passed` |
+| mac | exit 0 | `bash tests/mac-check.sh` | exit 0; `mac-check: suites ok (183s)` — run on Linux aarch64, not on macOS |
+
+#### Acceptance criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A failed home checkout sync or completion update on a worker is shown on the controller. | met | `upd_step_note`, `upd_sync_report`, the `-q` filter in `upd_worker`; the remote-run cases in `tests/codeo-command-update-3.test.sh`, the home container one included. Not on the first update from v1.15.0 or older (Q2, documented). |
+| A worker whose version after the update is not the requested tag is not counted as updated. | met | `upd_worker`'s read-back; the left-on-another-version and version-cannot-be-read cases. |
+| On a worker with two installs, the one the pool scripts use is updated. | met | `upd_remote`'s lookup; the login-`PATH` and `serve.conf` `path=` cases. F11 is the limit. |
+| `docs/updating.md` matches the behaviour, including for older workers. | not met | F13. |
+
+#### Documentation
+
+`docs/updating.md`, `.devcontainer/README.md`, `codeo.1`, the help text and `changelog.d/757.md` were read against the code. No overlay documentation rules. Untrue or incomplete statements are F12, F13 and F14.
+
+#### Review
+
+Independent reviewer (opus), on the criteria and the diff from the merged base only. It ran `tests/codeo-command-update-3.test.sh`, `tests/update-live.test.sh` (both passed), `containers.sh --check`, and the command `upd_remote` sends under 13 worker setups. No Critical finding. It judged criterion 4 not fully met on F12 and F13, both Minor in its rating.
+
+#### Round 1 findings
+
+- F1 (blocking in round 1) — fixed by 27033e7a, 192cc1f8.
+- F2 (blocking in round 1) — fixed by 27033e7a, 67117c1e.
+- F5 (blocking in round 1) — fixed by 67117c1e, e308c8f8; F13 is a narrower case of the new wording.
+- F6 (blocking in round 1) — fixed by 67117c1e.
+- F3 — its premise was wrong: the current updater cannot install a release older than v1.0.12, and the pages say so. F4 stands as decided at Q2. F7 fixed by 17ffa8cf and 27033e7a; F8, F9 fixed by 67117c1e.
+
+#### Findings
+
+- **F10** — blocking, `/codeo:plan`. `tests/update-live.sh`, which arrived on `main` with #759, keeps the old lookup order (install directories first), so on a worker with two installs it reads a different `codeo` from the one `codeo update` updates. It can report a failed step back or restore that succeeded, or pass on an unused copy. Its comments saying it matches `upd_remote` are untrue, and `tests/update-live.test.sh` pins only part of the `PATH` string. Reproduced by the reviewer with both command forms in one home. The file is outside the plan and its footprint.
+- **F11** — non-blocking, `/codeo:plan`. `command -v codeo` also finds a function or alias. With a profile function `codeo() { command codeo "$@"; }` and two installs, the `~/.local/bin` one is updated and reported while the login one stays old; with `expand_aliases` and an alias, the worker fails as `codeo not found on its PATH`. Both reproduced. The plan's Task 5 names `command -v`.
+- **F12** — non-blocking, `/codeo:plan`. The behind hint (`upd_drift_summary`) reads no `serve.conf`, so with `path=` it can name a worker a pool update has just updated, and its advice never clears the line. `docs/updating.md`'s paragraph on the hint does not say so. By reading.
+- **F13** — blocking, `/codeo:plan`. "One moved to an older release shows nothing" on a rerun is untrue for a plugin failure that sets a non-zero exit: v1.14.1 prints `codeo: could not update host … plugin` under `-q` and exits 1 (codeo in both engines, or an unverifiable `install.sh`), so the rerun shows `failed: codeo update exited 1` with that line. Checked in `git show v1.14.1:.devcontainer/codeo`. Same sentence in the help text and man page. The wording follows plan Task 7 item 2.
+- **F14** — non-blocking, `/codeo:plan`. The comment above `upd_remote` says `$c` is the one the pool scripts use; `codeo-pool.sh` uses `path=` for `list`, `issue`, `shell`, `open` and `rm`, but the plain login `PATH` for `serve env`, `holds` and authorize calls. By reading.
+- **F15** — non-blocking, `/codeo:implement`. The no-codeo case returns as a pass on a machine with `codeo` in `/usr/local/bin` or `/opt/homebrew/bin`; no case covers a function or alias named `codeo`.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2027-01-01 — qc round 1: back to /codeo:plan (F1, F2, F5, F6) · cost: codeo 1.15.0 · 10m · opus-5-6 131k in + 900k cached / 16k out · sonnet-5-6 202k in + 3M cached / 12k out · time: model 9m43s · tools 0m06s · network 0m03s · engineer 0m00s · idle 0m00s · wall 9m52s · on linux-aarch64
+- 2027-01-01 — qc round 2: back to /codeo:plan (F10, F13) · cost: codeo 1.15.0 · 9m · opus-5-6 443k in + 2.1M cached / 21k out · sonnet-5-6 42k in + 934k cached / 6k out · time: model 9m22s · tools 0m05s · network 0m03s · engineer 0m00s · idle 0m00s · wall 9m30s · on linux-aarch64
