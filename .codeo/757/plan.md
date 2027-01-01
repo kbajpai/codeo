@@ -71,6 +71,15 @@ My calls, made without a question because the issue or the code settles them. Sa
 
 The engineer accepted the calls above and added: the version read-back in the same `ssh` call must invoke the resolved binary path or run `hash -r`, so it reads the newly installed binary (2026-12-31).
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, tests/codeo-command-update-2.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4)
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four tasks, approved 2026-12-31. No reference doc.
@@ -87,15 +96,6 @@ Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four t
 **Rejected.** A separate count or a failure for a worker with notes; a second update on older workers; sending older workers no `-q`; the login `PATH` alone.
 
 **Documentation to change.** `docs/updating.md` (text and sequence diagram), `.devcontainer/README.md`, `codeo.1`, `codeo help update`, `changelog.d/757.md`.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4)
-```
 
 ## Log
 
