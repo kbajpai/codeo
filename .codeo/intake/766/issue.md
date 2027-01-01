@@ -1,13 +1,13 @@
-# Draft — meta-host-agy-improvements — issue
+# Issue #766 — issue
 
 | | |
 |---|---|
-| Draft | `new-meta-host-agy-improvements.kbajpai` |
+| Issue | https://github.com/kbajpai/codeo/issues/766 |
 | Updated | 2027-01-01 |
 
 ## Where this stands
 
-Duplicate check and codebase skim complete (no open issue covers these six `/codeo:meta` improvements). Both scope questions were answered via the conversation prompt; the full draft is ready at the Step 6 review gate awaiting explicit approval before creating the GitHub issue.
+Filed as [#766](https://github.com/kbajpai/codeo/issues/766) after explicit engineer approval at the Step 6 review gate. Intake dossier renamed from `new-meta-host-agy-improvements.kbajpai` to `766`.
 
 ## Questions
 
@@ -102,8 +102,12 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — awaiting review gate approval._
+- **Issue:** #766 — https://github.com/kbajpai/codeo/issues/766
+- **Title:** `feat(meta): add agy auth/host mode, host uptime, codeo CLI, SSH signing label, clean host banner, and sandbox notice`
+- **Labels:** `enhancement`, `agy`, `priority: medium`
+- **Open at intake:** none
 
 ## Log
 
 - 2027-01-01 — Q1–Q2 answered and draft prepared for review gate · cost: codeo 1.15.0 · 9m · gemini-4-neon-high 80k in + 5.7M cached / 22k out
+- 2027-01-01 — Filed #766 and renamed intake dossier · cost: codeo 1.15.0 · 11m · gemini-4-neon-high 105k in + 7.9M cached / 29k out
