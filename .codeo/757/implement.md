@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 built. Next: `/codeo:qc`.
+Round 4 built. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -85,8 +85,24 @@ Tasks 5-7 built: 27033e7a and 192cc1f8 (Task 5), 17ffa8cf (Task 6), 67117c1e and
 - `codeo-pool.sh` adds no install directories, so a worker's `codeo` found only there is updated but the pool scripts cannot run it.
 - A worker whose only `codeo` is in a `path=` directory is reported by the drift check as `could not check pool worker <name>` (by reading, not run).
 
+### Round 4
+
+2027-01-01
+(send-back from qc.md round 3)
+
+**Built.** F16 held: line 6103 of `.devcontainer/codeo`, in the comment above `upd_remote`, was 122 columns. `afc00c49` moves one word to the next line in the template; the copy, the stamp and the manifest follow. No code change. Done in the session, with no subagent.
+
+**Base merge.** None: the branch already contained `origin/main`.
+
+**Documentation changed.** None.
+
+**Build result.** Every suite's build exits 0; `containers.sh --check` exits 0; `overlap.sh --outside` prints nothing. To check the fix, `bash tests/codeo-command.test.sh` (all cases passed) and `tools/shellcheck.sh` (exit 0) were run. `tests/run.sh` and `tests/mac-check.sh` were not run.
+
+**Deviations.** None. F17-F21 are non-blocking and routed to `/codeo:plan`; none was worked on in this round.
+
 ## Log
 
 - 2026-12-31 — implemented: 4 tasks, build ok · cost: codeo 1.15.0 · 165m · sonnet-5-6 1.5M in + 20.9M cached / 127k out · time: model 87m13s · tools 1m16s · network 0m00s · engineer 76m06s · idle 0m00s · wall 164m35s · on linux-aarch64
 - 2027-01-01 — implemented round 2: 3 tasks, build ok · cost: codeo 1.15.0 · 56m · sonnet-5-6 517k in + 12.8M cached / 78k out · time: model 55m22s · tools 0m53s · network 0m07s · engineer 0m00s · idle 0m00s · wall 56m22s · on linux-aarch64
 - 2027-01-01 — round 3 implemented (Tasks 8-10) · cost: codeo 1.15.0 · 120m · fable-5-2 325k in + 701k cached / 4k out · opus-5-6 443k in + 2.1M cached / 21k out · sonnet-5-6 1M in + 25.9M cached / 133k out · time: model 84m45s · tools 5m34s · network 1m42s · engineer 27m37s · idle 0m00s · wall 119m38s · on linux-aarch64
+- 2027-01-01 — implemented round 4: F16, one comment line, build ok · cost: codeo 1.15.0 · 2m · sonnet-5-6 143k in + 811k cached / 4k out · time:  · time: model 0m28s · tools 1m41s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m09s · on linux-aarch64
