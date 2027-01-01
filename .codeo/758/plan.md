@@ -46,6 +46,15 @@ Round 3, after `qc.md` round 2. My calls, made without a question:
 - `tests/run.sh` passed whole in QC round 2, so the proof is exit 0 again.
 - No agy review: no cue was typed and `CODEO_REVIEW_DEFAULT` is unset. `engineering:system-design` and `engineering:architecture` were not needed.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/758.md, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/codeo-command-update-3.test.sh, docs/updating.md (implement.md Q1); beside #759 — changelog.d/759.md (qc.md Q1); beside #757 — tests/codeo-command-update-2.test.sh (qc.md Q2)
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, approved by the engineer 2026-12-31 as drafted. Shape: an implementation plan, two tasks, one pull request; no reference doc.
@@ -71,15 +80,6 @@ Decisions:
 - The `docs/updating.md` sentence is limited to the machine the check runs on, and names what a worker on v1.15.0 or older may still do.
 
 Documentation: `docs/updating.md` (the same paragraph); `changelog.d/758.md` needs no new bullet.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/758.md, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/codeo-command-update-3.test.sh, docs/updating.md (implement.md Q1); beside #759 — changelog.d/759.md (qc.md Q1)
-```
 
 ## Log
 
