@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 328
+# codeo-template: 329
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5322,8 +5322,8 @@ upd_err_drop() {
 
 # upd_hush <function> [args...]: run a shell function with stderr dropped. A redirect on a function is in effect in
 # the run's own shell, so an INT or TERM trap that exits inside it would lose what upd_cleanup reports: the run's
-# stderr is kept meanwhile. In the update run a function is never called under a stderr redirect except through
-# upd_hush or between upd_err_keep and upd_err_drop.
+# stderr is kept meanwhile. In the update run a function is never called under a stderr redirect in the run's own
+# shell except through upd_hush or between upd_err_keep and upd_err_drop.
 upd_hush() {
     local rc=0 had=$upd_err_fd
     upd_err_keep
