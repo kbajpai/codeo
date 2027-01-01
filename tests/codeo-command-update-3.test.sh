@@ -587,6 +587,30 @@ t_remote_run_reports_a_failed_home_sync() {
     [[ "$cm_err" == "codeo: note: home sync failed ($cm_dir/clone): boom" ]] || fail "stderr: $cm_err"
 }
 
+t_remote_run_notes_the_home_containers_sync_lines() {
+    update_setup "$current"
+    local home=codeo-alice-2bd806c9-home
+    echo "$home" >"$cm_dir/docker_out"
+    printf '%s\n' 'home: fast-forwarded main (a → b)' 'home: not synced: could not fetch origin/main' \
+        'home: plugins.sh did not finish: run x' >"$cm_dir/sync_out"
+    # The default docker stub prints docker_out for every call; this one gives the exec home-sync.sh's output.
+    cat >"$cm_dir/bin/docker" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "docker $*" >>"$d/calls"
+case "$1" in
+    ps) cat "$d/docker_out" ;;
+    exec) cat "$d/sync_out" ;;
+esac
+STUB
+    remote_wrapper
+    cm_run update -q
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q "^docker exec .*$home .*home-sync\.sh\$" "$cm_dir/calls" || fail "no home sync exec: $(grep '^docker ' "$cm_dir/calls")"
+    [[ "$cm_err" == "codeo: note: home: not synced: could not fetch origin/main ($home)"$'\n'"codeo: note: home: plugins.sh did not finish: run x ($home)" ]] || fail "stderr: $cm_err"
+    [[ -z "$cm_out" ]] || fail "stdout under -q: $cm_out"
+}
+
 t_remote_run_reports_a_failed_completion_and_man_page() {
     update_setup "$current"
     mkdir -p "$cm_dir/h/.local/share"
@@ -1289,6 +1313,7 @@ cases=(
     t_remote_run_reports_a_failed_host_plugin_update_under_quiet
     t_remote_run_reports_a_checkout_not_synced
     t_remote_run_reports_a_failed_home_sync
+    t_remote_run_notes_the_home_containers_sync_lines
     t_remote_run_reports_a_failed_completion_and_man_page
     t_pool_update_says_a_dropped_update_may_still_run
     t_pool_update_names_a_failed_version_command
