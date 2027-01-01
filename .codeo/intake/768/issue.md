@@ -1,14 +1,14 @@
-# Issue (number pending) — issue
+# Issue #768 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/768 |
 | Branch | none |
 | Updated | 2027-01-01 |
 
 ## Where this stands
 
-Draft written on the recommended answers to Q1-Q3. Waiting for those answers and for approval to file.
+Filed as #768.
 
 ## Questions
 
@@ -18,6 +18,7 @@ Draft written on the recommended answers to Q1-Q3. Waiting for those answers and
 **Options:** succeed with a note, as the documentation says for other home sync failures (recommended) · exit 1 with the reason.
 
 **Answer:**
+Succeed with a note.
 
 ### Q2 — Should a real update honour a worker's `path=` (F17), or should the documentation state the limit?
 
@@ -25,6 +26,7 @@ Draft written on the recommended answers to Q1-Q3. Waiting for those answers and
 **Options:** make the real update find it, as `--check` does (recommended) · document the limit.
 
 **Answer:**
+Make the real update find it.
 
 ### Q3 — Fix F19 (function or alias run) and F21 (logout script) in code, or document them?
 
@@ -32,6 +34,7 @@ Draft written on the recommended answers to Q1-Q3. Waiting for those answers and
 **Options:** fix both (recommended) · document both.
 
 **Answer:**
+Fix both.
 
 ## Notes
 
@@ -126,8 +129,9 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written when the issue is filed._
+Filed as #768: https://github.com/kbajpai/codeo/issues/768. Draft approved by the engineer with the recommended answers.
 
 ## Log
 
 - 2027-01-01 — Q1-Q3 raised, draft written · cost: not recorded
+- 2027-01-01 — approved and filed as #768 · cost: not recorded
