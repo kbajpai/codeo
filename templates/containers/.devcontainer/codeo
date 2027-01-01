@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 333
+# codeo-template: 334
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -6092,9 +6092,11 @@ upd_remote_stop() {
 
 # upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
 # engineer's own ssh login, with no man page written by a codeo command there and no optional git lock taken, and return
-# ssh's status, or 124 past the limit. There "$c" is the first codeo on upd_path (the path= of serve.conf, as
-# upd_worker_env read it), the login PATH and codeo's usual install directories, which is the one the pool scripts use;
-# the behind-hint probe reads no serve.conf, so it can find another. With no codeo anywhere, "$c" is the bare name.
+# ssh's status, or 124 past the limit. There "$c" is the first codeo file on upd_path (the path= of serve.conf, as
+# upd_worker_env read it), the login PATH and codeo's usual install directories; a function or alias of that name is
+# passed over. A codeo on path= or the login PATH is the one codeo-pool.sh runs for list, issue, shell, open and rm; its
+# serve calls use the login PATH alone. The behind-hint probe reads no serve.conf, so it can find another. With no codeo
+# file anywhere, "$c" is the bare name.
 # <command> runs with the install directories first on PATH, so that codeo finds a new enough bash. <command> must hold
 # no single quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
 # --foreground so that it signals ssh alone, by a timeout without that option (BusyBox), else by upd_bounded.
@@ -6125,7 +6127,7 @@ upd_remote() {
     trap 'sig=143' TERM
     upd_remote_job ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; c=\$(PATH=${upd_path:+$upd_path:}\$PATH:\$d; command -v codeo || echo codeo); PATH=\$d:\$PATH; export PATH; $4'" </dev/null &
+        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; c=\$(PATH=${upd_path:+$upd_path:}\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; $4'" </dev/null &
     pid=$!
     trap 'upd_remote_stop "$pid" 130' INT
     trap 'upd_remote_stop "$pid" 143' TERM

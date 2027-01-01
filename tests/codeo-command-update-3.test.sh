@@ -103,7 +103,7 @@ t_pool_update_brings_both_workers_to_the_release() {
     [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
     grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
     grep -qxF '2 workers: 2 updated, 0 unchanged' <<<"$cm_out" || fail "summary: $cm_out"
-    grep -qF "export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; command -v codeo || echo codeo); PATH=\$d:\$PATH; export PATH; CODEO_UPDATE_REMOTE=1 \"\$c\" update --version v1.0.14 -q || exit; echo codeo-after-update; \"\$c\" --version || true" "$cm_dir/ssh_raw" || fail "command: $(cat "$cm_dir/ssh_raw")"
+    grep -qF "export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; CODEO_UPDATE_REMOTE=1 \"\$c\" update --version v1.0.14 -q || exit; echo codeo-after-update; \"\$c\" --version || true" "$cm_dir/ssh_raw" || fail "command: $(cat "$cm_dir/ssh_raw")"
     local sent
     for sent in 'serve env' '--version'; do
         grep -qF "export PATH; \"\$c\" $sent'" "$cm_dir/ssh_raw" || fail "$sent does not name the found codeo: $(cat "$cm_dir/ssh_raw")"
@@ -1286,7 +1286,9 @@ args=("$@")
 n=${#args[@]}
 a=${args[n - 2]#*@}
 printf '%s|%s\n' "$a" "${args[n - 1]}" >>"$d/ssh_calls"
-HOME="$d/w_$a" exec bash -c "${args[n - 1]}"
+cmd=${args[n - 1]}
+[[ ! -f "$d/install_dirs" ]] || cmd=${cmd//"$(<"$d/install_dirs")"/$d/empty1:$d/empty2}
+HOME="$d/w_$a" exec bash -c "$cmd"
 STUB
 }
 
@@ -1411,14 +1413,49 @@ t_pool_update_updates_the_codeo_serve_conf_path_finds() {
     done
 }
 
-t_pool_update_names_a_worker_without_codeo_under_set_e() {
-    local a d
-    # The worker command also looks in these, so a codeo installed on this machine would be found there.
-    for d in ${worker_dirs//:/ }; do
-        [[ ! -x "$d/codeo" ]] || return 0
-    done
+t_pool_update_passes_over_a_function_named_codeo() {
     pool_setup "$current"
     real_shell_worker
+    local a w
+    for a in 10.0.0.2 10.0.0.3; do
+        w="$cm_dir/w_$a"
+        worker_codeo "$w/login/codeo" 1.0.10
+        worker_codeo "$w/.local/bin/codeo" 1.0.10
+        # shellcheck disable=SC2016 # $@ is for the worker's login shell to expand
+        echo 'codeo() { command codeo "$@"; }' >>"$w/.profile"
+    done
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    for a in 10.0.0.2 10.0.0.3; do
+        [[ "$(cat "$cm_dir/w_$a/login/codeo.ver")" == 1.0.14 ]] || fail "$a login codeo: $(cat "$cm_dir/w_$a/login/codeo.ver")"
+        [[ "$(cat "$cm_dir/w_$a/.local/bin/codeo.ver")" == 1.0.10 ]] || fail "$a ~/.local/bin codeo: $(cat "$cm_dir/w_$a/.local/bin/codeo.ver")"
+    done
+}
+
+t_pool_update_passes_over_an_alias_named_codeo() {
+    pool_setup "$current"
+    real_shell_worker
+    local a w
+    for a in 10.0.0.2 10.0.0.3; do
+        w="$cm_dir/w_$a"
+        worker_codeo "$w/login/codeo" 1.0.10
+        printf 'shopt -s expand_aliases\nalias codeo=codeo\n' >>"$w/.profile"
+    done
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    for a in 10.0.0.2 10.0.0.3; do
+        [[ "$(cat "$cm_dir/w_$a/login/codeo.ver")" == 1.0.14 ]] || fail "$a: $(cat "$cm_dir/w_$a/login/codeo.ver")"
+    done
+}
+
+t_pool_update_names_a_worker_without_codeo_under_set_e() {
+    local a
+    pool_setup "$current"
+    real_shell_worker
+    # The worker command also looks in these, so the stub swaps them for empty directories: no codeo of this
+    # machine is found there.
+    mkdir -p "$cm_dir/empty1" "$cm_dir/empty2"
+    printf '%s' "$worker_dirs" >"$cm_dir/install_dirs"
     for a in 10.0.0.2 10.0.0.3; do
         echo 'set -e' >>"$cm_dir/w_$a/.profile"
     done
@@ -1514,6 +1551,8 @@ cases=(
     t_pool_update_keeps_the_status_of_a_failed_update
     t_pool_update_runs_codeo_with_a_new_enough_bash
     t_pool_update_updates_the_codeo_serve_conf_path_finds
+    t_pool_update_passes_over_a_function_named_codeo
+    t_pool_update_passes_over_an_alias_named_codeo
     t_pool_update_names_a_worker_without_codeo_under_set_e
 )
 for current in "${cases[@]}"; do
