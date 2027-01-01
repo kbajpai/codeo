@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2: back to `/codeo:plan`. The suites pass; F10 and F13 are blocking.
+Round 3: back to `/codeo:implement` for F16, one over-long comment line that fails `tests` and `mac`.
 
 ## Questions
 
@@ -124,7 +124,59 @@ Independent reviewer (opus), on the criteria and the diff from the merged base o
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2027-01-01
+
+Graded base: b95fe3d8930ba936c995d12d8c26a9c7c2e61864
+
+Graded head: 90739f6f. The branch already contained `origin/main`. `overlap.sh 757` and `overlap.sh --outside 757` printed nothing.
+
+#### Commands
+
+`scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`. No `deploy=` line.
+
+| Suite | Build | Test command | Result |
+|---|---|---|---|
+| containers | exit 0 | `bash scripts/containers.sh --check` | exit 0; 22 `containers: ok` lines, no other line |
+| shellcheck | exit 0 | `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | exit 0, no output |
+| tests | exit 0 | `bash tests/run.sh` | **exit 1**; `failed: codeo-command.test.sh`, one case: `FAIL t_comments_within_120_columns: comment lines over 120 columns: 6103(122)` |
+| mac | exit 0 | `bash tests/mac-check.sh` | **exit 1**; `mac-check: suites FAILED (211s)`, the same case — run on Linux aarch64, not on macOS |
+
+#### Acceptance criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A failed home checkout sync or completion update on a worker is shown on the controller. | met | `upd_step_note`, `upd_sync_report`, the `-q` filter in `upd_worker`; the remote-run and successful-stderr cases in `tests/codeo-command-update-3.test.sh`. Not on the first update from v1.15.0 or older (documented). |
+| A worker whose version after the update is not the requested tag is not counted as updated. | met | `upd_worker`'s read-back; the wrong-version and unreadable-version cases. |
+| On a worker with two installs, the one the pool scripts use is updated. | met | `upd_remote`'s lookup; the login-`PATH`, `serve.conf` `path=`, function and alias cases. |
+| `docs/updating.md` matches the behaviour, including for older workers. | met | The older-worker statements match v1.15.0 and v1.14.1 (reviewer, against the tags). F17-F19 are narrower inaccuracies outside that. |
+
+#### Documentation
+
+`docs/updating.md`, `.devcontainer/README.md`, `codeo.1`, the help text and `changelog.d/757.md` were read against the code. No overlay documentation rules. F17-F19 are the sentences that are not exact.
+
+#### Review
+
+Independent reviewer (opus), on the criteria and the diff from the merged base only. It ran `codeo-command-update-3`, `update-live`, `man-embed`, `pipefail-safe`, `gnu-free` and `system-path` (all passed) and fake-worker login profiles. No Critical or Important finding; in its words, ready to merge with the wording fixes optional. It did not see the suite failure.
+
+#### Earlier findings
+
+- F10 (blocking in round 2) — fixed by fe7d9b73; the difference left is F17.
+- F13 (blocking in round 2) — fixed by bdfffcdd.
+- F11, F14, F15 — fixed by 63d9030c and ef82d170. F12 — documented by bdfffcdd.
+
+#### Findings
+
+- **F16** — blocking, `/codeo:implement`. `.devcontainer/codeo:6103` and the same line of the template: a comment line is 122 columns, so `tests` and `mac` fail. Cause: ef82d170 added text to the `upd_remote` comment; the test reading that width was not run after it.
+- **F17** — non-blocking, `/codeo:plan`. The documented lookup order and `tests/update-live.sh`'s header assume `path=` is always applied. A real update learns `path=` only by running `serve env` with a `codeo` on the login `PATH` or in the install directories, so a worker whose only `codeo` is in a `path=` directory fails as `codeo not found on its PATH`, while `--check` and the live script read `serve.conf` and find it. Reproduced by the reviewer. It fails loudly, and the behaviour predates this branch.
+- **F18** — non-blocking, `/codeo:plan`. `docs/updating.md:235` says a successful `-q` run prints nothing; on a controller a worker's failed-step lines still print, as its pool section says. The `-q` entry in `codeo.1` has the same gap.
+- **F19** — non-blocking, `/codeo:plan`. "A shell function or alias of that name is passed over" does not hold when the worker has no `codeo` file: the bare name is run. Reproduced by the reviewer.
+- **F20** — non-blocking, `/codeo:plan`. Nothing says that the run which installs this change on a controller still updates the workers with the old code; running `codeo update` again uses the new. By reading.
+- **F21** — non-blocking, `/codeo:plan`. The `|| exit` the plan specifies makes a worker's login shell run `~/.bash_logout` after a failed update, which can change the reported reason. The worker is still failed. Reproduced by the reviewer.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2027-01-01 — qc round 1: back to /codeo:plan (F1, F2, F5, F6) · cost: codeo 1.15.0 · 10m · opus-5-6 131k in + 900k cached / 16k out · sonnet-5-6 202k in + 3M cached / 12k out · time: model 9m43s · tools 0m06s · network 0m03s · engineer 0m00s · idle 0m00s · wall 9m52s · on linux-aarch64
 - 2027-01-01 — qc round 2: back to /codeo:plan (F10, F13) · cost: codeo 1.15.0 · 9m · opus-5-6 443k in + 2.1M cached / 21k out · sonnet-5-6 42k in + 934k cached / 6k out · time: model 9m22s · tools 0m05s · network 0m03s · engineer 0m00s · idle 0m00s · wall 9m30s · on linux-aarch64
+- 2027-01-01 — qc round 3: back to /codeo:implement (F16) · cost: codeo 1.15.0 · 10m · opus-5-6 375k in + 1.7M cached / 23k out · sonnet-5-6 61k in + 895k cached / 6k out · time: model 9m57s · tools 0m08s · network 0m05s · engineer 0m00s · idle 0m00s · wall 10m10s · on linux-aarch64
