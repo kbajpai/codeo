@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Sent back by `qc.md` round 1. Q6 and Q7 are answered; the round 2 draft (`plan-draft.md`) awaits approval.
+Round 2 planned. Next: commit the plan file and `/codeo:implement`.
 
 ## Questions
 
@@ -106,15 +106,6 @@ My calls, made without a question because the issue or the code settles them. Sa
 
 The engineer accepted the calls above and added: the version read-back in the same `ssh` call must invoke the resolved binary path or run `hash -r`, so it reads the newly installed binary (2026-12-31).
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, tests/codeo-command-update-2.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4); beside #758 — tests/codeo-command-update-2.test.sh (Q5)
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four tasks, approved 2026-12-31. No reference doc.
@@ -132,6 +123,31 @@ Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four t
 
 **Documentation to change.** `docs/updating.md` (text and sequence diagram), `.devcontainer/README.md`, `codeo.1`, `codeo help update`, `changelog.d/757.md`.
 
+### Round 2
+
+2027-01-01
+(send-back from qc.md round 1)
+
+Plan: the `Round 2 — after QC round 1` section of `docs/plans/2026-12-31-update-pool-report-757.md` (Tasks 5-7), approved 2027-01-01.
+
+**Decisions.**
+
+- A worker's `codeo` is looked up in the `path=` directories, then the login `PATH`, then the three fallback directories, and run with those three ahead, as before #757 (Q6; supersedes the `PATH` order and `hash -r`).
+- An update to a release older than v1.0.12 is documented as reported failed (Q7).
+
+**Rejected.** Keeping the Q3 run order and documenting a bash requirement; the old lookup order; skipping the read-back for old tags.
+
+**Documentation to change.** `docs/updating.md`, `.devcontainer/README.md`, `codeo.1`, `codeo help update`, `changelog.d/757.md`.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, tests/codeo-command-update-2.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4); beside #758 — tests/codeo-command-update-2.test.sh (Q5)
+```
+
 ## Log
 
 - 2026-12-31 — Q1-Q3 raised · cost: codeo 1.15.0 · 2m · fable-5-2 109k in + 751k cached / 7k out · time: model 1m41s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-aarch64
@@ -142,3 +158,4 @@ Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four t
 - 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 830m · fable-5-2 291k in + 943k cached / 3k out · sonnet-5-6 304k in + 20k cached / 1k out · time: model 0m40s · tools 0m00s · network 0m22s · engineer 829m25s · idle 0m00s · wall 830m27s · on linux-aarch64
 - 2027-01-01 — Q6-Q7 raised (send-back from qc.md round 1) · cost: codeo 1.15.0 · 1m · fable-5-2 188k in + 422k cached / 5k out · time: model 0m58s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m02s · on linux-aarch64
 - 2027-01-01 — Q6-Q7 answered, round 2 draft presented · cost: codeo 1.15.0 · 14m · fable-5-2 189k in + 629k cached / 6k out · sonnet-5-6 200k in + 447k cached / 6k out · time: model 1m47s · tools 0m06s · network 0m04s · engineer 12m33s · idle 0m00s · wall 14m30s · on linux-aarch64
+- 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 17m · fable-5-2 189k in + 629k cached / 6k out · sonnet-5-6 202k in + 1.1M cached / 9k out · time: model 2m05s · tools 0m06s · network 0m16s · engineer 15m06s · idle 0m00s · wall 17m33s · on linux-aarch64
