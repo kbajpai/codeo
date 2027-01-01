@@ -1,8 +1,18 @@
 # Issue #757 — qc
 
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/757 |
+| Branch | `fix/757-fix-update-pool-update-can` |
+| Updated | 2027-01-01 |
+
 ## Where this stands
 
 Round 1: back to `/codeo:plan`. The suites pass; F1, F2, F5 and F6 are blocking.
+
+## Questions
+
+None.
 
 ## Notes
 
