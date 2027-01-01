@@ -250,3 +250,47 @@ Supersedes the `PATH` order and `hash -r` of Task 1 and Task 2. The global const
   5. `codeo.1`'s `-q, --quiet` entry notes the exception for a run a pool controller started.
 - [ ] **Step 2:** No help line in the changed text is longer than its neighbours (about 120 columns); `changelog.d/757.md` says "finds the worker's `codeo` on its login `PATH`".
 - [ ] **Step 3, proof:** `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check && bash tests/man-embed.test.sh` exits 0, and `grep -rn "home checkout" docs/updating.md | grep plugins.sh` finds no advice to run `plugins.sh` there.
+
+## Round 3 — after QC round 2
+
+Rounds 1 and 2 stand except where a task below says otherwise. `tests/update-live.sh` and `tests/update-live.test.sh` arrived on `main` with #759 and join the File Structure.
+
+### Task 8: Look `codeo` up as a file (F11, F14, F15)
+
+**Files:** Modify `templates/containers/.devcontainer/codeo` (`upd_remote` and its comment); tests `tests/codeo-command-update-3.test.sh`, `tests/codeo-command-update-2.test.sh` (sent-command assertions); regenerated copies.
+
+**Interfaces:** the lookup in the sent command is `c=$(PATH=[$upd_path:]$PATH:$d; type -P codeo || echo codeo)`; nothing else in the command changes. `type -P` finds files only, so a function or alias named `codeo` is passed over.
+
+- [ ] **Step 1: Failing tests** in the real-shell fake worker:
+  - `t_pool_update_passes_over_a_function_named_codeo`: the profile defines `codeo() { command codeo "$@"; }`; `codeo` in `login` and in `.local/bin`. Assert `login/codeo.ver` is the tag and `.local/bin/codeo.ver` is unchanged.
+  - `t_pool_update_passes_over_an_alias_named_codeo`: the profile runs `shopt -s expand_aliases` and `alias codeo=codeo`. Assert exit 0 and both workers updated.
+  - `t_pool_update_names_a_worker_without_codeo_under_set_e` no longer returns early: its fake `ssh` replaces `/opt/homebrew/bin:/usr/local/bin` in the command with two empty directories under `$cm_dir` before running it.
+- [ ] **Step 2:** `bash tests/codeo-command-update-3.test.sh` fails on the first new case.
+- [ ] **Step 3:** Implement. The comment above `upd_remote` says `"$c"` is the `codeo` that `codeo-pool.sh` runs for `list`, `issue`, `shell`, `open` and `rm`; its `serve` calls use the login `PATH` alone.
+- [ ] **Step 4, proof:** `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check && bash tests/codeo-command-update-3.test.sh && bash tests/codeo-command-update-2.test.sh` exits 0.
+
+### Task 9: The live run reads the `codeo` that the update updates (F10)
+
+**Files:** Modify `tests/update-live.sh`, `tests/update-live.test.sh`.
+
+**Interfaces:**
+- `worker_ssh <user> <address> <port> <command> [<path>]` sends the same words as `upd_remote` after Task 8: the two exports, `d=…`, the `c=` lookup with `<path>` ahead when given, `PATH=$d:$PATH; export PATH`, then `<command>`.
+- `worker_version` passes the `path=` value it read as `<path>` and sends `[PATH=<path>:$PATH ]"$c" --version`.
+- The three comments say what the code does; the one on `remote_dirs` names them as searched after the login `PATH` and put first for the run.
+
+- [ ] **Step 1: Failing tests** in `tests/update-live.test.sh`:
+  - the ssh-call case pins the whole prefix (`d=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; c=$(PATH=$PATH:$d; type -P codeo || echo codeo); PATH=$d:$PATH; export PATH;`) and `"$c" --version`;
+  - a case whose worker answers `path=/opt/tools` pins `c=$(PATH=/opt/tools:$PATH:$d;` and `PATH=/opt/tools:$PATH "$c" --version`.
+- [ ] **Step 2:** `bash tests/update-live.test.sh` fails on them.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4, proof:** `bash tests/update-live.test.sh && bash tests/gnu-free.test.sh && bash tests/pipefail-safe.test.sh && bash tests/system-path.test.sh` exits 0.
+
+### Task 10: Documentation (F12, F13)
+
+**Files:** `docs/updating.md`, `.devcontainer/README.md` if it repeats either sentence, `codeo.1`, `codeo help update`, regenerated copies.
+
+- [ ] **Step 1:** Make each page say:
+  1. On a rerun, a worker moved to v1.15.0 shows only a failed plugin update; one moved to an older release shows only a plugin failure that makes its `codeo update` exit 1, as `failed: codeo update exited 1`.
+  2. In the paragraph on workers named as on another version: that check reads a worker's `codeo` from its login `PATH` and the install directories, without the `path=` directories, so a worker with another `codeo` there can be named after a pool update brought it to the release.
+  3. The lookup sentence says `codeo` is found as a file, so a shell function or alias of that name is passed over.
+- [ ] **Step 2, proof:** `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check && bash tests/man-embed.test.sh && bash tests/codeo-command.test.sh` exits 0.
