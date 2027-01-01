@@ -5,11 +5,11 @@
 | Issue | https://github.com/kbajpai/codeo/issues/758 |
 | Branch | `fix/758-fix-update-check-can-refresh` |
 | Owner | kbajpai |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 ## Where this stands
 
-Round 1 is graded: back to `/codeo:plan` (F1). Both acceptance criteria are met; the fix for one of them brings a new hang.
+Round 2 has not been graded: it waits on Q2. The base is in sync, and no changed file is outside the footprint.
 
 ## Questions
 
@@ -28,6 +28,22 @@ It matches only because this issue's footprint says `changelog.d/**`. This branc
 
 **Answer:**
 Proceed and coordinate (engineer, in the conversation, 2026-12-31).
+
+### Q2 — How should #758 go ahead, given that #757 now also changes `tests/codeo-command-update-2.test.sh`?
+
+**Why it matters:** it decides whether round 2 is graded now. `overlap.sh` prints, for #757 (`fix/757-fix-update-pool-update-can`, kbajpai, `implement (working)`, waiting on its engineer for plan.md Q5):
+
+- `glob:tests/codeo-command-update-2.test.sh`
+- `tests/codeo-command-update-2.test.sh`
+
+`implement.md` Q1 answered *proceed and coordinate* for the other files shared with #757; this file was not among them. #757 changes one expected `ssh` line there; this branch adds two new cases and their names. A trial merge of the two pushed branches (`git merge-tree`, nothing written to either) merges this file cleanly. Its one conflict is `templates/containers.manifest`, which Q1 already covers and a re-stamp resolves.
+
+**Options:**
+- *Proceed and coordinate* (recommended): grade now; whichever merges second merges `main` and re-stamps.
+- *Sequence after #757*: stop until #757 has merged.
+- *Re-scope*: drop part of this issue.
+
+**Answer:**
 
 ## Notes
 
@@ -76,3 +92,4 @@ Head graded: `f3e4dc44`. `scope.sh origin/main HEAD` printed `suite.containers=t
 ## Log
 
 - 2026-12-31 — round 1: back to /codeo:plan (F1) · cost: codeo 1.15.0 · 20m · opus-5-6 378k in + 1.7M cached / 17k out · sonnet-5-6 51k in + 1.6M cached / 6k out · time: model 6m21s · tools 0m14s · network 0m02s · engineer 13m36s · idle 0m00s · wall 20m13s · on linux-x86_64
+- 2027-01-01 — round 2 stopped before grading: Q2 raised (overlap with #757) · cost: codeo 1.15.0 · 0m · opus-5-6 142k in + 491k cached / 2k out · time: model 0m19s · tools 0m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m30s · on wsl2-x86_64
