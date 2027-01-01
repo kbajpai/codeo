@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3: back to `/codeo:implement` for F16, one over-long comment line that fails `tests` and `mac`.
+Round 4: clear. Next: `/codeo:close`.
 
 ## Questions
 
@@ -175,8 +175,55 @@ Independent reviewer (opus), on the criteria and the diff from the merged base o
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2027-01-01
+
+Graded base: b95fe3d8930ba936c995d12d8c26a9c7c2e61864
+
+Graded head: 2cd9a252. The branch already contained `origin/main`. `overlap.sh 757` and `overlap.sh --outside 757` printed nothing.
+
+#### Commands
+
+`scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true` (each for the dossiers and `changelog.d/757.md` as unclassified paths). No `deploy=` line.
+
+| Suite | Build | Test command | Result |
+|---|---|---|---|
+| containers | exit 0 | `bash scripts/containers.sh --check` | exit 0; 22 `containers: ok` lines, no other line |
+| shellcheck | exit 0 | `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | exit 0, no output |
+| tests | exit 0 | `bash tests/run.sh` | exit 0; `all cases passed` |
+| mac | exit 0 | `bash tests/mac-check.sh` | exit 0; `run.sh: files 33, workers 20`, `all cases passed`, `mac-check: suites ok (211s)` — run on Linux aarch64 with bash 5.3.9, not on macOS |
+
+#### Acceptance criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A failed home checkout sync or completion update on a worker is shown on the controller. | met | `upd_step_note`, `upd_sync_report`, `upd_comp_note`, the `-q` filter in `upd_worker`; the remote-run and successful-stderr cases in `tests/codeo-command-update-3.test.sh`. Not on the first update from v1.15.0 or older (documented). F22 is a worker shown as failed without a reason. |
+| A worker whose version after the update is not the requested tag is not counted as updated. | met | `upd_worker`'s read-back; the wrong-version, unreadable-version and after-the-marker cases. |
+| On a worker with two installs, the one the pool scripts use is updated. | met | `upd_remote`'s lookup; the login-`PATH`, `serve.conf` `path=`, function and alias cases. |
+| `docs/updating.md` matches the behaviour, including for older workers. | met | The older-worker statements match v1.15.0, v1.14.1 and v1.9.0 (reviewer, against the tags). F18, F19, F20 and F22 are narrower gaps outside that. |
+
+#### Documentation
+
+The code and documentation diff from the base was read again. Since round 3 only the `upd_remote` comment, the template stamp and the manifest changed outside `.codeo/`. No overlay documentation rules.
+
+#### Review
+
+Independent reviewer (opus), on the criteria and the range from the merged base. Its report: no Critical finding, one Important (F22), ready to merge "with fixes". It ran `codeo-command-update-3`, `update-live`, `man-embed` and `containers.sh --check` (all passed), seven fake-worker cases in a real login shell, and reproduced F22 with a control. It reported that one of its searches printed about six lines of `.codeo/757/` files before it left them out; those concerned the behind-hint limit and the v1.0.12 floor, and neither is a finding.
+
+#### Earlier findings
+
+- F16 (blocking in round 3) — fixed by afc00c49; `tests` and `mac` pass.
+- F17, F18, F19, F20 and F21 — still open, non-blocking, as recorded in round 3; no code they name has changed.
+
+#### Findings
+
+- **F22** — non-blocking, `/codeo:plan`. On a worker with a running home container whose `gh` cannot answer, `codeo update` installs the new release and then exits 1 with no output, before the host plugin and home sync steps; the controller shows `failed: codeo update exited 1` and a rerun does the same. Cause: `upd_find_running_home` runs `upd_hush need_login` in the run's own shell, and `need_login` ends the process with `exit 1`, so the `if` never sees a failure. Reproduced on the worker side by the reviewer; the controller line is from reading. The reviewer rated it Important and would fix it first. It is non-blocking here because the line is on the base branch unchanged and the worker is reported failed, not updated. It also makes the "left unsynced leaves the worker counted as it was" sentences untrue for this case.
+- **F23** — non-blocking, `/codeo:plan`. `upd_sync_homes` says nothing when `CODEO_HOME_CLONE` names a missing directory or a clone without `home-sync.sh`, so such a worker is reported updated with no note. On the base branch too. By reading (reviewer).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2027-01-01 — qc round 1: back to /codeo:plan (F1, F2, F5, F6) · cost: codeo 1.15.0 · 10m · opus-5-6 131k in + 900k cached / 16k out · sonnet-5-6 202k in + 3M cached / 12k out · time: model 9m43s · tools 0m06s · network 0m03s · engineer 0m00s · idle 0m00s · wall 9m52s · on linux-aarch64
 - 2027-01-01 — qc round 2: back to /codeo:plan (F10, F13) · cost: codeo 1.15.0 · 9m · opus-5-6 443k in + 2.1M cached / 21k out · sonnet-5-6 42k in + 934k cached / 6k out · time: model 9m22s · tools 0m05s · network 0m03s · engineer 0m00s · idle 0m00s · wall 9m30s · on linux-aarch64
 - 2027-01-01 — qc round 3: back to /codeo:implement (F16) · cost: codeo 1.15.0 · 10m · opus-5-6 375k in + 1.7M cached / 23k out · sonnet-5-6 61k in + 895k cached / 6k out · time: model 9m57s · tools 0m08s · network 0m05s · engineer 0m00s · idle 0m00s · wall 10m10s · on linux-aarch64
+- 2027-01-01 — qc round 4: clear · cost: codeo 1.15.0 · 10m · opus-5-6 380k in + 2.2M cached / 21k out · sonnet-5-6 66k in + 1.1M cached / 6k out · time:  · time: model 9m19s · tools 0m05s · network 0m00s · engineer 0m23s · idle 0m00s · wall 9m47s · on linux-aarch64
