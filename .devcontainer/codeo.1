@@ -1,4 +1,4 @@
-.\" codeo-template: 153
+.\" codeo-template: 154
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -862,7 +862,9 @@ and one older than v1.15.0 no plugin failure that leaves its exit status 0.
 Once the worker is on a newer release,
 \fBcodeo update \-\-host\fR \fIname\fR shows them;
 on a rerun, a worker moved to v1.15.0 shows only a failed plugin update,
-and one moved to an older release shows nothing.
+and one moved to an older release shows only a plugin failure
+that makes its \fBcodeo update\fR exit 1,
+as \fBfailed: codeo update exited 1\fR.
 A rerun does not show a \fBplugins.sh did not finish\fR line:
 on any version only the run that fast\-forwards the checkout prints it.
 The line names the command to run and, in parentheses,
@@ -875,7 +877,9 @@ and is reported as \fBfailed: codeo update exited 1\fR.
 A worker that cannot be reached or fails,
 an invalid \fBpool.conf\fR line or an unreadable \fBpool.conf\fR
 makes the exit status 1.
-The worker's \fBcodeo\fR is the first one found in
+The worker's \fBcodeo\fR is found as a file,
+so a shell function or alias of that name is passed over:
+the first one in
 the \fBpath=\fR directories of its \fBserve.conf\fR,
 then on its login \fBPATH\fR,
 then in \fB$HOME/.local/bin\fR, \fB/opt/homebrew/bin\fR
@@ -901,6 +905,12 @@ and an adopted project's controller after a plain update
 without \fBCODEO_RAW_URL\fR
 only name (not with \fB\-q\fR)
 the workers running another codeo version.
+That check reads a worker's \fBcodeo\fR
+from its login \fBPATH\fR and the install directories,
+without the \fBpath=\fR directories,
+so a worker that has one \fBcodeo\fR in a \fBpath=\fR directory
+and another outside them
+can be named after a pool update brought the first to the release.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors,
 except that a run a pool controller started on a worker
