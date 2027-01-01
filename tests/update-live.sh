@@ -22,8 +22,9 @@
 #
 # The calls, in order: `codeo update --host <worker> --version <tag>` for each worker, `codeo update --check`
 # (must exit 100), `codeo update`, `codeo update --check` (must exit 0). Each worker's version is read over ssh
-# before, after the step back and after the update, of the codeo its serve.conf path= puts first; afterwards it
-# must be the controller's release. A failing worker does not stop the others.
+# before, after the step back and after the update, of the first codeo file on its serve.conf path=, then on its login
+# PATH, then in the install directories, as upd_remote finds it; afterwards it must be the controller's release. A
+# failing worker does not stop the others.
 # From the first step back until a plain `codeo update` succeeds, any exit (Ctrl-C, SIGTERM and SIGHUP included)
 # restores the workers with `codeo update`, then reads every version again; it says "restored" only when each
 # reports the controller's release, else the log names the workers and gives the command. The restore runs in a

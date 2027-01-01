@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 335
+# codeo-template: 336
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2255,11 +2255,11 @@ DESCRIPTION
   completion or man page step, and one older than v1.15.0 no plugin failure that leaves its exit status 0. Once
   the worker is on a newer release, codeo update --host <name> shows them; on a rerun, a worker moved to v1.15.0
   shows only a failed plugin update, and one moved to an older release shows only a plugin failure that makes its
-  codeo update exit 1, as "failed: codeo update exited 1". A rerun does not show a "plugins.sh did not finish" line: on any version only the run that fast-forwards the checkout prints it. The line
-  names the command to run and, in parentheses, the home checkout or container; run that command inside the
-  worker's home container. codeo update cannot install a
-  release older than v1.0.12, which has no codeo-host.sh: a worker sent to one with --host keeps its codeo and is
-  reported as "failed: codeo update exited 1".
+  codeo update exit 1, as "failed: codeo update exited 1". A rerun does not show a "plugins.sh did not finish" line:
+  on any version only the run that fast-forwards the checkout prints it. The line names the command to run and, in
+  parentheses, the home checkout or container; run that command inside the worker's home container. codeo update
+  cannot install a release older than v1.0.12, which has no codeo-host.sh: a worker sent to one with --host keeps its
+  codeo and is reported as "failed: codeo update exited 1".
   A worker that cannot be reached or fails, an invalid pool.conf line or an unreadable pool.conf makes the exit
   status 1.
   --host local updates only this host; --host <worker> updates only that worker, to --version's release or else
@@ -2267,13 +2267,14 @@ DESCRIPTION
   --host <worker> refuses. The worker's codeo is found as a file, so a shell function or alias of that name is passed
   over: the first one in the path= directories of its serve.conf, then on its login PATH, then in
   $HOME/.local/bin, /opt/homebrew/bin and /usr/local/bin; it runs with those last three directories ahead of the
-  login PATH, and the path= directories ahead of them. Every worker ssh
-  sends keepalives, and each command of a worker update is limited to 300 s; the limit stops only this host's
-  ssh, so the worker's update may still be running: wait before you run it again.
+  login PATH, and the path= directories ahead of them. Every worker ssh sends keepalives, and each command of a worker
+  update is limited to 300 s; the limit stops only this host's ssh, so the worker's update may still be running: wait
+  before you run it again.
   A host that has a pool.conf but no role, a controller under --host local, and an adopted project's controller
-  after a plain update without CODEO_RAW_URL only name (not with -q) the workers running another codeo version. That check reads a worker's codeo from its login
-  PATH and the install directories, without the path= directories, so a worker that has one codeo in a path=
-  directory and another outside them can be named after a pool update brought the first to the release.
+  after a plain update without CODEO_RAW_URL only name (not with -q) the workers running another codeo version. That
+  check reads a worker's codeo from its login PATH and the install directories, without the path= directories, so a
+  worker that has one codeo in a path= directory and another outside them can be named after a pool update brought the
+  first to the release.
   --check also reports a missing or differing completion (when the eight files are identical), a host
   plugin or home checkout that would update, and any drift hints, without writing anything to disk; on a
   controller it checks each worker too (a failed worker gives 1, else a worker that would change gives 100);
@@ -6097,9 +6098,10 @@ upd_remote_stop() {
 # engineer's own ssh login, with no man page written by a codeo command there and no optional git lock taken, and return
 # ssh's status, or 124 past the limit. There "$c" is the first codeo file on upd_path (the path= of serve.conf, as
 # upd_worker_env read it), the login PATH and codeo's usual install directories; a function or alias of that name is
-# passed over. A codeo on path= or the login PATH is the one codeo-pool.sh runs for list, issue, shell, open and rm; its
-# serve calls use the login PATH alone. The behind-hint probe reads no serve.conf, so it can find another. With no codeo
-# file anywhere, "$c" is the bare name.
+# passed over. A codeo on path= or the login PATH is the one codeo-pool.sh runs for list, issue, shell, open and rm,
+# unless the worker's profile has a shell function or alias of that name: codeo-pool.sh sends a bare codeo, so that wins
+# there. Its serve calls use the login PATH alone. The behind-hint probe reads no serve.conf, so it can find another. With
+# no codeo file anywhere, "$c" is the bare name.
 # <command> runs with the install directories first on PATH, so that codeo finds a new enough bash. <command> must hold
 # no single quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
 # --foreground so that it signals ssh alone, by a timeout without that option (BusyBox), else by upd_bounded.
