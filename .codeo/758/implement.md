@@ -5,11 +5,11 @@
 | Issue | https://github.com/kbajpai/codeo/issues/758 |
 | Branch | `fix/758-fix-update-check-can-refresh` |
 | Owner | kbajpai |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 ## Where this stands
 
-Round 2 (Task 3) is built, reviewed and committed. No environment, so no deployment. Next: `/codeo:qc`.
+Round 3 (Task 4) is built, reviewed and committed. No environment, so no deployment. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -86,7 +86,36 @@ Deviations:
 - No test fails if the `upd_err_drop` calls are removed.
 - `superpowers:receiving-code-review` was not invoked for this send-back.
 
+### Round 3
+
+2027-01-01
+(after plan.md round 3)
+
+Built Task 4, which answers qc.md round 2 (`ed37c80a`):
+
+- F3: `upd_hush` runs a shell function with stderr dropped while the run's stderr is kept, for the download (`upd_fetch`) and the login lookup (`upd_find_running_home`).
+- F4: `upd_clone_behind` treats a failed `git status` as not clean.
+- F5: the pipe iteration of `t_interrupt_shows_a_cleanup_error` redirects with an `exec` of its own.
+
+F3, F4 and F5 were checked against the code before building and hold.
+
+The branch review then led to `3d646d17` and `51156bee`:
+
+- Deviation from the plan: the `--version` release lookup in `upd_resolve` runs in a `( )` subshell, not through `upd_hush`. The kept descriptor is inherited by git's children, and a credential-cache daemon kept it open in the reviewer's check. The plan's "None leaves a process behind" is wrong for `git ls-remote`. No test covers this line; no staging directory exists there.
+- Beyond the plan: the two `read … 2>/dev/null` of the rejected-token retry (`upd_fetch_opt`, `upd_fetch_sums`) lost their redirect; a TERM inside one lost the trap's output in the reviewer's check. No test covers them.
+- The `upd_hush` comment now says which redirects the rule covers.
+- `t_check_reads_a_failed_git_status_as_not_clean` also asserts exit 100.
+
+Left as it is: other builtins that redirect stderr in the run's own shell (`upd_say`'s `printf`, `kill`, `wait`). A signal would have to land inside the builtin itself; closing all of them needs a descriptor kept for the whole run, which QC round 1 rejected.
+
+Documentation: `changelog.d/758.md` (second bullet). No page changed.
+
+Build: every configured suite's `build` is `true`; `containers.sh --check` shows no drift.
+
+Tests run while building: `tests/run.sh` passed at `3d646d17` (`all cases passed`); the last commit changes a comment only, and `containers.sh --check` and `tools/shellcheck.sh` passed on it. `tests/mac-check.sh` passed at `ed37c80a` and was not run after that.
+
 ## Log
 
 - 2026-12-31 — implemented: Tasks 1-2, 90046786..bd9072f6 · cost: codeo 1.15.0 · 33m · sonnet-5-6 522k in + 10.5M cached / 64k out · time: model 31m52s · tools 0m07s · network 0m07s · engineer 0m31s · idle 0m00s · wall 32m37s · on linux-x86_64
 - 2026-12-31 — implemented (round 2): Task 3, ae5faf06..d122a976 · cost: codeo 1.15.0 · 29m · sonnet-5-6 453k in + 5.3M cached / 40k out · time: model 28m35s · tools 0m14s · network 0m00s · engineer 0m00s · idle 0m00s · wall 28m49s · on wsl2-x86_64
+- 2027-01-01 — implemented (round 3): Task 4, ed37c80a..51156bee · cost: codeo 1.15.0 · 43m · sonnet-5-6 435k in + 8M cached / 59k out · time: model 42m56s · tools 0m14s · network 0m07s · engineer 0m00s · idle 0m00s · wall 43m17s · on wsl2-x86_64
