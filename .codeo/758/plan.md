@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 (after `qc.md` round 2) is drafted in `.codeo/758/plan-draft.md` and waits for the engineer's approval. Nothing is open as a question. Next: approve, change or reject the draft.
+Round 3 approved and added to `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md` (Task 4), unstaged for the engineer to commit. No new overlap and no lock. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -46,15 +46,6 @@ Round 3, after `qc.md` round 2. My calls, made without a question:
 - `tests/run.sh` passed whole in QC round 2, so the proof is exit 0 again.
 - No agy review: no cue was typed and `CODEO_REVIEW_DEFAULT` is unset. `engineering:system-design` and `engineering:architecture` were not needed.
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/758.md, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/codeo-command-update-3.test.sh, docs/updating.md (implement.md Q1); beside #759 — changelog.d/759.md (qc.md Q1); beside #757 — tests/codeo-command-update-2.test.sh (qc.md Q2)
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, approved by the engineer 2026-12-31 as drafted. Shape: an implementation plan, two tasks, one pull request; no reference doc.
@@ -81,6 +72,29 @@ Decisions:
 
 Documentation: `docs/updating.md` (the same paragraph); `changelog.d/758.md` needs no new bullet.
 
+### Round 3
+
+2027-01-01
+(send-back from qc.md round 2)
+
+Plan: `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md`, section "Round 3 (after QC round 2)", Task 4, approved by the engineer 2027-01-01. One sentence of the draft that miscounted the redirected calls was reworded when it was added; the task is as drafted.
+
+Decisions:
+
+- The second criterion is met as written, not narrowed: a new `upd_hush` runs a shell function with stderr dropped while the run's stderr is kept, on the three calls outside the worker calls (`upd_fetch`, `upd_find_running_home`, `upd_resolve`). Rejected: narrowing the criterion to worker calls with a follow-up issue, running the function in a subshell (the caller reads variables it sets), and keeping the descriptor for the whole run (QC round 1 F1).
+- `upd_clone_behind` treats a failed `git status` as not clean (F4); the `pipe` iteration of the interrupt test redirects with an `exec` of its own (F5).
+
+Documentation: `changelog.d/758.md` (second bullet). `docs/updating.md`, `codeo help update` and `codeo.1` do not change.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, tests/codeo-command-update-2.test.sh, tests/codeo-command-update-3.test.sh, docs/updating.md, changelog.d/758.md, docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/codeo-command-update-3.test.sh, docs/updating.md (implement.md Q1); beside #759 — changelog.d/759.md (qc.md Q1); beside #757 — tests/codeo-command-update-2.test.sh (qc.md Q2)
+```
+
 ## Log
 
 - 2026-12-31 — draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 4m · fable-5-2 130k in + 1.6M cached / 22k out · time: model 3m41s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m49s · on linux-x86_64
@@ -88,3 +102,4 @@ Documentation: `docs/updating.md` (the same paragraph); `changelog.d/758.md` nee
 - 2026-12-31 — round 2 draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 2m · fable-5-2 300k in + 955k cached / 11k out · time: model 1m56s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on linux-x86_64
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md (round 2); engineering skills not needed · cost: codeo 1.15.0 · 3m · fable-5-2 302k in + 1.3M cached / 12k out · sonnet-5-6 31k in + 607k cached / 3k out · time: model 2m18s · tools 0m07s · network 0m14s · engineer 0m44s · idle 0m00s · wall 3m23s · on linux-x86_64
 - 2027-01-01 — round 3 draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 4m · fable-5-2 176k in + 2.2M cached / 21k out · time: model 3m32s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m56s · on wsl2-x86_64
+- 2027-01-01 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md (round 3); engineering skills not needed · cost: codeo 1.15.0 · 7m · fable-5-2 180k in + 2.6M cached / 22k out · sonnet-5-6 174k in + 212k cached / 3k out · time: model 4m05s · tools 0m28s · network 0m06s · engineer 2m21s · idle 0m00s · wall 7m00s · on wsl2-x86_64
