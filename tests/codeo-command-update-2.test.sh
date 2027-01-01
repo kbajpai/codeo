@@ -1112,6 +1112,7 @@ exec $(command -v git) "\$@"
 STUB
     chmod +x "$cm_dir/bin/git"
     CODEO_HOME_CLONE="$c" cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "--check exited $cm_status, not 100: $cm_out"
     ! grep -qF "Would fast-forward home checkout" <<<"$cm_out" || fail "a checkout git status could not read was reported: $cm_out"
 }
 

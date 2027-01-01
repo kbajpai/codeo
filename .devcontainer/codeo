@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 327
+# codeo-template: 328
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5322,7 +5322,8 @@ upd_err_drop() {
 
 # upd_hush <function> [args...]: run a shell function with stderr dropped. A redirect on a function is in effect in
 # the run's own shell, so an INT or TERM trap that exits inside it would lose what upd_cleanup reports: the run's
-# stderr is kept meanwhile. In the update run a function is never called under a stderr redirect in any other way.
+# stderr is kept meanwhile. In the update run a function is never called under a stderr redirect except through
+# upd_hush or between upd_err_keep and upd_err_drop.
 upd_hush() {
     local rc=0 had=$upd_err_fd
     upd_err_keep
@@ -5458,7 +5459,7 @@ upd_resolve() {
     gh_token_load || true
     if [[ -n "$upd_version" ]]; then
         upd_tag=$upd_version
-        upd_hush upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null || rc=$?
+        ( upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" ) >/dev/null 2>&1 || rc=$?
         case $rc in
             0) ;;
             2) die "release $upd_tag not found in $proj_repo_slug" ;;
@@ -6404,7 +6405,7 @@ upd_fetch_opt() {
     [[ "$code" != 401 && "$code" != 403 ]] || src_last_code=$code
     # A rejected token whose public retry answered 404 is the no-token outcome: the file is not in the release.
     if [[ -n "$gh_tok" && ( "$code" == 401 || "$code" == 403 ) ]]; then
-        read -r rrc rcode <"$src_retry_file" 2>/dev/null || true
+        [[ ! -r "$src_retry_file" ]] || read -r rrc rcode <"$src_retry_file" || true
         if [[ "${rrc:-}" == 0 && "${rcode:-}" == 404 ]]; then
             rm -f "$src_retry_file" "$2"
             src_retry_file=""
@@ -6474,7 +6475,7 @@ upd_fetch_sums() {
             # unauthenticated 404 of a base branch, which publishes no SHA256SUMS: branch mode goes on without.
             # Any other outcome of the retry (a 5xx, a timeout, a curl error) is refused, as without a token.
             if [[ -n "$gh_tok" && -z "${CODEO_RAW_URL:-}" && "$(upd_mode)" == branch ]]; then
-                read -r rrc rcode <"$upd_tmp/.sums-retry" 2>/dev/null || true
+                [[ ! -r "$upd_tmp/.sums-retry" ]] || read -r rrc rcode <"$upd_tmp/.sums-retry" || true
                 if [[ "${rrc:-}" == 0 && "${rcode:-}" == 404 ]]; then
                     rm -f "$upd_tmp/SHA256SUMS" "$upd_tmp/.sums-retry"
                     return 1
