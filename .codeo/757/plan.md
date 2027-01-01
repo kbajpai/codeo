@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 planned. Next: commit the plan file and `/codeo:implement`.
+Sent back by `qc.md` round 2 (F10, F13 blocking). No question was needed; the round 3 draft (`plan-draft.md`) awaits approval.
 
 ## Questions
 
@@ -159,3 +159,4 @@ sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.m
 - 2027-01-01 — Q6-Q7 raised (send-back from qc.md round 1) · cost: codeo 1.15.0 · 1m · fable-5-2 188k in + 422k cached / 5k out · time: model 0m58s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m02s · on linux-aarch64
 - 2027-01-01 — Q6-Q7 answered, round 2 draft presented · cost: codeo 1.15.0 · 14m · fable-5-2 189k in + 629k cached / 6k out · sonnet-5-6 200k in + 447k cached / 6k out · time: model 1m47s · tools 0m06s · network 0m04s · engineer 12m33s · idle 0m00s · wall 14m30s · on linux-aarch64
 - 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 17m · fable-5-2 189k in + 629k cached / 6k out · sonnet-5-6 202k in + 1.1M cached / 9k out · time: model 2m05s · tools 0m06s · network 0m16s · engineer 15m06s · idle 0m00s · wall 17m33s · on linux-aarch64
+- 2027-01-01 — round 3 draft presented (send-back from qc.md round 2) · cost: codeo 1.15.0 · 1m · fable-5-2 322k in + 360k cached / 4k out · time: model 0m37s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m42s · on linux-aarch64
