@@ -5,11 +5,11 @@
 | Issue | https://github.com/kbajpai/codeo/issues/759 |
 | Branch | `chore/759-test-update-run-record-pool` |
 | Owner | kbajpai |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 ## Where this stands
 
-Round 2 (the fixes for `qc.md` round 1) is committed and pushed. Plan Tasks 3-5 run on the engineer's hosts and have not been run. Ready for `/codeo:qc`.
+Round 3: plan Tasks 3-5 have run on the engineer's hosts and are recorded on #759 (`qc.md` F4). Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -34,6 +34,9 @@ None.
 - 2026-12-31 — deferred minor from the round 2 review: the header says a busy or unprobeable worker "is not restored", but `codeo update` is still sent to it; it is only never reported restored.
 - 2026-12-31 — deferred minor: a worker that goes idle after the 300 s wait still ends the run as a FAIL.
 - 2026-12-31 — deferred minor: an unreachable worker costs 300 s per wait, up to three waits, and during a restore Ctrl-C is only logged, so stopping it takes `kill` from another terminal.
+
+- 2027-01-01 — deferred: `qc.md` F13 and F15-F21 are not changed in round 3, so the runs posted on #759 are of the script's code as committed; round 2 was sent back for F4 only.
+- 2027-01-01 — deferred minor from the pool runs: a step back that never connected (`could not connect`) is still treated as possibly running, which adds a wait, a `not restored` line and a second restore.
 
 ## Outcome
 
@@ -71,7 +74,35 @@ Build: every suite's build command is `true`. The implementer agent reports `bas
 
 Base: `origin/main` was already contained; no overlaps.
 
+### Round 3
+
+2027-01-01
+(send-back from qc.md round 2)
+
+F4: the engineer ran plan Tasks 3-5 and posted the results on #759, each log inside a `text` fence.
+
+| Run | Pool | Result | On #759 |
+|---|---|---|---|
+| Task 3, `linux.lan`, 2026-12-31 23:20 UTC | `spark`, `studio`, `ubuntu`, `wsl` | 12 ok, 12 FAIL | [comment](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284667419) |
+| Task 3, `linux.lan`, 2027-01-01 14:12 UTC | `spark`, `studio`, `wsl` | 12 ok, 0 FAIL | [comment](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284667744) |
+| Task 4, `studio` under Homebrew Bash 5.3.20, 2027-01-01 15:38 UTC | `wsl` through `--pool` | 6 ok, 0 FAIL, watchdog as the time limit | [comment](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284689362) |
+| Task 5, the Bash 3.2 reason and notes on the runs | | | [comment](https://github.com/kbajpai/codeo/issues/759#issuecomment-8284689740) |
+
+Failures: every FAIL line of the first `linux.lan` run comes from `ubuntu.lan` not resolving while `ubuntu`, out of rotation, was still in `pool.conf`. `codeo` reported it as failed, updated the other workers and exited 1. A first `studio` attempt gave `studio`'s own address as the `wsl` worker and failed at SSH host key verification (0 ok, 12 FAIL); no worker was reached, and it is not posted. Neither is a `codeo` defect, so no issue was filed.
+
+Also built (commit `61e30e6c`), for F14: the release note and the script header say that `--pool`'s plain update still updates the host it runs on. Text only; edited directly, without an implementer or task review.
+
+Deviations from the plan:
+- `wsl` (WSL2 on `desktop.lan`, port 2222) replaced `ubuntu` in Tasks 3 and 4.
+- Task 3 was run twice; Task 4's address and log file name differ from the plan's.
+- Task 5 posted the logs in `text` fences, not with `--body-file <log>`.
+
+Build: every suite's build command is `true`. `bash tests/run.sh '^update-live'`, `bash tests/run.sh '^changelog'` and `bash tools/shellcheck.sh` exit 0 after the text change; grading is `/codeo:qc`'s. The `mac` suite was not run.
+
+Base: `origin/main` was already contained; no overlaps, and `overlap.sh --outside 759` prints nothing.
+
 ## Log
 
 - 2026-12-31 — built plan Tasks 1-2 and the review fixes · cost: codeo 1.15.0 · 29m · sonnet-5-6 580k in + 8.7M cached / 100k out · time: model 28m37s · tools 0m04s · network 0m04s · engineer 0m00s · idle 0m00s · wall 28m45s · on macos-arm64
 - 2026-12-31 — round 2: fixed F1-F3, F5-F11 · cost: codeo 1.15.0 · 41m · sonnet-5-6 270k in + 6.9M cached / 81k out · time: model 41m40s · tools 0m04s · network 0m02s · engineer 0m00s · idle 0m00s · wall 41m46s · on macos-arm64
+- 2027-01-01 — round 3: recorded the pool runs (F4), corrected the --pool wording (F14) · cost: codeo 1.15.0 · 2m · sonnet-5-6 37k in + 872k cached / 5k out · time: model 0m33s · tools 1m27s · network 0m01s · engineer 0m00s · idle 0m00s · wall 2m01s · on macos-arm64
