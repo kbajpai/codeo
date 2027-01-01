@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (Tasks 5-7) is built, reviewed and committed. Next: `/codeo:qc`.
+Round 3 built. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -62,7 +62,31 @@ Tasks 5-7 built: 27033e7a and 192cc1f8 (Task 5), 17ffa8cf (Task 6), 67117c1e and
 
 **Not tried.** No real worker and no macOS host; `tests/run.sh` and `mac-check.sh` were not run. The new no-codeo case passes without testing anything on a machine with `codeo` in `/usr/local/bin` or `/opt/homebrew/bin`.
 
+### Round 3
+
+2027-01-01
+(after plan.md round 3)
+
+**Built.** Plan Tasks 8-10: `63d9030c` (a worker's `codeo` is found with `type -P`, F11, F14, F15), `fe7d9b73` (`tests/update-live.sh` uses the updater's lookup, F10), `bdfffcdd` (documentation, F12, F13), then `ef82d170` (three minor findings of the review: help wrapping, the `upd_remote` comment, the live script's header).
+
+**Base merge.** `sync-main` conflicted with #758 in `.devcontainer/codeo`, `templates/containers.manifest` and `templates/containers/.devcontainer/codeo`: only the template revision stamp and its manifest line. Resolved by restamping (`37cc0d2a`). `also changed on main` with this branch's files: `docs/updating.md`, `tests/codeo-command-update-2.test.sh`, `tests/codeo-command-update-3.test.sh`; both test files passed on the merged tree.
+
+**Documentation changed.** `docs/updating.md`, `.devcontainer/README.md`, `codeo.1`, `codeo help update`.
+
+**Build result.** Every suite's build exits 0; `containers.sh --check` and `tools/shellcheck.sh` exit 0; `overlap.sh --outside` prints nothing. `tests/run.sh` and `tests/mac-check.sh` were not run.
+
+**Deviations.**
+
+- The drift-check sentence says what the code does: a worker with one `codeo` in a `path=` directory and another outside them can be named as behind.
+- One implementer for the three tasks and one review of the round, not one per task.
+
+**Noted, not fixed.**
+
+- `codeo-pool.sh` adds no install directories, so a worker's `codeo` found only there is updated but the pool scripts cannot run it.
+- A worker whose only `codeo` is in a `path=` directory is reported by the drift check as `could not check pool worker <name>` (by reading, not run).
+
 ## Log
 
 - 2026-12-31 — implemented: 4 tasks, build ok · cost: codeo 1.15.0 · 165m · sonnet-5-6 1.5M in + 20.9M cached / 127k out · time: model 87m13s · tools 1m16s · network 0m00s · engineer 76m06s · idle 0m00s · wall 164m35s · on linux-aarch64
 - 2027-01-01 — implemented round 2: 3 tasks, build ok · cost: codeo 1.15.0 · 56m · sonnet-5-6 517k in + 12.8M cached / 78k out · time: model 55m22s · tools 0m53s · network 0m07s · engineer 0m00s · idle 0m00s · wall 56m22s · on linux-aarch64
+- 2027-01-01 — round 3 implemented (Tasks 8-10) · cost: codeo 1.15.0 · 120m · fable-5-2 325k in + 701k cached / 4k out · opus-5-6 443k in + 2.1M cached / 21k out · sonnet-5-6 1M in + 25.9M cached / 133k out · time: model 84m45s · tools 5m34s · network 1m42s · engineer 27m37s · idle 0m00s · wall 119m38s · on linux-aarch64
