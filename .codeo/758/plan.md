@@ -5,11 +5,11 @@
 | Issue | https://github.com/kbajpai/codeo/issues/758 |
 | Branch | `fix/758-fix-update-check-can-refresh` |
 | Owner | kbajpai |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 ## Where this stands
 
-Round 2 approved and added to `docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md` (Task 3), unstaged for the engineer to commit. No new overlap and no lock. Next: `/codeo:implement`.
+Round 3 (after `qc.md` round 2) is drafted in `.codeo/758/plan-draft.md` and waits for the engineer's approval. Nothing is open as a question. Next: approve, change or reject the draft.
 
 ## Questions
 
@@ -35,6 +35,16 @@ Round 2, after `qc.md` round 1. My calls, made without a question:
 - Two small test repairs ride along in the same file: the interrupt case leaves `TMPDIR` set for later cases, and its pipe iteration can see its own unreaped subshell.
 - The round is appended to the same plan file as `## Round 2 (after QC round 1)`, Task 3, as #745's plan did.
 - `tests/run.sh` fails on `origin/main` too (`agy-spike-fixtures.test.sh`, F29), so Task 3's proof is "no other file fails".
+
+Round 3, after `qc.md` round 2. My calls, made without a question:
+
+- F3 holds and is the plan's: rounds 1-2 limited the goal to worker calls, and the criterion is not limited. I chose to meet the criterion as written, not to narrow it; the engineer can reverse that at the draft. The fix is one helper, `upd_hush`, on the three calls in the update run that put a stderr redirect on a shell function (`upd_fetch`, `upd_find_running_home`, and `upd_resolve`, where nothing can be lost today). A search of the whole script found no other such call in the run.
+- Tried in a scratch copy with the planned test (bash 5.3): TERM and INT during the download and during the login lookup give exit 143 and 130 with the cleanup error on stderr; today's code gives the same exits and no error.
+- F4 and F5 ride along: `upd_clone_behind` treats a failed `git status` as not clean, and the `pipe` iteration redirects with an `exec` of its own.
+- The new test's `rm` prints its error and still removes, so the exit status stays 130 or 143. A cleanup command that fails outright is still the later work named above.
+- The round is appended to the same plan file as `## Round 3 (after QC round 2)`, Task 4. The footprint's files do not change.
+- `tests/run.sh` passed whole in QC round 2, so the proof is exit 0 again.
+- No agy review: no cue was typed and `CODEO_REVIEW_DEFAULT` is unset. `engineering:system-design` and `engineering:architecture` were not needed.
 
 ## Outcome
 
@@ -77,3 +87,4 @@ sequenced:  beside #757 — .devcontainer/codeo, templates/containers/.devcontai
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md; engineering skills not needed · cost: codeo 1.15.0 · 9m · fable-5-2 134k in + 2.2M cached / 25k out · sonnet-5-6 128k in + 167k cached / 2k out · time: model 4m24s · tools 0m08s · network 0m10s · engineer 4m47s · idle 0m00s · wall 9m29s · on linux-x86_64
 - 2026-12-31 — round 2 draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 2m · fable-5-2 300k in + 955k cached / 11k out · time: model 1m56s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m03s · on linux-x86_64
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-check-index-interrupt-stderr-758.md (round 2); engineering skills not needed · cost: codeo 1.15.0 · 3m · fable-5-2 302k in + 1.3M cached / 12k out · sonnet-5-6 31k in + 607k cached / 3k out · time: model 2m18s · tools 0m07s · network 0m14s · engineer 0m44s · idle 0m00s · wall 3m23s · on linux-x86_64
+- 2027-01-01 — round 3 draft presented for review: .codeo/758/plan-draft.md · cost: codeo 1.15.0 · 4m · fable-5-2 176k in + 2.2M cached / 21k out · time: model 3m32s · tools 0m24s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m56s · on wsl2-x86_64
