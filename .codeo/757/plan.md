@@ -4,11 +4,11 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/757 |
 | Branch | `fix/757-fix-update-pool-update-can` |
-| Updated | 2026-12-31 |
+| Updated | 2027-01-01 |
 
 ## Where this stands
 
-Planned and handed off. The plan is `docs/plans/2026-12-31-update-pool-report-757.md`, approved and unstaged for the engineer to commit. Next: `/codeo:implement`.
+The build changed `tests/codeo-command-update-2.test.sh`, which the plan did not list. The footprint now lists it. #758 changes the same file, so Q5 has to be answered before `/codeo:qc`.
 
 ## Questions
 
@@ -59,6 +59,17 @@ Login `PATH` first, the three directories after it (engineer, in the conversatio
 **Answer:**
 Proceed and coordinate (engineer, in the conversation, 2026-12-31).
 
+### Q5 — Does the answer to Q4 cover one more file shared with #758?
+
+**Why it matters:** the build had to change one assertion in `tests/codeo-command-update-2.test.sh`, which the plan did not list. #758 (`fix/758-fix-update-check-can-refresh`, kbajpai, step `qc`, sent back to `/codeo:plan`) adds two test cases to the same file, so the overlap check prints `glob:tests/codeo-command-update-2.test.sh` and `tests/codeo-command-update-2.test.sh`. The two edits are in different places of the file.
+
+**Options:**
+- *Proceed and coordinate* (recommended): as for Q4. Whichever merges second merges `main`; this file should merge without a conflict.
+- *Sequence after #758:* this workflow waits for #758 to merge before QC.
+- *Re-scope:* not possible: the assertion checks the command this change alters, so the test fails without the edit.
+
+**Answer:**
+
 ## Notes
 
 My calls, made without a question because the issue or the code settles them. Say so if one is wrong.
@@ -103,3 +114,4 @@ Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four t
 - 2026-12-31 — Q1-Q3 answered, draft presented for approval · cost: codeo 1.15.0 · 17m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 144k in + 1.1M cached / 22k out · time: model 4m30s · tools 2m45s · network 0m02s · engineer 10m03s · idle 0m00s · wall 17m20s · on linux-aarch64
 - 2026-12-31 — plan approved, Q4 raised (overlap with #758) · cost: codeo 1.15.0 · 27m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 167k in + 1.8M cached / 26k out · time: model 4m55s · tools 2m45s · network 0m16s · engineer 19m23s · idle 0m00s · wall 27m19s · on linux-aarch64
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 29m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 171k in + 2.4M cached / 29k out · time: model 5m11s · tools 2m45s · network 0m26s · engineer 20m15s · idle 0m00s · wall 28m37s · on linux-aarch64
+- 2027-01-01 — footprint amended after the build, Q5 raised (overlap with #758) · cost: codeo 1.15.0 · 1m · fable-5-2 290k in + 633k cached / 3k out · time: model 0m28s · tools 0m00s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m42s · on linux-aarch64
