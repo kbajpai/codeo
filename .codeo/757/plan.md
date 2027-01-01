@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The build changed `tests/codeo-command-update-2.test.sh`, which the plan did not list. The footprint now lists it. #758 changes the same file, so Q5 has to be answered before `/codeo:qc`.
+Planned, built, and the footprint amended for the one file the build added. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -69,6 +69,7 @@ Proceed and coordinate (engineer, in the conversation, 2026-12-31).
 - *Re-scope:* not possible: the assertion checks the command this change alters, so the test fails without the edit.
 
 **Answer:**
+Proceed and coordinate (engineer, in the conversation, 2027-01-01).
 
 ## Notes
 
@@ -81,15 +82,6 @@ My calls, made without a question because the issue or the code settles them. Sa
 - #758 (`fix/758-fix-update-check-can-refresh`, kbajpai) is at `init` and has no footprint yet. It is about `codeo update --check`, so it will probably change `.devcontainer/codeo` too; the footprint check at the hand-off decides whether that is a question.
 
 The engineer accepted the calls above and added: the version read-back in the same `ssh` call must invoke the resolved binary path or run `hash -r`, so it reads the newly installed binary (2026-12-31).
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, tests/codeo-command-update-2.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4)
-```
 
 ## Outcome
 
@@ -108,6 +100,15 @@ Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four t
 
 **Documentation to change.** `docs/updating.md` (text and sequence diagram), `.devcontainer/README.md`, `codeo.1`, `codeo help update`, `changelog.d/757.md`.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, tests/codeo-command-update-2.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4); beside #758 — tests/codeo-command-update-2.test.sh (Q5)
+```
+
 ## Log
 
 - 2026-12-31 — Q1-Q3 raised · cost: codeo 1.15.0 · 2m · fable-5-2 109k in + 751k cached / 7k out · time: model 1m41s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-aarch64
@@ -115,3 +116,4 @@ Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four t
 - 2026-12-31 — plan approved, Q4 raised (overlap with #758) · cost: codeo 1.15.0 · 27m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 167k in + 1.8M cached / 26k out · time: model 4m55s · tools 2m45s · network 0m16s · engineer 19m23s · idle 0m00s · wall 27m19s · on linux-aarch64
 - 2026-12-31 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 29m · fable-5-2 119k in + 1.2M cached / 13k out · sonnet-5-6 171k in + 2.4M cached / 29k out · time: model 5m11s · tools 2m45s · network 0m26s · engineer 20m15s · idle 0m00s · wall 28m37s · on linux-aarch64
 - 2027-01-01 — footprint amended after the build, Q5 raised (overlap with #758) · cost: codeo 1.15.0 · 1m · fable-5-2 290k in + 633k cached / 3k out · time: model 0m28s · tools 0m00s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m42s · on linux-aarch64
+- 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 830m · fable-5-2 291k in + 943k cached / 3k out · sonnet-5-6 304k in + 20k cached / 1k out · time: model 0m40s · tools 0m00s · network 0m22s · engineer 829m25s · idle 0m00s · wall 830m27s · on linux-aarch64
