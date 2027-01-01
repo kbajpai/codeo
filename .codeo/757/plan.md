@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Sent back by `qc.md` round 1 (F1, F2, F5 blocking for the plan). Q6 and Q7 are open; the plan is not redrafted until they are answered.
+Sent back by `qc.md` round 1. Q6 and Q7 are answered; the round 2 draft (`plan-draft.md`) awaits approval.
 
 ## Questions
 
@@ -81,6 +81,7 @@ Proceed and coordinate (engineer, in the conversation, 2027-01-01).
 - *Go back to the old order:* the three directories first for the lookup too. That undoes acceptance criterion 3.
 
 **Answer:**
+Find it login-first, run it as before (engineer, in the conversation, 2027-01-01: "Go with your picks").
 
 ### Q7 — What should the controller report after an update to a release older than v1.0.12, which has no `--version`?
 
@@ -91,6 +92,7 @@ Proceed and coordinate (engineer, in the conversation, 2027-01-01).
 - *Skip the read-back for those tags:* the worker counts as before, unverified. A few lines of code and one test.
 
 **Answer:**
+Document it (engineer, in the conversation, 2027-01-01).
 
 ## Notes
 
@@ -139,3 +141,4 @@ sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.m
 - 2027-01-01 — footprint amended after the build, Q5 raised (overlap with #758) · cost: codeo 1.15.0 · 1m · fable-5-2 290k in + 633k cached / 3k out · time: model 0m28s · tools 0m00s · network 0m14s · engineer 0m00s · idle 0m00s · wall 0m42s · on linux-aarch64
 - 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 830m · fable-5-2 291k in + 943k cached / 3k out · sonnet-5-6 304k in + 20k cached / 1k out · time: model 0m40s · tools 0m00s · network 0m22s · engineer 829m25s · idle 0m00s · wall 830m27s · on linux-aarch64
 - 2027-01-01 — Q6-Q7 raised (send-back from qc.md round 1) · cost: codeo 1.15.0 · 1m · fable-5-2 188k in + 422k cached / 5k out · time: model 0m58s · tools 0m04s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m02s · on linux-aarch64
+- 2027-01-01 — Q6-Q7 answered, round 2 draft presented · cost: codeo 1.15.0 · 14m · fable-5-2 189k in + 629k cached / 6k out · sonnet-5-6 200k in + 447k cached / 6k out · time: model 1m47s · tools 0m06s · network 0m04s · engineer 12m33s · idle 0m00s · wall 14m30s · on linux-aarch64
