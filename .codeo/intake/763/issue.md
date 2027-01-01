@@ -1,13 +1,13 @@
-# Draft — install-agy-orphaned-spinner — issue
+# Issue #763 — issue
 
 | | |
 |---|---|
-| Draft | `new-install-agy-orphaned-spinner.kbajpai` |
+| Issue | https://github.com/kbajpai/codeo/issues/763 |
 | Updated | 2027-01-01 |
 
 ## Where this stands
 
-Phase 1 root-cause investigation and duplicate check complete. Open issue `#760` already covers subshells inheriting a spinner PID and SIGKILLing the parent's spinner, while the orphaned-spinner leak in `install.sh`'s single-engine `agy` subshells (`clone_and_install_agy` / `clone_and_install_agy_superpowers` calling `run_step` → `inst_spin_start`) is distinct and uncovered. The engineer directed proceeding with our recommended picks; the full draft is ready at the Step 6 review gate awaiting explicit approval before creating the GitHub issue.
+Filed as [#763](https://github.com/kbajpai/codeo/issues/763) after explicit engineer approval at the Step 6 review gate. Intake dossier renamed from `new-install-agy-orphaned-spinner.kbajpai` to `763`.
 
 ## Questions
 
@@ -115,8 +115,12 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — awaiting review gate approval._
+- **Issue:** #763 — https://github.com/kbajpai/codeo/issues/763
+- **Title:** `fix(install): single-engine agy install leaks an orphaned spinner after install.sh exits`
+- **Labels:** `bug`, `agy`, `priority: medium`
+- **Open at intake:** none
 
 ## Log
 
 - 2027-01-01 — Draft prepared for review gate · cost: codeo 1.15.0 · 2m · gemini-4-neon-high 43k in + 1.3M cached / 8k out
+- 2027-01-01 — Filed #763 and renamed intake dossier · cost: codeo 1.15.0 · 8m · gemini-4-neon-high 77k in + 3.1M cached / 21k out
