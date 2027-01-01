@@ -1,14 +1,14 @@
-# Issue (number pending) — issue
+# Issue #769 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/769 |
 | Branch | none |
 | Updated | 2027-01-01 |
 
 ## Where this stands
 
-Draft written; waiting for approval to file. No open questions.
+Filed as #769.
 
 ## Questions
 
@@ -91,8 +91,9 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — written when the issue is filed._
+Filed as #769: https://github.com/kbajpai/codeo/issues/769. Draft approved by the engineer.
 
 ## Log
 
 - 2027-01-01 — draft written · cost: not recorded
+- 2027-01-01 — approved and filed as #769 · cost: not recorded
