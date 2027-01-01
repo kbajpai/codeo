@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Sent back by `qc.md` round 2 (F10, F13 blocking). No question was needed; the round 3 draft (`plan-draft.md`) awaits approval.
+Round 3 planned. Next: commit the plan file and `/codeo:implement`.
 
 ## Questions
 
@@ -106,15 +106,6 @@ My calls, made without a question because the issue or the code settles them. Sa
 
 The engineer accepted the calls above and added: the version read-back in the same `ssh` call must invoke the resolved binary path or run `hash -r`, so it reads the newly installed binary (2026-12-31).
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, tests/codeo-command-update-2.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md, tests/update-live.sh, tests/update-live.test.sh
-wiki:       none
-exclusive:  none
-sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4); beside #758 — tests/codeo-command-update-2.test.sh (Q5)
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-12-31-update-pool-report-757.md`, a scoped plan of four tasks, approved 2026-12-31. No reference doc.
@@ -148,6 +139,32 @@ Plan: the `Round 2 — after QC round 1` section of `docs/plans/2026-12-31-updat
 
 **Documentation to change.** `docs/updating.md`, `.devcontainer/README.md`, `codeo.1`, `codeo help update`, `changelog.d/757.md`.
 
+### Round 3
+
+2027-01-01
+(send-back from qc.md round 2)
+
+Plan: the `Round 3 — after QC round 2` section of `docs/plans/2026-12-31-update-pool-report-757.md` (Tasks 8-10), approved 2027-01-01.
+
+**Decisions.**
+
+- A worker's `codeo` is looked up with `type -P`, so a function or alias of that name is passed over (F11).
+- `tests/update-live.sh` sends the same lookup as `upd_remote` (F10).
+- The behind hint keeps reading no `path=`; the documentation says so (F12).
+
+**Rejected.** Reading each worker's `serve.conf` for the behind hint: one more `ssh` call per worker, outside the acceptance criteria.
+
+**Documentation to change.** `docs/updating.md`, `.devcontainer/README.md` where it repeats, `codeo.1`, `codeo help update`.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command-update-3.test.sh, tests/codeo-command-update-2.test.sh, docs/updating.md, changelog.d/757.md, docs/plans/2026-12-31-update-pool-report-757.md, tests/update-live.sh, tests/update-live.test.sh
+wiki:       none
+exclusive:  none
+sequenced:  beside #758 — .devcontainer/codeo, changelog.d/**, docs/updating.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, tests/codeo-command-update-3.test.sh (Q4); beside #758 — tests/codeo-command-update-2.test.sh (Q5)
+```
+
 ## Log
 
 - 2026-12-31 — Q1-Q3 raised · cost: codeo 1.15.0 · 2m · fable-5-2 109k in + 751k cached / 7k out · time: model 1m41s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m48s · on linux-aarch64
@@ -160,3 +177,4 @@ Plan: the `Round 2 — after QC round 1` section of `docs/plans/2026-12-31-updat
 - 2027-01-01 — Q6-Q7 answered, round 2 draft presented · cost: codeo 1.15.0 · 14m · fable-5-2 189k in + 629k cached / 6k out · sonnet-5-6 200k in + 447k cached / 6k out · time: model 1m47s · tools 0m06s · network 0m04s · engineer 12m33s · idle 0m00s · wall 14m30s · on linux-aarch64
 - 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 17m · fable-5-2 189k in + 629k cached / 6k out · sonnet-5-6 202k in + 1.1M cached / 9k out · time: model 2m05s · tools 0m06s · network 0m16s · engineer 15m06s · idle 0m00s · wall 17m33s · on linux-aarch64
 - 2027-01-01 — round 3 draft presented (send-back from qc.md round 2) · cost: codeo 1.15.0 · 1m · fable-5-2 322k in + 360k cached / 4k out · time: model 0m37s · tools 0m04s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m42s · on linux-aarch64
+- 2027-01-01 — planned: docs/plans/2026-12-31-update-pool-report-757.md · cost: codeo 1.15.0 · 8m · fable-5-2 325k in + 701k cached / 4k out · sonnet-5-6 23k in + 685k cached / 2k out · time: model 0m57s · tools 0m04s · network 0m13s · engineer 7m20s · idle 0m00s · wall 8m34s · on linux-aarch64
