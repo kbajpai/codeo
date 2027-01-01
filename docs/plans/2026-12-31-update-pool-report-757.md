@@ -208,3 +208,45 @@ Every page below says the same facts:
 - [ ] **Step 5:** Regenerate, then commit `docs(update): pool update reporting (#757)`.
 
 **Proof of done:** `bash tests/run.sh`, `bash scripts/containers.sh --check` and `bash tools/shellcheck.sh` each exit 0.
+
+## Round 2 — after QC round 1
+
+Supersedes the `PATH` order and `hash -r` of Task 1 and Task 2. The global constraints above still hold.
+
+### Task 5: Find `codeo` login-first, run it with the old `PATH`
+
+**Files:** Modify `templates/containers/.devcontainer/codeo` (`upd_remote`, `upd_worker_env`, `upd_worker`); tests `tests/codeo-command-update-3.test.sh`, `tests/codeo-command-update-2.test.sh` (sent-command assertion); regenerated copies.
+
+**Interfaces:**
+- `upd_worker_env` also sets `upd_path`, the validated `serve.conf` `path=` value, empty when there is none; it is reset for each worker.
+- The command `upd_remote` sends, in this order: export `CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0`; `d=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin`; `c=$(PATH=[$upd_path:]$PATH:$d; command -v codeo)`; `PATH=$d:$PATH`; export `PATH`; then `$4`. No single quote anywhere.
+- Every worker command names the found file, `"$c"`, never `codeo`: `serve env`, `--version`, `update`, the read-back, and the `--project` form. The `${env}` prefix stays, so what runs sees the `PATH` it saw before #757.
+- `hash -r` is removed. A worker with no `codeo` still exits 127 (`codeo not found on its PATH`).
+
+- [ ] **Step 1: Failing tests** in the real-shell fake worker:
+  - `t_pool_update_runs_codeo_with_a_new_enough_bash`: `login/codeo` starts `#!/usr/bin/env bash`; `login/bash` prints nothing and exits 2; `.local/bin/bash` execs the real bash. Assert exit 0 and `login/codeo.ver` is the tag.
+  - `t_pool_update_updates_the_codeo_serve_conf_path_finds`: `serve env` answers `path=<home>/tools`; `codeo` in `tools` and in `login`. Assert `tools/codeo.ver` is the tag and `login/codeo.ver` is unchanged.
+  - The existing login-`PATH`, outside-the-login-`PATH`, codeo-not-found and failed-update cases still pass.
+- [ ] **Step 2:** `bash tests/codeo-command-update-3.test.sh` fails on the first new case.
+- [ ] **Step 3:** Implement; regenerate with `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force`.
+- [ ] **Step 4, proof:** `bash tests/codeo-command-update-3.test.sh && bash tests/codeo-command-update-2.test.sh && bash scripts/containers.sh --check` exits 0.
+
+### Task 6: Cover the home container's notes (F7)
+
+**Files:** test `tests/codeo-command-update-3.test.sh`.
+
+- [ ] **Step 1:** With `CODEO_UPDATE_REMOTE=1` and `-q`, a running home container whose `home-sync.sh` prints `home: not synced: …`, then `home: plugins.sh did not finish: …`. Assert each is a `codeo: note:` line that names the container, and that another `home:` line is not shown.
+- [ ] **Step 2, proof:** `bash tests/codeo-command-update-3.test.sh` exits 0. The behaviour exists, so check the test can fail: it must fail with `upd_sync_report`'s note line removed (restore it afterwards).
+
+### Task 7: Documentation (F2, F5, F6, F8, F9, Q7)
+
+**Files:** `docs/updating.md`, `.devcontainer/README.md`, `codeo.1`, `codeo help update` (template `codeo`), `changelog.d/757.md`, regenerated copies.
+
+- [ ] **Step 1:** Make each page say:
+  1. The worker's `codeo` is found in the `path=` directories of its `serve.conf`, then on its login `PATH`, then in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`. It runs with those last three directories ahead of the login `PATH`.
+  2. A worker on v1.15.0 or older may run that first update without reporting a failed step. Once it is on a newer release, `codeo update --host <name>` shows them; a worker moved to v1.15.0 or older shows nothing on a rerun either.
+  3. For `plugins.sh did not finish`, run the command the line names inside the worker's home container.
+  4. A worker updated to a release older than v1.0.12 is reported as failed, because its version cannot be read.
+  5. `codeo.1`'s `-q, --quiet` entry notes the exception for a run a pool controller started.
+- [ ] **Step 2:** No help line in the changed text is longer than its neighbours (about 120 columns); `changelog.d/757.md` says "finds the worker's `codeo` on its login `PATH`".
+- [ ] **Step 3, proof:** `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check && bash tests/man-embed.test.sh` exits 0, and `grep -rn "home checkout" docs/updating.md | grep plugins.sh` finds no advice to run `plugins.sh` there.
