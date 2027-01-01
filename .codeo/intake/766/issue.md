@@ -103,11 +103,13 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ## Outcome
 
 - **Issue:** #766 — https://github.com/kbajpai/codeo/issues/766
-- **Title:** `feat(meta): add agy auth/host mode, host uptime, codeo CLI, SSH signing label, clean host banner, and sandbox notice`
+- **Title:** `feat(meta): improve host/agy diagnostics (auth, uptime, CLI, signing, banner, sandbox) and add codeo meta CLI command`
 - **Labels:** `enhancement`, `agy`, `priority: medium`
 - **Open at intake:** none
+- **Amendments:** 2027-01-01 — Added `codeo meta` host CLI subcommand (`templates/containers/.devcontainer/codeo`, `cmd_gate`/`cmd_release` pattern, help, completions, `codeo.1` man page) per engineer request.
 
 ## Log
 
 - 2027-01-01 — Q1–Q2 answered and draft prepared for review gate · cost: codeo 1.15.0 · 9m · gemini-4-neon-high 80k in + 5.7M cached / 22k out
 - 2027-01-01 — Filed #766 and renamed intake dossier · cost: codeo 1.15.0 · 11m · gemini-4-neon-high 105k in + 7.9M cached / 29k out
+- 2027-01-01 — Amended #766 to include `codeo meta` CLI command · cost: codeo 1.15.0 · 15m · gemini-4-neon-high 397k in + 11M cached / 40k out
