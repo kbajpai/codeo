@@ -1098,7 +1098,7 @@ STUB
     for bad in '2 (-badname)' '3 (badaddr)' '4 (badport)'; do
         grep -qxF "codeo: pool.conf line $bad: invalid, worker not updated" <<<"$cm_err" || fail "line $bad: $cm_err"
     done
-    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; command -v codeo); PATH=\$d:\$PATH; export PATH; \"\$c\" --version'" "$cm_dir/calls" ||
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; command -v codeo || echo codeo); PATH=\$d:\$PATH; export PATH; \"\$c\" --version'" "$cm_dir/calls" ||
         fail "hardened ssh call missing: $(grep '^ssh ' "$cm_dir/calls" || true)"
     if grep -qE '10\.0\.0\.[34]|ProxyCommand' "$cm_dir/calls"; then
         fail "invalid pool.conf entry reached ssh: $(grep '^ssh ' "$cm_dir/calls")"

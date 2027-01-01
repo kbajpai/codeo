@@ -103,7 +103,11 @@ t_pool_update_brings_both_workers_to_the_release() {
     [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
     grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
     grep -qxF '2 workers: 2 updated, 0 unchanged' <<<"$cm_out" || fail "summary: $cm_out"
-    grep -qF "export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; command -v codeo); PATH=\$d:\$PATH; export PATH; CODEO_UPDATE_REMOTE=1 \"\$c\" update --version v1.0.14 -q || exit; echo codeo-after-update; \"\$c\" --version || true" "$cm_dir/ssh_raw" || fail "command: $(cat "$cm_dir/ssh_raw")"
+    grep -qF "export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; command -v codeo || echo codeo); PATH=\$d:\$PATH; export PATH; CODEO_UPDATE_REMOTE=1 \"\$c\" update --version v1.0.14 -q || exit; echo codeo-after-update; \"\$c\" --version || true" "$cm_dir/ssh_raw" || fail "command: $(cat "$cm_dir/ssh_raw")"
+    local sent
+    for sent in 'serve env' '--version'; do
+        grep -qF "export PATH; \"\$c\" $sent'" "$cm_dir/ssh_raw" || fail "$sent does not name the found codeo: $(cat "$cm_dir/ssh_raw")"
+    done
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
     ! grep -q 'another version' <<<"$cm_out" || fail "the drift hint is still printed: $cm_out"
 }
@@ -640,6 +644,7 @@ t_old_worker_with_projects_is_sent_the_codeo_project() {
         cm_run update
         [[ "$cm_status" -eq 0 ]] || fail "$v: exit $cm_status: $cm_err"
         sent_project 10.0.0.2 || fail "$v: w1: $(cat "$cm_dir/ssh_calls")"
+        grep -qF '"$c" --project codeo update --version' "$cm_dir/ssh_raw" || fail "$v: the found codeo is not named: $(cat "$cm_dir/ssh_raw")"
         ! grep -q '^10\.0\.0\.3|.*--project' "$cm_dir/ssh_calls" || fail "$v: 1.11.0 got --project"
         [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "$v: versions: $(worker_versions)"
     done
@@ -1197,6 +1202,22 @@ t_pool_update_updates_the_codeo_serve_conf_path_finds() {
     done
 }
 
+t_pool_update_names_a_worker_without_codeo_under_set_e() {
+    local a d
+    # The worker command also looks in these, so a codeo installed on this machine would be found there.
+    for d in ${worker_dirs//:/ }; do
+        [[ ! -x "$d/codeo" ]] || return 0
+    done
+    pool_setup "$current"
+    real_shell_worker
+    for a in 10.0.0.2 10.0.0.3; do
+        echo 'set -e' >>"$cm_dir/w_$a/.profile"
+    done
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    expect_err_line 'w1: failed: codeo not found on its PATH'
+}
+
 t_pool_update_keeps_the_status_of_a_failed_update() {
     pool_setup "$current"
     real_shell_worker
@@ -1279,6 +1300,7 @@ cases=(
     t_pool_update_keeps_the_status_of_a_failed_update
     t_pool_update_runs_codeo_with_a_new_enough_bash
     t_pool_update_updates_the_codeo_serve_conf_path_finds
+    t_pool_update_names_a_worker_without_codeo_under_set_e
 )
 for current in "${cases[@]}"; do
     "$current"
