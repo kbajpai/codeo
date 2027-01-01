@@ -105,11 +105,13 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 ## Outcome
 
 - **Issue:** #765 — https://github.com/kbajpai/codeo/issues/765
-- **Title:** `feat(doctor): check installed plugin presence, host tools, local commit-signing, and host codeo CLI freshness`
+- **Title:** `feat(doctor): add host readiness checks (plugin install, host tools, local signing, CLI freshness) and codeo doctor CLI command`
 - **Labels:** `enhancement`, `priority: medium`
 - **Open at intake:** none
+- **Amendments:** 2027-01-01 — Added `codeo doctor` host CLI subcommand (`templates/containers/.devcontainer/codeo`, `cmd_gate`/`cmd_release` pattern, help, completions, `codeo.1` man page) per engineer request.
 
 ## Log
 
 - 2027-01-01 — Q1–Q3 answered and draft prepared for review gate · cost: codeo 1.15.0 · 2m · gemini-4-neon-high 21k in + 965k cached / 2k out
 - 2027-01-01 — Filed #765 and renamed intake dossier · cost: codeo 1.15.0 · 4m · gemini-4-neon-high 47k in + 3M cached / 12k out
+- 2027-01-01 — Amended #765 to include `codeo doctor` CLI command · cost: codeo 1.15.0 · 15m · gemini-4-neon-high 397k in + 11M cached / 40k out
