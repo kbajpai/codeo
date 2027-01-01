@@ -269,7 +269,8 @@ version_of() {
     printf '%s' "${v%%$'\n'*}"
 }
 
-# The directories a worker is searched for codeo in, before its own; the same as upd_remote in .devcontainer/codeo.
+# The install directories: searched for codeo after a worker's login PATH, and put first on PATH for the run, so that
+# codeo finds a new enough bash; the same as upd_remote in .devcontainer/codeo.
 # shellcheck disable=SC2016  # $HOME expands on the worker
 remote_dirs='$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin'
 
@@ -280,14 +281,16 @@ drain_limit=300
 drain_step=5
 ssh_pid=""
 
-# worker_ssh <user> <address> <port> <command>: run a command that changes nothing on a worker, set ssh_out to what
-# it printed and return ssh's status, or 124 past read_limit. The ssh options and the remote PATH are those of
-# upd_remote in .devcontainer/codeo. <command> must hold no single quote.
+# worker_ssh <user> <address> <port> <command> [<path>]: run a command that changes nothing on a worker, set ssh_out to
+# what it printed and return ssh's status, or 124 past read_limit. There "$c" is the first codeo file on <path>, the
+# login PATH and the install directories, else the bare name, and the install directories are first on PATH. The ssh
+# options and the words sent before <command> are those of upd_remote in .devcontainer/codeo. <command> must hold no
+# single quote.
 worker_ssh() {
     local st=0 began=$SECONDS late=0
     ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'PATH=$remote_dirs:\$PATH; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $4'" \
+        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=$remote_dirs; c=\$(PATH=${5:+$5:}\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; $4'" \
         </dev/null >"$scratch/ssh.out" 2>&1 &
     ssh_pid=$!
     while kill -0 "$ssh_pid" 2>/dev/null; do
@@ -371,14 +374,15 @@ worker_path() {
 }
 
 # worker_version <name> <user> <address> <port> <when>: log the version of the codeo that codeo update runs on the
-# worker and set version (empty on a failure, which is a FAIL line).
+# worker, looked up with the path= of its serve.conf ahead of the login PATH and run with that path= first, and set
+# version (empty on a failure, which is a FAIL line).
 worker_version() {
     local st=0 path
     version=""
     worker_ssh "$2" "$3" "$4" "$conf_read" || st=$?
     if ((st == 0)); then
         path=$(worker_path "$ssh_out")
-        worker_ssh "$2" "$3" "$4" "${path:+PATH=$path:\$PATH }codeo --version" || st=$?
+        worker_ssh "$2" "$3" "$4" "${path:+PATH=$path:\$PATH }\"\$c\" --version" "$path" || st=$?
         ((st != 0)) || version=$(version_of "$ssh_out")
     fi
     if [[ -n "$version" ]]; then

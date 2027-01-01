@@ -12,6 +12,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# The install directories searched on a worker, held apart so that no line writes them into a PATH (system-path.test.sh).
+worker_dirs=/opt/homebrew/bin:/usr/local/bin
 # shellcheck source=fixtures/system-mirror.sh
 source "$repo/tests/fixtures/system-mirror.sh"
 bash_abs=$(command -v bash)
@@ -126,7 +128,7 @@ case $last in
     *)
         [[ "$w" != "${STUB_HANG:-}" ]] || exec sleep 30
         # A worker's path= puts another codeo first.
-        if [[ "$last" == *'PATH=/opt/w/bin:$PATH codeo --version'* ]]; then echo 'codeo 9.9.9'
+        if [[ "$last" == *'PATH=/opt/w/bin:$PATH "$c" --version'* ]]; then echo 'codeo 9.9.9'
         else echo "codeo $(<"$STUB_DIR/state/$w")"
         fi
         ;;
@@ -203,7 +205,21 @@ t_ssh_uses_the_options_codeo_uses() {
     calls=$(<"$dir/sshcalls")
     local s
     for s in '-o BatchMode=yes' '-o ConnectTimeout=5' '-o ForwardAgent=no' '-o ClearAllForwardings=yes' \
-        '-p 2222 -- dev@mac.lan' '$HOME/.local/bin:/opt/homebrew/bin' 'codeo --version'; do
+        '-p 2222 -- dev@mac.lan' \
+        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; \"\$c\" --version'"; do
+        grep -qF -- "$s" <<<"$calls" || fail "ssh calls lack '$s': $calls"
+    done
+}
+
+# A worker's path= is searched for codeo before its login PATH, as codeo update searches it.
+t_ssh_looks_codeo_up_on_the_workers_path() {
+    setup sshpath spark
+    printf 'path=/opt/tools\n' >"$dir/conf.spark"
+    live -- --from v1.14.1
+    local calls s
+    calls=$(<"$dir/sshcalls")
+    # shellcheck disable=SC2016 # the worker expands these
+    for s in 'c=$(PATH=/opt/tools:$PATH:$d;' 'PATH=/opt/tools:$PATH "$c" --version'; do
         grep -qF -- "$s" <<<"$calls" || fail "ssh calls lack '$s': $calls"
     done
 }
@@ -713,6 +729,7 @@ t_probe_finds_a_running_step_back_and_not_itself() {
 cases=(
     t_clean_run_calls_in_order_and_logs
     t_ssh_uses_the_options_codeo_uses
+    t_ssh_looks_codeo_up_on_the_workers_path
     t_newer_release_passes
     t_worker_left_behind_fails
     t_first_check_must_exit_100
