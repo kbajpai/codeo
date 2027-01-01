@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 330
+# codeo-template: 332
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -2253,10 +2253,11 @@ DESCRIPTION
   and agy, or an install.sh that cannot be verified) fails the worker. The notes come from the codeo installed on
   the worker before the update: one on v1.15.0 or older does not report, under -q, a failed home checkout,
   completion or man page step, and one older than v1.15.0 no plugin failure that leaves its exit status 0. Once
-  the worker is on a newer release, codeo update --host <name> shows them; a worker moved to v1.15.0 or older
-  shows nothing on a rerun either. A rerun does not show a "plugins.sh did not finish" line: on any version only
-  the run that fast-forwards the checkout prints it. The line names the command to run and, in parentheses, the
-  home checkout or container; run that command inside the worker's home container. codeo update cannot install a
+  the worker is on a newer release, codeo update --host <name> shows them; on a rerun, a worker moved to v1.15.0
+  shows only a failed plugin update, and one moved to an older release shows nothing. A rerun does not show a
+  "plugins.sh did not finish" line: on any version only the run that fast-forwards the checkout prints it. The line
+  names the command to run and, in parentheses, the home checkout or container; run that command inside the
+  worker's home container. codeo update cannot install a
   release older than v1.0.12, which has no codeo-host.sh: a worker sent to one with --host keeps its codeo and is
   reported as "failed: codeo update exited 1".
   A worker that cannot be reached or fails, an invalid pool.conf line or an unreadable pool.conf makes the exit
@@ -8662,7 +8663,8 @@ a failed home checkout, completion or man page step,
 and one older than v1.15.0 no plugin failure that leaves its exit status 0.
 Once the worker is on a newer release,
 \fBcodeo update \-\-host\fR \fIname\fR shows them;
-a worker moved to v1.15.0 or older shows nothing on a rerun either.
+on a rerun, a worker moved to v1.15.0 shows only a failed plugin update,
+and one moved to an older release shows nothing.
 A rerun does not show a \fBplugins.sh did not finish\fR line:
 on any version only the run that fast\-forwards the checkout prints it.
 The line names the command to run and, in parentheses,

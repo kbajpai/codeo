@@ -1,4 +1,4 @@
-.\" codeo-template: 152
+.\" codeo-template: 153
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -861,7 +861,8 @@ a failed home checkout, completion or man page step,
 and one older than v1.15.0 no plugin failure that leaves its exit status 0.
 Once the worker is on a newer release,
 \fBcodeo update \-\-host\fR \fIname\fR shows them;
-a worker moved to v1.15.0 or older shows nothing on a rerun either.
+on a rerun, a worker moved to v1.15.0 shows only a failed plugin update,
+and one moved to an older release shows nothing.
 A rerun does not show a \fBplugins.sh did not finish\fR line:
 on any version only the run that fast\-forwards the checkout prints it.
 The line names the command to run and, in parentheses,
