@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 336
+# codeo-template: 337
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -6100,8 +6100,8 @@ upd_remote_stop() {
 # upd_worker_env read it), the login PATH and codeo's usual install directories; a function or alias of that name is
 # passed over. A codeo on path= or the login PATH is the one codeo-pool.sh runs for list, issue, shell, open and rm,
 # unless the worker's profile has a shell function or alias of that name: codeo-pool.sh sends a bare codeo, so that wins
-# there. Its serve calls use the login PATH alone. The behind-hint probe reads no serve.conf, so it can find another. With
-# no codeo file anywhere, "$c" is the bare name.
+# there. Its serve calls use the login PATH alone. The behind-hint probe reads no serve.conf, so it can find another.
+# With no codeo file anywhere, "$c" is the bare name.
 # <command> runs with the install directories first on PATH, so that codeo finds a new enough bash. <command> must hold
 # no single quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
 # --foreground so that it signals ssh alone, by a timeout without that option (BusyBox), else by upd_bounded.
