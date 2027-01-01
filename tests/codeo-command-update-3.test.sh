@@ -19,7 +19,9 @@ worker_dirs=/opt/homebrew/bin:/usr/local/bin
 
 # pool_setup <name>: update_setup as a controller with the workers w1 (10.0.0.2) and w2 (10.0.0.3), both at
 # 1.0.10, the release 1.0.14 to fetch, and an ssh stub. The stub logs "<address>|<command>" to ssh_calls and its
-# other arguments to ssh_args; it exits 255 when down_<address> exists; prints env_<address> for codeo serve env
+# other arguments to ssh_args. The found codeo, "$c" in the command, is written codeo in ssh_calls and matched as
+# codeo below; ssh_raw holds the command as sent. The stub exits 255 when down_<address> exists; prints
+# env_<address> for codeo serve env
 # and for the serve.conf read of --check, and banner_<address> then "codeo <ver_address>" for codeo --version (exiting
 # vrc_<address>, default 0); codeo update exits rc_<address> (default 0), prints err_<address> to stderr, and on
 # success without --check writes the --version number into ver_<address>, and when the command asks for the version
@@ -43,6 +45,9 @@ cmd=${args[n - 1]}
 dest=${args[n - 2]}
 a=${dest#*@}
 echo "${args[*]:0:n-1}" >>"$d/ssh_args"
+printf '%s|%s\n' "$a" "$cmd" >>"$d/ssh_raw"
+found='"$c"'
+cmd=${cmd//"$found"/codeo}
 printf '%s|%s\n' "$a" "$cmd" >>"$d/ssh_calls"
 [[ ! -e "$d/down_$a" ]] || exit 255
 echo $$ >>"$d/ssh_pids"
@@ -98,7 +103,7 @@ t_pool_update_brings_both_workers_to_the_release() {
     [[ "$(worker_versions)" == "1.0.14 1.0.14" ]] || fail "versions: $(worker_versions)"
     grep -qxF 'w1: codeo v1.0.10 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
     grep -qxF '2 workers: 2 updated, 0 unchanged' <<<"$cm_out" || fail "summary: $cm_out"
-    grep -qF "PATH=\$PATH:\$HOME/.local/bin:$worker_dirs; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; CODEO_UPDATE_REMOTE=1 codeo update --version v1.0.14 -q || exit; hash -r; echo codeo-after-update; codeo --version || true" "$cm_dir/ssh_calls" || fail "command: $(cat "$cm_dir/ssh_calls")"
+    grep -qF "export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; command -v codeo); PATH=\$d:\$PATH; export PATH; CODEO_UPDATE_REMOTE=1 \"\$c\" update --version v1.0.14 -q || exit; echo codeo-after-update; \"\$c\" --version || true" "$cm_dir/ssh_raw" || fail "command: $(cat "$cm_dir/ssh_raw")"
     grep -qxF -- '-o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 22 -- eng@10.0.0.2' "$cm_dir/ssh_args" || fail "ssh options: $(cat "$cm_dir/ssh_args")"
     ! grep -q 'another version' <<<"$cm_out" || fail "the drift hint is still printed: $cm_out"
 }
@@ -227,7 +232,7 @@ STUB
     chmod +x "$cm_dir/bin/timeout"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep '^--foreground 300 ssh .*codeo update' "$cm_dir/timeout_calls" >/dev/null || fail "no limit: $(cat "$cm_dir/timeout_calls")"
+    grep '^--foreground 300 ssh .*"$c" update' "$cm_dir/timeout_calls" >/dev/null || fail "no limit: $(cat "$cm_dir/timeout_calls")"
 }
 
 t_pool_update_with_raw_url_leaves_workers_alone() {
@@ -441,7 +446,7 @@ t_check_writes_no_man_page_on_a_worker() {
     cm_run update --check
     local c
     for c in 'h=${CODEO_SERVE_HOME' 'codeo --version'; do
-        grep -qF "export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $c" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
+        grep -qF "PATH=\$d:\$PATH; export PATH; $c" "$cm_dir/ssh_calls" || fail "$c: $(cat "$cm_dir/ssh_calls")"
     done
     ! grep -q 'codeo-after-update' "$cm_dir/ssh_calls" || fail "--check read the version back: $(cat "$cm_dir/ssh_calls")"
 }
@@ -992,7 +997,7 @@ t_timeout_without_foreground_still_limits_a_worker() {
 echo "$*" >>"${0%/bin/timeout}/timeout_calls"
 secs=$1
 shift
-if [[ "$*" == *10.0.0.2*"codeo update"* ]]; then
+if [[ "$*" == *10.0.0.2*'"$c" update'* ]]; then
     sleep "$secs"
     exit 255
 fi
@@ -1002,7 +1007,7 @@ STUB
     cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
     expect_err_line 'w1: failed: timed out after 1 s'
-    grep -q '^1 ssh .*codeo update' "$cm_dir/timeout_calls" || fail "no limit: $(cat "$cm_dir/timeout_calls")"
+    grep -q '^1 ssh .*"$c" update' "$cm_dir/timeout_calls" || fail "no limit: $(cat "$cm_dir/timeout_calls")"
 }
 
 t_hint_probe_has_a_short_limit() {
@@ -1019,7 +1024,7 @@ STUB
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     # The probe for --foreground is generous, so that a loaded host is not taken for BusyBox.
     grep -q '^--foreground 60 .* -c :$' "$cm_dir/timeout_calls" || fail "short probe: $(cat "$cm_dir/timeout_calls")"
-    grep -q '^--foreground 20 ssh .*codeo --version' "$cm_dir/timeout_calls" || fail "no limit: $(cat "$cm_dir/timeout_calls")"
+    grep -q '^--foreground 20 ssh .*"$c" --version' "$cm_dir/timeout_calls" || fail "no limit: $(cat "$cm_dir/timeout_calls")"
 }
 
 t_worker_errors_lose_nested_c1_characters() {
@@ -1077,6 +1082,7 @@ worker_codeo() {
 #!/bin/bash
 case "$*" in
     --version) echo "codeo $(cat "$0.ver")" ;;
+    "serve env") cat "$0.env" 2>/dev/null || true ;;
     "update --version v"*)
         [[ ! -e "$0.rc" ]] || exit "$(cat "$0.rc")"
         a=$*
@@ -1149,6 +1155,46 @@ t_pool_update_reads_the_version_after_the_marker() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF 'w1: codeo v9.9.9 → v1.0.14' <<<"$cm_out" || fail "w1 line: $cm_out"
+}
+
+t_pool_update_runs_codeo_with_a_new_enough_bash() {
+    pool_setup "$current"
+    real_shell_worker
+    local a w
+    for a in 10.0.0.2 10.0.0.3; do
+        w="$cm_dir/w_$a"
+        worker_codeo "$w/login/codeo" 1.0.10
+        sed '1s|.*|#!/usr/bin/env bash|' "$w/login/codeo" >"$w/codeo.new"
+        cat "$w/codeo.new" >"$w/login/codeo"
+        # The login bash stands for one too old for codeo; the install directory holds a new enough one.
+        printf '#!/bin/sh\nexit 2\n' >"$w/login/bash"
+        printf '#!/bin/sh\nexec "%s" "$@"\n' "$BASH" >"$w/.local/bin/bash"
+        chmod +x "$w/login/bash" "$w/.local/bin/bash"
+    done
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    for a in 10.0.0.2 10.0.0.3; do
+        [[ "$(cat "$cm_dir/w_$a/login/codeo.ver")" == 1.0.14 ]] || fail "$a: $(cat "$cm_dir/w_$a/login/codeo.ver")"
+    done
+}
+
+t_pool_update_updates_the_codeo_serve_conf_path_finds() {
+    pool_setup "$current"
+    real_shell_worker
+    local a w
+    for a in 10.0.0.2 10.0.0.3; do
+        w="$cm_dir/w_$a"
+        mkdir -p "$w/tools"
+        worker_codeo "$w/login/codeo" 1.0.10
+        worker_codeo "$w/tools/codeo" 1.0.10
+        echo "path=$w/tools" >"$w/login/codeo.env"
+    done
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    for a in 10.0.0.2 10.0.0.3; do
+        [[ "$(cat "$cm_dir/w_$a/tools/codeo.ver")" == 1.0.14 ]] || fail "$a tools codeo: $(cat "$cm_dir/w_$a/tools/codeo.ver")"
+        [[ "$(cat "$cm_dir/w_$a/login/codeo.ver")" == 1.0.10 ]] || fail "$a login codeo: $(cat "$cm_dir/w_$a/login/codeo.ver")"
+    done
 }
 
 t_pool_update_keeps_the_status_of_a_failed_update() {
@@ -1231,6 +1277,8 @@ cases=(
     t_pool_update_fails_a_worker_whose_version_cannot_be_read
     t_pool_update_reads_the_version_after_the_marker
     t_pool_update_keeps_the_status_of_a_failed_update
+    t_pool_update_runs_codeo_with_a_new_enough_bash
+    t_pool_update_updates_the_codeo_serve_conf_path_finds
 )
 for current in "${cases[@]}"; do
     "$current"

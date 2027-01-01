@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 326
+# codeo-template: 328
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -5338,6 +5338,7 @@ readonly UPD_PROBE_LIMIT=20
 # by upd_workers).
 upd_env=""
 upd_worker_state=""
+upd_path=""
 upd_workers_failed=0
 upd_workers_would=0
 # upd_mode: "releases" for codeo's own repository, else "branch".
@@ -6049,11 +6050,12 @@ upd_remote_stop() {
 }
 
 # upd_remote <user> <address> <port> <command> <limit-seconds|"">: run <command> on a pool worker over the
-# engineer's own ssh login, with codeo's usual install directories on PATH as a fallback after the login PATH, no man
-# page written by a codeo command there and no optional git lock taken, and return ssh's status, or 124 past the
-# limit. <command> must hold no single quote. The keepalives end a connection that has gone silent. The limit is kept
-# by timeout or gtimeout, with --foreground so that it signals ssh alone, by a timeout without that option (BusyBox),
-# else by upd_bounded.
+# engineer's own ssh login, with no man page written by a codeo command there and no optional git lock taken, and return
+# ssh's status, or 124 past the limit. There "$c" is the codeo the pool scripts use: the one on serve.conf's path=
+# (upd_path), then the login PATH, then codeo's usual install directories. <command> runs with those directories first
+# on PATH, so that codeo finds a new enough bash. <command> must hold no single quote. The keepalives end a connection
+# that has gone silent. The limit is kept by timeout or gtimeout, with --foreground so that it signals ssh alone, by a
+# timeout without that option (BusyBox), else by upd_bounded.
 #
 # The call is a background job, because bash holds a trap back while a foreground command or a $(...) runs: call it
 # from the run's own shell, never inside $(...). The job is polled rather than waited for, as a signal that arrives just
@@ -6080,7 +6082,7 @@ upd_remote() {
     trap 'sig=143' TERM
     upd_remote_job ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'PATH=\$PATH:\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; export PATH CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; $4'" </dev/null &
+        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; c=\$(PATH=${upd_path:+$upd_path:}\$PATH:\$d; command -v codeo); PATH=\$d:\$PATH; export PATH; $4'" </dev/null &
     pid=$!
     trap 'upd_remote_stop "$pid" 130' INT
     trap 'upd_remote_stop "$pid" 143' TERM
@@ -6114,14 +6116,15 @@ upd_conf_read() {
 
 # upd_worker_env <user> <address> <port>: set upd_env to the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each
 # with a trailing space) that the worker's codeo serve env asks for, or under --check its serve.conf, read without
-# writing.
+# writing. Set upd_path to the path= value alone, empty when there is none (see upd_remote).
 # Values are checked as valid_conf_path and valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a
 # login banner, another key) is ignored. In serve env's output the last line of a key wins, past any banner, and a bad
 # value is left out. In serve.conf the first line wins and one bad value means no settings, as codeo serve env reads
 # the file and fails on it.
 upd_worker_env() {
-    local out k v seen=" " ask="codeo serve env" path="" host="" config=""
+    local out k v seen=" " ask='"$c" serve env' path="" host="" config=""
     upd_env=""
+    upd_path=""
     [[ -z "$upd_check" ]] || ask=$(upd_conf_read)
     upd_remote "$1" "$2" "$3" "$ask" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
     out=$(<"$upd_tmp/worker.out")
@@ -6146,6 +6149,7 @@ upd_worker_env() {
             docker_config) config=$v ;;
         esac
     done <<<"$out"
+    upd_path=$path
     [[ -z "$path" ]] || upd_env+="PATH=$path:\$PATH "
     [[ -z "$host" ]] || upd_env+="DOCKER_HOST=$host "
     [[ -z "$config" ]] || upd_env+="DOCKER_CONFIG=$config "
@@ -6179,12 +6183,12 @@ upd_worker_stderr() {
 # A failure goes to stderr, under -q too, with the worker's own stderr, which a success shows too; under -q a success
 # shows only its "codeo: " lines (the failed steps), and none under --check. Nothing of this host's token is sent.
 upd_worker() {
-    local name=$1 tag=$5 env out old="" new="" rc=0 cmd reason="" errf="$upd_tmp/worker.err" step="codeo --version" cli=codeo
+    local name=$1 tag=$5 env out old="" new="" rc=0 cmd reason="" errf="$upd_tmp/worker.err" step="codeo --version" cli='"$c"'
     upd_worker_state=failed
     : >"$errf"
     upd_worker_env "$2" "$3" "$4"
     env=$upd_env
-    upd_remote "$2" "$3" "$4" "${env}codeo --version" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
+    upd_remote "$2" "$3" "$4" "${env}\"\$c\" --version" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
     if [[ "$rc" -eq 0 ]]; then
         out=$(<"$upd_tmp/worker.out")
         old=$(upd_version_of "$out")
@@ -6194,12 +6198,11 @@ upd_worker() {
             return 0
         fi
         # v1.9.x and v1.10.x choose a project before update; older releases reject --project, newer need none.
-        [[ ! "$old" =~ ^1\.(9|10)\. ]] || cli="codeo --project $proj_builtin_codename"
+        [[ ! "$old" =~ ^1\.(9|10)\. ]] || cli+=" --project $proj_builtin_codename"
         # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
         cmd="${env}CODEO_UPDATE_REMOTE=1 $cli update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
-        # The marker sets the version apart from the update's own output and a login banner; hash -r makes the
-        # worker's shell look codeo up again, so that the one just installed answers.
-        [[ -n "$upd_check" ]] || cmd+=" || exit; hash -r; echo codeo-after-update; ${env}codeo --version || true"
+        # The marker sets the version apart from the update's own output and a login banner.
+        [[ -n "$upd_check" ]] || cmd+=" || exit; echo codeo-after-update; ${env}\"\$c\" --version || true"
         step="codeo update"
         upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
         if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
@@ -6372,7 +6375,7 @@ upd_drift_summary() {
         while read -r wname wuser waddr wport; do
             if [[ "$wname" == '!' ]]; then
                 upd_note "$(upd_bad_pool "$wuser" "$waddr")"
-            elif upd_remote "$wuser" "$waddr" "$wport" "codeo --version" "$UPD_PROBE_LIMIT" >"$upd_tmp/probe.out" 2>/dev/null; then
+            elif upd_remote "$wuser" "$waddr" "$wport" '"$c" --version' "$UPD_PROBE_LIMIT" >"$upd_tmp/probe.out" 2>/dev/null; then
                 wout=$(<"$upd_tmp/probe.out")
                 wver=$(upd_version_of "$wout")
                 if [[ -n "$wver" && "$wver" != "$want" ]]; then
