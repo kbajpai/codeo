@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 is graded: back to `/codeo:plan` (F3). The index criterion is met; the cleanup-error criterion still fails outside worker calls.
+Round 3 is graded: clear. Both acceptance criteria are met. Next: `/codeo:close`.
 
 ## Questions
 
@@ -130,8 +130,50 @@ Head graded: `47a1f88b`. `sync-main: the branch already contains origin/main`. `
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2027-01-01
+
+Graded base: 200400be4617401428f6319d7b6cd62f9976e31b
+
+Head graded: `d49cec10`. `sync-main: the branch already contains origin/main`. `scope.sh origin/main HEAD` printed `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`, each "needed for unclassified paths" (the dossiers and `changelog.d/758.md`), and no `deploy=` line. No environment is configured. `overlap.sh 758` printed nothing.
+
+**Build:** every suite's `build` is `true`; nothing to build.
+
+**Suites**, run one at a time:
+
+| Command | Result |
+|---|---|
+| `bash scripts/containers.sh --check` | 22 files `ok`, `exit=0` |
+| `bash tools/shellcheck.sh --check-host && bash tools/shellcheck.sh` | no output, `exit=0` |
+| `bash tests/run.sh` | `all cases passed`, `exit=0` (498s) |
+| `bash tests/mac-check.sh` | `all cases passed`, `mac-check: suites ok (211s)`, `exit=0` |
+
+`tests/mac-check.sh` ran on Linux here, not on macOS.
+
+**Acceptance criteria:**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| After `codeo update --check`, the home checkout's `.git/index` is unchanged. | met | `t_check_leaves_the_home_checkouts_index_alone` and `t_check_takes_no_optional_lock_in_the_home_container` (`tests/codeo-command-update-2.test.sh`, in the passing `tests` suite) |
+| A cleanup error written during an INT or TERM exit appears on stderr. | met | `t_interrupt_shows_a_cleanup_error` (worker calls) and `t_interrupt_outside_a_worker_call_shows_a_cleanup_error` (download and login lookup, TERM and INT), in the passing `tests` suite. The reviewer also saw the error in 8 runs on a pseudo-terminal, during a download and a worker update. |
+
+**Footprint:** `overlap.sh --outside 758` printed nothing.
+
+**Documentation:** `docs/updating.md` and `changelog.d/758.md` checked against the diff; no false statement found. The changelog bullet now matches the criterion. No diagram in `docs/` changes.
+
+**Review:** an independent reviewer (opus) got the criteria and the diff, without the dossiers or the plan. It reported no critical, important or minor defect in the changed lines, and both criteria met. It set aside, as unchanged from the base or outside the criteria: a failing `rm -rf` ending the EXIT trap early (already later work in `plan.md`'s Notes), a second Ctrl-C during cleanup, HUP and QUIT, the silent exit when `gh` cannot name the user, and `git status` calls `update --check` does not reach.
+
+**Earlier findings:** F3 (blocking in round 2) — fixed by `ed37c80a`, covered by `t_interrupt_outside_a_worker_call_shows_a_cleanup_error`. F4 — fixed by `ed37c80a`, covered by `t_check_reads_a_failed_git_status_as_not_clean`. F5 — fixed by `ed37c80a`.
+
+**Findings:**
+
+- F6 — non-blocking, `/codeo:plan`. The plan's Round 3 section puts the `--version` `ls-remote` through `upd_hush` and says no child of it stays behind. The code runs it in a `( )` subshell instead (`3d646d17`), as `implement.md` records. The code is right for the criteria; only the plan's text differs from it. Nothing to change in the code.
+- F7 — non-blocking, `/codeo:implement`. No test covers the `--version` subshell or the two `read` lines of the rejected-token retry that lost their `2>/dev/null` (`3d646d17`). Nothing needs to change before merge.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-31 — round 1: back to /codeo:plan (F1) · cost: codeo 1.15.0 · 20m · opus-5-6 378k in + 1.7M cached / 17k out · sonnet-5-6 51k in + 1.6M cached / 6k out · time: model 6m21s · tools 0m14s · network 0m02s · engineer 13m36s · idle 0m00s · wall 20m13s · on linux-x86_64
 - 2027-01-01 — round 2 stopped before grading: Q2 raised (overlap with #757) · cost: codeo 1.15.0 · 0m · opus-5-6 142k in + 491k cached / 2k out · time: model 0m19s · tools 0m10s · network 0m01s · engineer 0m00s · idle 0m00s · wall 0m30s · on wsl2-x86_64
 - 2027-01-01 — round 2: back to /codeo:plan (F3) · cost: codeo 1.15.0 · 14m · opus-5-6 100k in + 351k cached / 8k out · sonnet-5-6 182k in + 2.4M cached / 12k out · time: model 13m17s · tools 0m29s · network 0m02s · engineer 0m00s · idle 0m00s · wall 13m48s · on wsl2-x86_64
+- 2027-01-01 — round 3: clear · cost: codeo 1.15.0 · 13m · opus-5-6 403k in + 1.6M cached / 18k out · sonnet-5-6 45k in + 804k cached / 4k out · time: model 13m24s · tools 0m08s · network 0m02s · engineer 0m00s · idle 0m00s · wall 13m34s · on wsl2-x86_64
