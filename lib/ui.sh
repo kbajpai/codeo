@@ -11,7 +11,9 @@
 #   LC_ALL/LC_CTYPE/LANG  UTF-8 locale selects rotating-square frames (◰ ◳ ◲ ◱), else ASCII
 
 _ui_spin_pid=""
+_ui_spin_owner=""
 _ui_cursor_hidden=0
+_ui_cursor_owner=""
 _ui_step_t=0
 _ui_step_tag=""
 _ui_step_msg=""
@@ -75,12 +77,14 @@ ui_cursor_hide() {
     if ui_use_color && [[ "$_ui_cursor_hidden" == 0 ]]; then
         printf '\033[?25l' >&2 2>/dev/null || true
         _ui_cursor_hidden=1
+        _ui_cursor_owner=${BASH_SUBSHELL:-0}
     fi
 }
 
 ui_cursor_show() {
-    if [[ "$_ui_cursor_hidden" == 1 ]]; then
+    if [[ "$_ui_cursor_hidden" == 1 && "${BASH_SUBSHELL:-0}" == "${_ui_cursor_owner:-0}" ]]; then
         _ui_cursor_hidden=0
+        _ui_cursor_owner=""
         if ui_use_color; then
             printf '\033[?25h' >&2 2>/dev/null || true
         fi
@@ -90,6 +94,7 @@ ui_cursor_show() {
 # ui_spin_stop: terminate any active spinner, restore the cursor, and erase the transient TTY line.
 ui_spin_stop() {
     if [[ -n "$_ui_spin_pid" ]]; then
+        [[ "${BASH_SUBSHELL:-0}" == "${_ui_spin_owner:-0}" ]] || return 0
         # SIGKILL, not SIGTERM: Bash (seen on 4.4, 5.2 and 5.3) can drop a TERM sent while the subshell
         # is starting when the caller traps TERM, and wait would never return. KILL skips the spinner's
         # trap, so its children (the sleep tick, on Bash 3.2 or where the timed read is refused) are
@@ -105,6 +110,7 @@ ui_spin_stop() {
         kill -KILL "$_ui_spin_pid" 2>/dev/null || true
         wait "$_ui_spin_pid" 2>/dev/null || true
         _ui_spin_pid=""
+        _ui_spin_owner=""
         if ui_is_tty; then
             if ui_use_color; then
                 ui_cursor_show
@@ -121,6 +127,9 @@ ui_spin_stop() {
 # non-TTY and CODEO_PROGRESS=1). Always silent when CODEO_PROGRESS=0.
 ui_spin_start() {
     local label=$1 offset=${2:-0}
+    if [[ -n "$_ui_spin_pid" && "${BASH_SUBSHELL:-0}" != "${_ui_spin_owner:-0}" ]]; then
+        return 0
+    fi
     ui_spin_stop
     [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
     if ! ui_is_tty; then
@@ -179,6 +188,7 @@ ui_spin_start() {
         done
     ) </dev/null &
     _ui_spin_pid=$!
+    _ui_spin_owner=${BASH_SUBSHELL:-0}
 }
 
 # ui_step_start <tag> <msg> [<announce:0|1>]: start a named step with live spinner on TTY; on non-TTY

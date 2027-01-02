@@ -351,9 +351,11 @@ say() {
 # Progress feedback helpers (stderr only; bash 3.2 safe; matches lib/ui.sh).
 # Silent on plain non-TTY stderr unless CODEO_PROGRESS=1; CODEO_PROGRESS=0 suppresses all progress.
 inst_spin_pid=""
+inst_spin_owner=""
 inst_spin_label=""
 inst_spin_t0=0
 inst_cursor_hidden=0
+inst_cursor_owner=""
 inst_tick=""
 inst_step_t=0
 inst_step_tag=""
@@ -405,12 +407,14 @@ inst_cursor_hide() {
     if inst_use_color && [[ "$inst_cursor_hidden" == 0 ]]; then
         printf '\033[?25l' >&2 2>/dev/null || true
         inst_cursor_hidden=1
+        inst_cursor_owner=${BASH_SUBSHELL:-0}
     fi
 }
 
 inst_cursor_show() {
-    if [[ "$inst_cursor_hidden" == 1 ]]; then
+    if [[ "$inst_cursor_hidden" == 1 && "${BASH_SUBSHELL:-0}" == "${inst_cursor_owner:-0}" ]]; then
         inst_cursor_hidden=0
+        inst_cursor_owner=""
         if inst_use_color; then
             printf '\033[?25h' >&2 2>/dev/null || true
         fi
@@ -419,6 +423,7 @@ inst_cursor_show() {
 
 inst_spin_stop() {
     if [[ -n "$inst_spin_pid" ]]; then
+        [[ "${BASH_SUBSHELL:-0}" == "${inst_spin_owner:-0}" ]] || return 0
         local child
         kill -STOP "$inst_spin_pid" 2>/dev/null || true
         if command -v pgrep >/dev/null 2>&1; then
@@ -429,6 +434,7 @@ inst_spin_stop() {
         kill -KILL "$inst_spin_pid" 2>/dev/null || true
         wait "$inst_spin_pid" 2>/dev/null || true
         inst_spin_pid=""
+        inst_spin_owner=""
         inst_spin_label=""
         if inst_is_tty; then
             if inst_use_color; then
@@ -444,6 +450,9 @@ inst_spin_stop() {
 
 inst_spin_start() {
     local label=$1 t0=${2:-$SECONDS} tick use_utf8=0 use_color=0
+    if [[ -n "$inst_spin_pid" && "${BASH_SUBSHELL:-0}" != "${inst_spin_owner:-0}" ]]; then
+        return 0
+    fi
     inst_spin_stop
     [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
     if ! inst_is_tty; then
@@ -501,6 +510,7 @@ inst_spin_start() {
         done
     ) </dev/null &
     inst_spin_pid=$!
+    inst_spin_owner=${BASH_SUBSHELL:-0}
 }
 
 inst_step_start() {

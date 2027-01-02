@@ -50,9 +50,9 @@ prepare_libs() {
 
     extract_funcs "$repo/install.sh" '^inst_spin_pid=""' '^inst_step_start\(\)' >"$scratch/libs/install.sh"
     extract_funcs "$repo/.devcontainer/codeo" '^prog_text_w=' '^prog_trap_default\(\)' >"$scratch/libs/codeo-a.sh"
-    extract_funcs "$repo/.devcontainer/codeo" '^prog_spin_start\(\)' '^prog_transient_start\(\)' >"$scratch/libs/codeo-b.sh"
+    extract_funcs "$repo/.devcontainer/codeo" '^prog_spin_start\(\)' '^prog_step_fail\(\)' >"$scratch/libs/codeo-b.sh"
     {
-        printf 'prog_spin_pid=""\nprog_cursor_hidden=0\nprog_tick=""\nprog_label_file=""\n'
+        printf 'prog_spin_pid=""\nprog_spin_owner=""\nprog_cursor_hidden=0\nprog_cursor_owner=""\nprog_tick=""\nprog_label_file=""\nprog_step_t=0\n'
         cat "$scratch/libs/codeo-a.sh" "$scratch/libs/codeo-b.sh"
     } >"$scratch/libs/codeo.sh"
 
@@ -62,7 +62,7 @@ prepare_libs() {
     } >"$scratch/libs/pool.sh"
 
     {
-        printf 'cap_spin_pid=""\ncap_cursor_hidden=0\ncap_tick=""\ncap_step_t=0\ncap_step_lbl=""\ncap_file=""\n'
+        printf 'cap_spin_pid=""\ncap_spin_owner=""\ncap_cursor_hidden=0\ncap_cursor_owner=""\ncap_tick=""\ncap_step_t=0\ncap_step_lbl=""\ncap_file=""\n'
         extract_funcs "$repo/.devcontainer/codeo-container.sh" '^cap_fmt_secs\(\)' '^# cap_step_settle '
     } >"$scratch/libs/container.sh"
 
@@ -76,7 +76,7 @@ prepare_libs() {
 
     {
         printf 'source "%s/lib/ui.sh"\n' "$repo"
-        printf 'gate_prog_spin_pid=""\ngate_run_file=""\ngate_run_pid=$$\ngate_run_started=""\n'
+        printf 'gate_prog_spin_pid=""\ngate_prog_spin_owner=""\ngate_run_file=""\ngate_run_pid=$$\ngate_run_started=""\n'
         printf 'gate_run_write() { :; }\n'
         printf 'gate_prog_is_tty() { ui_is_tty; }\n'
         printf 'gate_prog_use_color() { ui_use_color; }\n'
@@ -334,6 +334,79 @@ t_lib_ui_comment_not_limited_to_bash_5_2() {
         fail "lib/ui.sh comment should note multiple Bash versions (e.g., 4.4, 5.2, 5.3)"
 }
 
+# run_subshell_owner_check <name> <lib> <pid_var> <start_call> <stop_fn> <extra_init>:
+# Verify that calling <stop_fn> and <start_call> inside both a command substitution and a subshell leaves the
+# parent shell's active spinner alive, emits zero 'Killed' job-control output, and lets the parent stop cleanly.
+run_subshell_owner_check() {
+    local name=$1 lib=$2 pid_var=$3 start_call=$4 stop_fn=$5 extra_init=$6
+    local d="$scratch/subshell-$name"
+    mkdir -p "$d"
+    cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$lib"
+$extra_init
+$start_call
+parent_pid=\$$pid_var
+[[ -n "\$parent_pid" ]] || { echo "no parent spinner started" >&2; exit 2; }
+out=\$($stop_fn; $start_call; $stop_fn; printf 'sub-ok')
+[[ "\$out" == "sub-ok" ]] || { echo "unexpected subshell output: \$out" >&2; exit 3; }
+kill -0 "\$parent_pid" 2>/dev/null || { echo "parent spinner died after command substitution" >&2; exit 4; }
+( $stop_fn; $start_call; $stop_fn )
+kill -0 "\$parent_pid" 2>/dev/null || { echo "parent spinner died after subshell" >&2; exit 5; }
+$stop_fn
+! kill -0 "\$parent_pid" 2>/dev/null || { echo "parent spinner survived owning stop" >&2; exit 6; }
+# A subshell with no active parent spinner can still start and stop its own spinner cleanly.
+( $start_call; own_pid=\$$pid_var; [[ -n "\$own_pid" ]] && kill -0 "\$own_pid" 2>/dev/null; $stop_fn; ! kill -0 "\$own_pid" 2>/dev/null )
+: >"$d/done"
+DRV
+    (
+        unset NO_COLOR CODEO_PROGRESS
+        export TERM=xterm-256color
+        "$pty_run" "$d/tty" "$bash_abs $d/driver.sh" </dev/null >/dev/null 2>&1
+    ) || fail "$name: subshell ownership driver exited non-zero: $(cat "$d/tty" 2>/dev/null || true)"
+    [[ -e "$d/done" ]] || fail "$name: subshell ownership driver did not finish: $(cat "$d/tty" 2>/dev/null || true)"
+    ! grep -q 'Killed' "$d/tty" || fail "$name: 'Killed' job-control output on terminal: $(cat "$d/tty")"
+}
+
+t_subshell_does_not_kill_parent_spinner() {
+    local capf="$scratch/cap-subshell.log"
+    : >"$capf"
+    run_subshell_owner_check prog "$scratch/libs/codeo.sh" prog_spin_pid 'prog_spin_start "parent..."' prog_spin_stop ""
+    run_subshell_owner_check ui "$repo/lib/ui.sh" _ui_spin_pid 'ui_spin_start "parent..."' ui_spin_stop ""
+    run_subshell_owner_check inst "$scratch/libs/install.sh" inst_spin_pid 'inst_spin_start "parent..."' inst_spin_stop ""
+    run_subshell_owner_check gate "$scratch/libs/gate.sh" gate_prog_spin_pid 'gate_prog_spin_start "tests" "parent..."' gate_prog_spin_stop ""
+    run_subshell_owner_check pool "$scratch/libs/pool.sh" pool_spin_pid 'pool_spin_start "parent..."' pool_spin_stop ""
+    run_subshell_owner_check cap "$scratch/libs/container.sh" cap_spin_pid 'cap_spin_start "parent..."' cap_spin_stop "cap_file='$capf'"
+}
+
+# Reproduce codeo go [2/7] branch / [6/7] verify: prog_step_start followed by a command substitution calling
+# prog_transient_start / prog_transient_clear (as branches_for does), then prog_step_done.
+t_codeo_go_subshell_transient_settles_cleanly() {
+    local d="$scratch/go-subshell"
+    mkdir -p "$d"
+    cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$scratch/libs/codeo.sh"
+prog_step_start "[2/7] branch" "checking branches for #760..."
+parent_pid=\$prog_spin_pid
+[[ -n "\$parent_pid" ]] || { echo "no step spinner started" >&2; exit 2; }
+out=\$(prog_transient_start "looking up branches..."; prog_transient_clear; printf 'fix/760-example')
+[[ "\$out" == "fix/760-example" ]] || { echo "unexpected branch output: \$out" >&2; exit 3; }
+kill -0 "\$parent_pid" 2>/dev/null || { echo "step spinner died during command substitution" >&2; exit 4; }
+prog_step_done "[2/7] branch" "fix/760-example"
+! kill -0 "\$parent_pid" 2>/dev/null || { echo "step spinner survived prog_step_done" >&2; exit 5; }
+: >"$d/done"
+DRV
+    (
+        unset NO_COLOR CODEO_PROGRESS
+        export TERM=xterm-256color
+        "$pty_run" "$d/tty" "$bash_abs $d/driver.sh" </dev/null >/dev/null 2>&1
+    ) || fail "codeo go subshell driver exited non-zero: $(cat "$d/tty" 2>/dev/null || true)"
+    [[ -e "$d/done" ]] || fail "codeo go subshell driver did not finish: $(cat "$d/tty" 2>/dev/null || true)"
+    ! grep -q 'Killed' "$d/tty" || fail "codeo go subshell emitted 'Killed': $(cat "$d/tty")"
+    grep -qF '[2/7] branch  fix/760-example' "$d/tty" || fail "step did not settle cleanly: $(cat "$d/tty")"
+}
+
 prepare_libs
 
 for fn in \
@@ -344,7 +417,9 @@ for fn in \
     t_spinner_ticks_do_not_busy_loop_when_read_refused \
     t_gate_kill_group_waits_when_read_refused \
     t_all_read_tick_sites_silence_refused_open_and_check_status \
-    t_lib_ui_comment_not_limited_to_bash_5_2; do
+    t_lib_ui_comment_not_limited_to_bash_5_2 \
+    t_subshell_does_not_kill_parent_spinner \
+    t_codeo_go_subshell_transient_settles_cleanly; do
     current=$fn
     "$fn"
 done

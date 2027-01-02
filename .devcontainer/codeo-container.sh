@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 99
+# codeo-template: 100
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -591,7 +591,9 @@ redact_stream() {
 # start script) goes through redact_stream into one temp log, so no credential reaches the disk. cap_exit settles it at exit.
 cap_file=''
 cap_spin_pid=''
+cap_spin_owner=''
 cap_cursor_hidden=0
+cap_cursor_owner=''
 cap_tick=''
 cap_step_t=0
 cap_step_cur=0
@@ -638,11 +640,13 @@ cap_cursor_hide() {
     if cap_spin_color && [[ "$cap_cursor_hidden" == 0 ]]; then
         printf '\033[?25l' >&2 2>/dev/null || true
         cap_cursor_hidden=1
+        cap_cursor_owner=${BASH_SUBSHELL:-0}
     fi
 }
 cap_cursor_show() {
-    if [[ "$cap_cursor_hidden" == 1 ]]; then
+    if [[ "$cap_cursor_hidden" == 1 && "${BASH_SUBSHELL:-0}" == "${cap_cursor_owner:-0}" ]]; then
         cap_cursor_hidden=0
+        cap_cursor_owner=''
         if cap_spin_color; then
             printf '\033[?25h' >&2 2>/dev/null || true
         fi
@@ -651,6 +655,7 @@ cap_cursor_show() {
 # cap_spin_stop: terminate any active spinner cleanly, restore cursor, and erase its transient line on the terminal.
 cap_spin_stop() {
     if [[ -n "$cap_spin_pid" ]]; then
+        [[ "${BASH_SUBSHELL:-0}" == "${cap_spin_owner:-0}" ]] || return 0
         local child
         kill -STOP "$cap_spin_pid" 2>/dev/null || true
         if command -v pgrep >/dev/null 2>&1; then
@@ -661,6 +666,7 @@ cap_spin_stop() {
         kill -KILL "$cap_spin_pid" 2>/dev/null || true
         wait "$cap_spin_pid" 2>/dev/null || true
         cap_spin_pid=''
+        cap_spin_owner=''
         if cap_spin_tty; then
             if cap_spin_color; then
                 cap_cursor_show
@@ -676,6 +682,9 @@ cap_spin_stop() {
 # stderr; emits plain line on non-TTY only when CODEO_PROGRESS=1; silent when CODEO_VERBOSE is on or CODEO_PROGRESS=0.
 cap_spin_start() {
     local label=$1 tick use_utf8=0 use_color=0
+    if [[ -n "$cap_spin_pid" && "${BASH_SUBSHELL:-0}" != "${cap_spin_owner:-0}" ]]; then
+        return 0
+    fi
     cap_spin_stop
     cap_step_t=$SECONDS
     cap_step_lbl=$label
@@ -732,6 +741,7 @@ cap_spin_start() {
         done
     ) </dev/null &
     cap_spin_pid=$!
+    cap_spin_owner=${BASH_SUBSHELL:-0}
 }
 # cap_step_settle <pass|fail> [<label>]: settle the active step on TTY (or non-TTY when CODEO_PROGRESS=1).
 cap_step_settle() {
