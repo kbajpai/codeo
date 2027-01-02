@@ -1672,3 +1672,10 @@
 | `scan:747` | every item decided | scanned | 2026-12-31 |
 | `scan:749` | every item decided | scanned | 2026-12-31 |
 | `scan:750` | every item decided | scanned | 2026-12-31 |
+| `issue:760` | fix(ui): subshells inherit spinner PID and SIGKILL the parent's spinner | ready | 2027-01-02 |
+| `issue:761` | fix(go): home_pick misses legacy owner-slug home containers and go fallback reports host: local | ready | 2027-01-02 |
+| `issue:763` | fix(install): single-engine agy install leaks an orphaned spinner after install.sh exits | ready | 2027-01-02 |
+| `issue:765` | feat(doctor): add host readiness checks (plugin install, host tools, local signing, CLI freshness) and codeo doctor CLI command | ready | 2027-01-02 |
+| `issue:766` | feat(meta): improve host/agy diagnostics (auth, uptime, CLI, signing, banner, sandbox) and add codeo meta CLI command | ready | 2027-01-02 |
+| `issue:768` | fix(update): codeo update stops silently when gh cannot answer, and the #757 leftovers | ready | 2027-01-02 |
+| `issue:770` | fix(agy): make init overlay engine-aware and update issue-start.md for agy and Claude-only --sandbox | ready | 2027-01-02 |
