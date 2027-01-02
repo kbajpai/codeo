@@ -45,6 +45,11 @@ for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; d
     grep -qF -- '-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.' "$f" || fail "$f lacks the existing-container wording"
     ! grep -qF -- 'is refused this way' "$f" || fail "$f still says refused this way"
 done
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    for needle in 'in `agy` mode start `agy` and sign in' 'in `agy` mode omit the Docker Sandboxes (`--sandbox`) route' 'start `claude` there in `claude` mode, or `agy` there in `agy` mode' '`claude` mode only — omit in `agy` mode'; do
+        grep -qF -- "$needle" "$f" || fail "$f lacks the engine-aware needle: $needle"
+    done
+done
 for needle in 'home-launch.sh start <N> <branch>' 'exit 3' 'claude auth login' 'Attach to Running Container'; do
     [[ "$out" == *"$needle"* ]] || fail "overlay output lacks: $needle"
 done

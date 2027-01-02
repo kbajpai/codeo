@@ -28,8 +28,8 @@ the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <bran
 - *exit 0:* the container `@CODENAME@-<owner>-<N>` is running on the host (the owner part of the name is the host's recorded login) with its lock taken (the service has printed
   `lock: took the lock for #<N> on <branch>`). Say so and print no manual command. Print the two steps left:
   attach VS Code to it (Dev Containers: Attach to Running Container…, `@CODENAME@-<owner>-<N>`, folder
-  `/workspaces/@CODENAME@-<N>`), and run `claude auth login` once in its terminal (the new container starts
-  signed out), then `/codeo:plan` there. The host that holds the container is the one named in the
+  `/workspaces/@CODENAME@-<N>`), and sign in once in its terminal (the new container starts signed out — in
+  `claude` mode run `claude auth login`; in `agy` mode start `agy` and sign in), then `/codeo:plan` there. The host that holds the container is the one named in the
   `home-launch: started on <name>` line; relay that line, and relay each `home-launch: skipped <name>: did not answer`,
   `home-launch: skipped <name>: docker did not answer` or `home-launch: skipped <name>: refused` line that came before it. When that host is not the machine the home container runs on, the VS Code step
   starts by connecting to that host first (Remote-SSH).
@@ -39,7 +39,7 @@ the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <bran
 - *any other exit status, or the script missing:* treat it as exit 3 and say what was printed.
 
 Whenever the service did not start the container, `plan` run here still stops, so
-print the ways to open it, with the number and branch filled in:
+print the ways to open it that apply to the active engine (`claude` or `agy`), with the number and branch filled in. Tailor the launch/sign-in CLI to the active engine; in `agy` mode omit the Docker Sandboxes (`--sandbox`) route below because `codeo issue --sandbox` supports Claude only (`agy` uses `--container`), while in `claude` mode print all three routes:
 
 - *In VS Code:* run Dev Containers: Clone Repository in Named Container Volume… (the
   unnamed variant never asks for a name), then give the repository URL with the branch in it,
@@ -48,8 +48,8 @@ print the ways to open it, with the number and branch filled in:
   container, image and volume are not recorded.
 - *From a command line:* on the host, not inside this container, in a terminal, run
   `codeo issue <N> <branch> --container` (the `codeo` command keeps `codeo-container.sh` in its own home directory, so no clone of the project is needed on the host, and the script needs only Docker). From a host clone of the project, `bash .devcontainer/codeo-container.sh issue <N> <branch>` does the same. If `@CODENAME@-<owner>-<N>` exists (a stash being resumed), remove it first with `codeo rm <N>`, once `git status` in it shows nothing unpushed, or the command refuses. Then
-  `codeo shell <N>` (from a host clone, `bash .devcontainer/codeo-container.sh shell <N>`) opens a shell in `@CODENAME@-<owner>-<N>`; start `claude` there.
-- *In a Docker Sandboxes sandbox:* on the host, the simplest is `codeo issue <N> <branch> --sandbox`, then `codeo open <N>` (VS Code) or `codeo shell <N>`: the `codeo` command keeps `codeo-sandbox.sh` (downloaded from `.sbx/codeo-sandbox.sh` on `@BASE_BRANCH@`) and the `@CODENAME@-<N>` clone in its home directory. Without it, put `codeo-sandbox.sh` in a folder outside the project clone, because the script makes the `@CODENAME@-<N>` clone in the folder it runs from, and run `bash codeo-sandbox.sh issue <N> <branch>`, then `bash codeo-sandbox.sh open <N>` or `bash codeo-sandbox.sh shell <N>` there. A sandbox is ended with `codeo rm <N>` (which runs `bash codeo-sandbox.sh end <N>` in that folder), not with `docker rm`.
+  `codeo shell <N>` (from a host clone, `bash .devcontainer/codeo-container.sh shell <N>`) opens a shell in `@CODENAME@-<owner>-<N>`; start `claude` there in `claude` mode, or `agy` there in `agy` mode.
+- *In a Docker Sandboxes sandbox (`claude` mode only — omit in `agy` mode):* on the host, the simplest is `codeo issue <N> <branch> --sandbox`, then `codeo open <N>` (VS Code) or `codeo shell <N>`: the `codeo` command keeps `codeo-sandbox.sh` (downloaded from `.sbx/codeo-sandbox.sh` on `@BASE_BRANCH@`) and the `@CODENAME@-<N>` clone in its home directory. Without it, put `codeo-sandbox.sh` in a folder outside the project clone, because the script makes the `@CODENAME@-<N>` clone in the folder it runs from, and run `bash codeo-sandbox.sh issue <N> <branch>`, then `bash codeo-sandbox.sh open <N>` or `bash codeo-sandbox.sh shell <N>` there. A sandbox is ended with `codeo rm <N>` (which runs `bash codeo-sandbox.sh end <N>` in that folder), not with `docker rm`.
 
 Whichever route, when the container has started its start script prints
 `lock: took the lock for #<N> on <branch>`; then run `/codeo:plan` there. If the start script
