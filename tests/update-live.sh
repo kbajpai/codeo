@@ -26,12 +26,16 @@
 # PATH, then in the install directories, as upd_remote finds it; afterwards it must be the controller's release. A
 # failing worker does not stop the others.
 # From the first step back until a plain `codeo update` succeeds, any exit (Ctrl-C, SIGTERM and SIGHUP included)
-# restores the workers with `codeo update`, then reads every version again; it says "restored" only when each
-# reports the controller's release, else the log names the workers and gives the command. The restore runs in a
-# process group of its own: a further Ctrl-C, SIGTERM or SIGHUP is logged and the run waits for it.
-# A step back that was cut off may go on running on its worker. So before a restore, and before the plain update
-# when a step back failed, the run waits, at most 300 s, until `pgrep -f` finds no `update --version <tag>` on
-# any worker. A worker still busy, or that cannot be probed, is a FAIL and is not restored.
+# restores the workers with `codeo update` (or `codeo update --host <worker>` for each settled worker when any worker
+# is unsettled), verifies with `codeo update --check`, then reads every version again; it says "restored" only when
+# every worker is settled, printed no failed-step notes, passed `--check`, and reports the controller's release, else
+# the log names the workers and gives the command. The restore runs in a process group of its own: a further Ctrl-C,
+# SIGTERM or SIGHUP is logged and the run waits for it. Note that a SIGTERM sent to this script alone (rather than
+# its process group) waits for the current `codeo` call to finish before running the restore.
+# A step back that was cut off or failed after connecting may go on running on its worker (one that never connected
+# cannot). So before a restore, and before the plain update when such a step back failed, the run waits, at most
+# 300 s total, until `pgrep -f` finds no `update --version <tag>` on any such worker. A worker still busy, or that
+# cannot be probed, is a FAIL and is not sent `codeo update` (other workers are still restored via `--host`).
 # The command is also logged before the step back, for a run killed outright, and after a failed final check.
 # The log names the Bash codeo runs with and the time limit codeo keeps on a worker call.
 #
@@ -232,22 +236,26 @@ version=""
 # as cmd_update does.
 trap '' PIPE
 
-# say <line>: append to the log, then print; a lost terminal never stops the run or the restore.
+# say <line>: append to the log, then print; a lost terminal or full log never stops the run or the restore.
 say() {
-    printf '%s\n' "$1" >>"$log"
+    printf '%s\n' "$1" >>"$log" 2>/dev/null || true
     printf '%s\n' "$1" 2>/dev/null || true
 }
 pass() { say "ok $1"; passes=$((passes + 1)); }
 fail() { say "FAIL $1: $2"; fails=$((fails + 1)); }
 
 # run <args...>: run codeo, its stdout and stderr logged as they come, then its exit status; sets rc.
+# Preserves the caller's errexit state so a restore running under set +e never re-enables set -e.
 run() {
+    local had_e=0
+    [[ $- != *e* ]] || had_e=1
     say ""
     say "\$ codeo $*"
     set +e
-    codeo_cmd "$@" </dev/null 2>&1 | tee -a "$log"
+    : >"$scratch/last.out" 2>/dev/null || true
+    codeo_cmd "$@" </dev/null 2>&1 | tee -a -- "$scratch/last.out" "$log"
     rc=${PIPESTATUS[0]}
-    set -e
+    ((had_e == 0)) || set -e
     say "exit status: $rc"
 }
 
@@ -282,13 +290,13 @@ drain_limit=300
 drain_step=5
 ssh_pid=""
 
-# worker_ssh <user> <address> <port> <command> [<path>]: run a command that changes nothing on a worker, set ssh_out to
-# what it printed and return ssh's status, or 124 past read_limit. There "$c" is the first codeo file on <path>, the
-# login PATH and the install directories (exiting 127 when absent), and the install directories are first on PATH. The
-# ssh options and the words sent before <command> are those of upd_remote in .devcontainer/codeo. <command> must hold
-# no single quote.
+# worker_ssh <user> <address> <port> <command> [<path>] [<limit>]: run a command that changes nothing on a worker,
+# set ssh_out to what it printed and return ssh's status, or 124 past <limit> (default read_limit). There "$c" is
+# the first codeo file on <path>, the login PATH and the install directories (exiting 127 when absent), and the
+# install directories are first on PATH. The ssh options and the words sent before <command> are those of
+# upd_remote in .devcontainer/codeo. <command> must hold no single quote.
 worker_ssh() {
-    local st=0 began=$SECONDS late=0 body=$4
+    local st=0 began=$SECONDS late=0 body=$4 lim=${6:-$read_limit}
     [[ "$body" != *'"$c"'* ]] || body="if [ -n \"\$c\" ]; then $body; else (exit 127); fi"
     ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
@@ -296,7 +304,7 @@ worker_ssh() {
         </dev/null >"$scratch/ssh.out" 2>&1 &
     ssh_pid=$!
     while kill -0 "$ssh_pid" 2>/dev/null; do
-        if ((SECONDS - began >= read_limit)); then
+        if ((SECONDS - began >= lim)); then
             late=1
             kill "$ssh_pid" 2>/dev/null || true
             sleep 1
@@ -312,21 +320,45 @@ worker_ssh() {
 }
 
 # settle: killing the ssh of a step back does not stop the update on its worker, which could then finish after a
-# restore and undo it. Wait until no worker still runs `update --version <from>`, at most drain_limit seconds. Sets
-# unsettled to the workers not shown to be idle (each a FAIL line), with a leading space before each name.
+# restore and undo it. Wait until no worker that may still be running a step back (maybe_busy + current_step_worker)
+# still runs `update --version <from>`, at most drain_limit seconds total. Appends workers not shown to be idle to
+# unsettled (each a FAIL line), with a leading space before each name.
 unsettled=""
+unsettled_reported=0
+maybe_busy=""
+current_step_worker=""
+add_maybe_busy() {
+    [[ " $maybe_busy " == *" $1 "* ]] || maybe_busy="$maybe_busy $1"
+}
 settle() {
-    local began=$SECONDS name user addr port pending="$workers" left entry="" st
+    local began=$SECONDS name user addr port pending="" left entry="" st rem lim candidates
+    candidates=" $maybe_busy $current_step_worker "
+    while read -r name user addr port; do
+        [[ "$candidates" == *" $name "* ]] || continue
+        [[ " $unsettled " != *" $name "* ]] || continue
+        pending="$pending$name $user $addr $port"$'\n'
+    done <<<"$workers"
+    pending=${pending%$'\n'}
+    maybe_busy=""
+    current_step_worker=""
+    [[ -n "$pending" ]] || return 0
     # [u] and [.] match themselves, and keep the pattern from matching the shell that carries it.
     local probe="pgrep -f \"[u]pdate --version ${from//./[.]}\" >/dev/null 2>&1; echo update-live-probe=\$?"
-    unsettled=""
     say ""
     say "waiting until no worker still runs the step back to $from"
     while :; do
         left=""
-        while read -r -u 4 name user addr port; do
+        while read -r -u 4 name user addr port prev_entry; do
+            rem=$((drain_limit - (SECONDS - began)))
+            if ((rem <= 0)); then
+                entry=${prev_entry:-"still not probed within ${drain_limit}s"}
+                left="$left$name $user $addr $port $entry"$'\n'
+                continue
+            fi
+            lim=$read_limit
+            ((rem >= lim)) || lim=$rem
             st=0
-            worker_ssh "$user" "$addr" "$port" "$probe" || st=$?
+            worker_ssh "$user" "$addr" "$port" "$probe" "" "$lim" || st=$?
             case $'\n'"$ssh_out"$'\n' in
                 *$'\n'update-live-probe=1$'\n'*) continue ;;
                 *$'\n'update-live-probe=0$'\n'*) entry="still runs update --version $from" ;;
@@ -336,16 +368,12 @@ settle() {
         done 4<<<"$pending"
         [[ -n "$left" ]] || return 0
         ((SECONDS - began < drain_limit)) || break
-        pending=""
-        while read -r name user addr port _; do
-            pending="$pending$name $user $addr $port"$'\n'
-        done <<<"${left%$'\n'}"
-        pending=${pending%$'\n'}
+        pending=${left%$'\n'}
         sleep "$drain_step"
     done
     while read -r name user addr port entry; do
         fail "worker $name" "$entry"
-        unsettled="$unsettled $name"
+        [[ " $unsettled " == *" $name "* ]] || unsettled="$unsettled $name"
     done <<<"${left%$'\n'}"
 }
 
@@ -421,23 +449,26 @@ absolute() {
 }
 
 # restore_command: the command that brings the workers forward, with the pool it must be run against, its words
-# quoted for a shell and its paths absolute. The --pool serve home is removed when the run ends, so its command
-# makes one again.
+# quoted for a shell and its paths absolute. Preserves CODEO_HOME (even alongside CODEO_SERVE_HOME or --pool) and
+# XDG_DATA_HOME when active. The --pool serve home is removed when the run ends, so its command makes one again.
 restore_command() {
-    local entry entries=""
+    local entry entries="" prefix=""
+    if [[ -n "${CODEO_HOME:-}" ]]; then
+        prefix+="CODEO_HOME=$(printf '%q' "$(absolute "$CODEO_HOME")") "
+    elif [[ ! ( -n "${HOME:-}" && -d "$HOME/codeo" && ! -e "$HOME/codeo/.git" ) && "${XDG_DATA_HOME:-}" == /* ]]; then
+        prefix+="XDG_DATA_HOME=$(printf '%q' "$XDG_DATA_HOME") "
+    fi
     if [[ -n "$pool" ]]; then
         while read -r entry; do entries="$entries $(printf '%q' "$entry")"; done <<<"$workers"
         # shellcheck disable=SC2016  # $d expands where the command is run
-        printf 'd=$(mktemp -d) && echo role=controller >"$d/serve.conf" && printf "%%s\\n"%s >"$d/pool.conf" && CODEO_SERVE_HOME="$d" %q update' \
-            "$entries" "$codeo_run"
+        printf 'd=$(mktemp -d) && echo role=controller >"$d/serve.conf" && printf "%%s\\n"%s >"$d/pool.conf" && %sCODEO_SERVE_HOME="$d" %q update' \
+            "$entries" "$prefix" "$codeo_run"
         return 0
     fi
     if [[ -n "${CODEO_SERVE_HOME:-}" ]]; then
-        printf 'CODEO_SERVE_HOME=%q ' "$(absolute "$CODEO_SERVE_HOME")"
-    elif [[ -n "${CODEO_HOME:-}" ]]; then
-        printf 'CODEO_HOME=%q ' "$(absolute "$CODEO_HOME")"
+        prefix+="CODEO_SERVE_HOME=$(printf '%q' "$(absolute "$CODEO_SERVE_HOME")") "
     fi
-    printf '%q update' "$codeo_run"
+    printf '%s%q update' "$prefix" "$codeo_run"
 }
 
 # controller_release: set controller_out to what the controller's codeo --version prints and expected to the
@@ -447,21 +478,54 @@ controller_release() {
     expected=$(version_of "$controller_out")
 }
 
-# restore: bring the workers forward, and say restored only when every worker is seen to run the controller's
-# release with no step back left running on it.
+# restore: bring the settled workers forward (never sending codeo update to an unsettled worker), verify via
+# --check and worker notes, and say restored only when every worker is settled, printed no failed-step note,
+# passed --check, and reports the controller's release.
 restore() {
-    local update_rc name left=""
+    local update_rc=0 check_rc=0 name left="" note_workers="" noted_w
     say ""
     say "restoring the workers; if this does not finish, run: $(restore_command)"
     settle
-    run update
-    update_rc=$rc
+    if [[ -z "$unsettled" ]]; then
+        run update
+        update_rc=$rc
+        while IFS= read -r noted_w; do
+            [[ -n "$noted_w" ]] || continue
+            [[ " $note_workers " == *" $noted_w "* ]] || note_workers="$note_workers $noted_w"
+        done < <(LC_ALL=C sed -n 's/^  \([a-z][a-z0-9-]*\): codeo: .*/\1/p' "$scratch/last.out" 2>/dev/null || true)
+        if ((update_rc == 0)); then
+            run update --check
+            check_rc=$rc
+        fi
+    else
+        while read -r -u 3 name _; do
+            [[ " $unsettled " != *" $name "* ]] || continue
+            run update --host "$name"
+            if ((rc != 0)); then
+                update_rc=1
+            else
+                while IFS= read -r noted_w; do
+                    [[ -n "$noted_w" ]] || continue
+                    [[ " $note_workers " == *" $noted_w "* ]] || note_workers="$note_workers $noted_w"
+                done < <(LC_ALL=C sed -n 's/^  \([a-z][a-z0-9-]*\): codeo: .*/\1/p' "$scratch/last.out" 2>/dev/null || true)
+                run update --check --host "$name"
+                ((rc == 0)) || check_rc=1
+            fi
+        done 3<<<"$workers"
+    fi
+    for noted_w in $note_workers; do
+        fail "worker $noted_w restore" "worker reported a failed update step"
+    done
+    if ((update_rc == 0 && check_rc != 0)); then
+        fail "restore check" "codeo update --check exited $check_rc after restore"
+    fi
     controller_release
-    worker_versions restored "$expected"
+    worker_versions "after restore" "$expected"
     while read -r name _; do
-        [[ " $unsettled $wrong " != *" $name "* ]] || left="$left $name"
+        [[ " $unsettled $wrong $note_workers " != *" $name "* ]] || left="$left $name"
     done <<<"$workers"
-    if ((update_rc == 0)) && [[ -z "$left" && -n "$expected" ]]; then
+    [[ -z "$unsettled" ]] || unsettled_reported=1
+    if ((update_rc == 0 && check_rc == 0)) && [[ -z "$left" && -n "$expected" ]]; then
         say "restored: codeo update succeeded and every worker reports $expected"
     elif [[ -n "$left" ]]; then
         fail "restore" "restore failed; not restored:$left; workers may still be on $from; run: $(restore_command)"
@@ -471,13 +535,17 @@ restore() {
 }
 
 # shellcheck disable=SC2329  # called from finish
-# conclude <status>: restore the workers when a plain update has not succeeded yet, remove the temporary files,
-# print the summary and exit.
+# conclude <status>: restore the workers when a plain update has not succeeded yet, report any unsettled workers
+# not yet reported, remove the temporary files, print the summary and exit.
 conclude() {
     local status=$1
     if ((restore_needed)); then
         restore_needed=0
         restore
+    fi
+    if [[ -n "$unsettled" ]] && ((unsettled_reported == 0)); then
+        unsettled_reported=1
+        fail "restore" "a step back may still finish and undo the update; not restored:$unsettled; run it once no update --version $from is left there; run: $(restore_command)"
     fi
     remove_scratch
     say ""
@@ -574,16 +642,34 @@ restore_needed=1
 # The worker list is read on fd 3 so that nothing run inside the loop can consume it.
 step_failed=0
 while read -r -u 3 name _; do
+    current_step_worker=$name
     check "update --host $name --version $from" 0 update --host "$name" --version "$from"
-    ((rc == 0)) || step_failed=1
+    current_step_worker=""
+    if ((rc != 0)); then
+        step_failed=1
+        # A step back that never connected cannot still be running on the worker.
+        if ! grep -qFx -- "$name: failed: could not connect" "$scratch/last.out" 2>/dev/null; then
+            add_maybe_busy "$name"
+        fi
+    fi
 done 3<<<"$workers"
-# A step back that failed, timed out or lost its connection may still be running on its worker.
+# A step back that failed after connecting, timed out or lost its connection may still be running on its worker.
 ((step_failed == 0)) || settle
 worker_versions "stepped back" "${from#v}"
 
 check "update --check before the update" 100 update --check
-check "update" 0 update
-if [[ "$rc" -eq 0 ]]; then restore_needed=0; fi
+if [[ -z "$unsettled" ]]; then
+    check "update" 0 update
+    if [[ "$rc" -eq 0 ]]; then restore_needed=0; fi
+else
+    settled_ok=1
+    while read -r -u 3 name _; do
+        [[ " $unsettled " != *" $name "* ]] || continue
+        check "update --host $name" 0 update --host "$name"
+        ((rc == 0)) || settled_ok=0
+    done 3<<<"$workers"
+    if ((settled_ok)); then restore_needed=0; fi
+fi
 
 after_fails=$fails
 controller_release
@@ -596,6 +682,7 @@ worker_versions after "$expected"
 
 check "update --check after the update" 0 update --check
 if [[ -n "$unsettled" ]]; then
+    unsettled_reported=1
     fail "restore" "a step back may still finish and undo the update; not restored:$unsettled; run it once no update --version $from is left there; run: $(restore_command)"
 fi
 if ((fails > after_fails)); then
