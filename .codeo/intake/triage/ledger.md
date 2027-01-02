@@ -1681,8 +1681,49 @@
 | `issue:770` | fix(agy): make init overlay engine-aware and update issue-start.md for agy and Claude-only --sandbox | ready | 2027-01-02 |
 | `implement:758:cleanup-failure-ends-exit-trap` | A failing removal ends codeo update's EXIT trap early | filed #772 | 2027-01-02 |
 | `qc:758:F2-F7-leftovers` | #758 non-blocking QC leftovers F2 and F4 to F7 | dismissed — engineer's pick in the conversation | 2027-01-02 |
-| `implement:758:spike-F29-container-failure` | agy spike fixtures case F29 failed in the #758 container, passes in home | deferred | 2027-01-02 |
+| `implement:758:spike-F29-container-failure` | Test fails because of the host, the caller's environment or load | filed #786 | 2027-01-02 |
 | `qc:759:F12-F24-leftovers` | #759 non-blocking leftovers in tests/update-live.sh | filed #773 | 2027-01-02 |
 | `issue:772` | Filed 2027-01-02 from triage | ready | 2027-01-02 |
 | `issue:773` | Filed 2027-01-02 from triage | ready | 2027-01-02 |
 | `scan:759` | every item decided | scanned | 2027-01-02 |
+| `implement:757:behind-hint-ignores-path` | A pool worker's codeo reached through path= is handled inconsistently | filed #785 | 2027-01-02 |
+| `implement:757:pool-scripts-no-install-dirs` | A pool worker's codeo reached through path= is handled inconsistently | filed #785 | 2027-01-02 |
+| `implement:757:drift-check-path-only-codeo` | A pool worker's codeo reached through path= is handled inconsistently | filed #785 | 2027-01-02 |
+| `implement:757:agy-spike-f29-flake` | Test fails because of the host, the caller's environment or load | filed #786 | 2027-01-02 |
+| `implement:763:quiet-prompt-flake` | Test fails because of the host, the caller's environment or load | filed #786 | 2027-01-02 |
+| `qc:768:pool-scheduling-agy-only` | Test fails because of the host, the caller's environment or load | filed #786 | 2027-01-02 |
+| `qc:768:test-times-env-leak` | Test fails because of the host, the caller's environment or load | filed #786 | 2027-01-02 |
+| `qc:769:update3-missed-signal-flake` | Test fails because of the host, the caller's environment or load | filed #786 | 2027-01-02 |
+| `qc:772:wsl-600s-timeouts` | Test fails because of the host, the caller's environment or load | filed #786 | 2027-01-02 |
+| `qc:765:tools-token-scan` | codeo doctor and meta can report the wrong thing | filed #787 | 2027-01-02 |
+| `qc:765:codeo-cli-version-parse` | codeo doctor and meta can report the wrong thing | filed #787 | 2027-01-02 |
+| `qc:765:relative-codeo-root` | codeo doctor and meta can report the wrong thing | filed #787 | 2027-01-02 |
+| `qc:766:antigravity-detection-narrow` | codeo doctor and meta can report the wrong thing | filed #787 | 2027-01-02 |
+| `qc:766:sed-and-host-mode-fallbacks` | codeo doctor and meta can report the wrong thing | filed #787 | 2027-01-02 |
+| `qc:760:F1` | Release watcher has no subshell-owner guard | filed #788 | 2027-01-02 |
+| `qc:773:F6` | #773 leftovers in the live pool update script | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `implement:773:no-live-pool-run` | #773 leftovers in the live pool update script | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `implement:770:agy-sandbox-support` | Docker Sandboxes have no agy support | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `implement:757:quiet-check-tests` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:760:F2-F4-test-polish` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:761:home-pick-comment` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:763:minor-notes` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:765:doc-test-polish` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:766:synopsis-test-polish` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:768:F1-F4` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:772:F1-F4` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `implement:772:other-exit-traps` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `qc:773:F7-F10` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `implement:773:759-plan-wording` | Minor test, comment and doc polish | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `scan:757` | every item decided | scanned | 2027-01-02 |
+| `scan:758` | every item decided | scanned | 2027-01-02 |
+| `scan:760` | every item decided | scanned | 2027-01-02 |
+| `scan:761` | every item decided | scanned | 2027-01-02 |
+| `scan:763` | every item decided | scanned | 2027-01-02 |
+| `scan:765` | every item decided | scanned | 2027-01-02 |
+| `scan:766` | every item decided | scanned | 2027-01-02 |
+| `scan:768` | every item decided | scanned | 2027-01-02 |
+| `scan:769` | every item decided | scanned | 2027-01-02 |
+| `scan:770` | every item decided | scanned | 2027-01-02 |
+| `scan:772` | every item decided | scanned | 2027-01-02 |
+| `scan:773` | every item decided | scanned | 2027-01-02 |
