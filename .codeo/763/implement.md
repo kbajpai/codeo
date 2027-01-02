@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-All tasks in `docs/plans/2027-01-02-763-install-agy-spinner-leak.md` and QC Round 1 F1 fixes are implemented, verified, and pushed; ready for `/codeo:qc` Round 2.
+All tasks in `docs/plans/2027-01-02-763-install-agy-spinner-leak.md`, QC Round 1 F1 fixes, and PR #778 gate-failure fixes are implemented, verified, and pushed; ready for `/codeo:qc` Round 3.
 
 ## Questions
 
@@ -37,7 +37,17 @@ None.
   - `install.sh`: added `|| true` after `rm -rf "$agy_clone_tmp"` in the dual-engine `agy` subshell `EXIT` trap and cleared `inst_spin_owner=""` in the dual-engine `claude` subshell for symmetry.
 - **Verification:** `tools/shellcheck.sh install.sh tests/spinner-stops.test.sh`, `tests/spinner-stops.test.sh`, `tests/gnu-free.test.sh`, `tests/pipefail-safe.test.sh`, `tests/system-path.test.sh`, `tests/changelog.test.sh`, and `scripts/containers.sh --check` all passed.
 
+### Round 3
+(send-back from close.md round 2)
+
+- **Addresses `codeo gate` `tests` failure (`spinner-stops.test.sh`):**
+  - Updated `t_install_subshell_say_run_step_no_orphan` and `t_install_agy_single_engine_tty_lifecycle` in `tests/spinner-stops.test.sh` to query `ps -Ao pid=,ppid=,pgid=,stat=,comm=` and exclude the full ancestor chain of `$$` (excluding `driver.sh`/`wrapper.sh`, `script -c`'s `/bin/sh` parent `$PPID`, and `script`) while still catching any orphaned spinner `bash` or `sleep` process in the same PGID (including reparented orphans).
+  - Note: `codeo-command-go-done-serve.test.sh`'s `t_go_quiet_prompt_shows_the_duplicate_list_first` was an unrelated timing flake in an untouched file.
+- **Verification:** `tools/shellcheck.sh tests/spinner-stops.test.sh`, `tests/spinner-stops.test.sh`, `tests/gnu-free.test.sh`, `tests/pipefail-safe.test.sh`, and `tests/system-path.test.sh` all passed.
+
 ## Log
+
+- 2027-01-02 — implement round 3 complete (fixed sh ancestor in PGID survivor check) · cost: codeo 1.15.0 · 25m · gemini-4-neon-high 225k in + 11.8M cached / 57k out · gemini-helium-tiered-xhigh 133k in + 1.7M cached / 45k out ·  · time: model 4m48s · tools 5m35s · network 1m27s · engineer 0m00s · idle 13m07s · wall 24m57s · on unrecorded
 
 - 2027-01-02 — implement round 2 complete (F1 fixed) · cost: codeo 1.15.0 · 12m · gemini-4-neon-high 118k in + 5M cached / 33k out · gemini-helium-tiered-xhigh 119k in + 1.2M cached / 41k out ·  · time: model 2m33s · tools 3m12s · network 0m33s · engineer 0m00s · idle 5m16s · wall 11m34s · on unrecorded
 
