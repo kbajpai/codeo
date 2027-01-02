@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.16.0 — 2027-01-02
+
+Config schema: 1 (unchanged)
+Shared state: none
+Safe to bump mid-workflow: yes
+
+- A pool update counts a worker updated only after its `codeo` reports the requested release, shows the worker's failed steps (home checkout sync, completion, man page, host plugin) on the controller under `-q` too, and finds the worker's `codeo` in the `path=` directories of its `serve.conf` and then on its login `PATH` (#757).
+- `codeo update --check` no longer refreshes git's index in the home checkout or in a running home container's checkout (#758).
+- `codeo update`: an error from cleanup after Ctrl-C or TERM is now printed on stderr instead of being discarded (#758).
+- Added `tests/update-live.sh`, a live run of `codeo update` across a real host pool that records one log and restores the workers if it is cut short; `--pool` runs it from a temporary controller that leaves the real `serve.conf` and `pool.conf` alone (the plain update still updates that host), and `--no-timeout` runs `codeo` without `timeout` and `gtimeout` (#759).
+- Track owning `$BASH_SUBSHELL` depth across all six spinner helpers (`codeo`, `lib/ui.sh`, `install.sh`, `scripts/gate.sh`, `codeo-pool.sh`, `codeo-container.sh`) so subshells and command substitutions never `SIGKILL` or overwrite a parent shell's active spinner or emit `Killed` job-control output on stderr (#760).
+- Fix `codeo go` / `home_pick` to recognize caller-owned legacy owner-slug home containers (`<codename>-<owner>-home`) and report the actual pool worker host when falling back through `codeo issue` (#761).
+- Fix single-engine `agy` installs in `install.sh` leaking an orphaned spinner after exit by running `clone_and_install_agy*` in the owning shell with tracked temp-dir cleanup and guarding `say`/`run_step` spinner resume with subshell ownership (#763).
+- `doctor` now warns when `codeo` is not installed in the active engine's plugin directory, validates `.tools` on host checkouts and sandboxes, checks offline local git signing readiness when `required_signatures` is active, checks host `codeo` CLI freshness (`codeo-cli`), and is exposed via `codeo doctor` (including `-p`/`--project`).
+- `meta` now reports active host mode (`claude`/`agy`) and `agy` auth presence, host uptime on Linux and macOS/BSD, host `codeo` CLI version and root `plugin.json` fallback, SSH vs. GPG commit signing, an unambiguous `Host checkout:` banner, restricted terminal sandbox notes, and is exposed via `codeo meta`.
+- Fixed `codeo update` (and `--check`) exiting 1 silently on a host with a running home container when `gh` cannot resolve the caller's login: it now runs the host plugin update and `CODEO_HOME_CLONE` sync, emits a `codeo: note:` for the unsynced home container (also forwarded to a pool controller under `-q`), and exits 0 when nothing else failed (#768).
+- Reported missing or unusable `CODEO_HOME_CLONE` checkouts (absent directory or missing `.devcontainer/scripts/home-sync.sh`) as failed-step notes in `codeo update`, including to a pool controller under `-q` (#768).
+- Fixed pool worker updates to read `serve.conf` `path=` when no `codeo` exists outside `path=`, refuse running a shell function or alias named `codeo` when no `codeo` file exists, and avoid triggering `~/.bash_logout` on a failed worker update (#768).
+- Clarified in `docs/updating.md`, `codeo.1`, and `codeo update --help` that `-q` on a pool controller still prints workers' failed-step notes on stderr and that the update installing a new `codeo` on the controller runs the old code for the workers (#768).
+- `tests/fixtures/agy/spike-capture.sh`: `run_all` now treats a result file as stale only when the start marker is strictly newer than it (`[ "$mark" -nt "$res" ]`), so results written within the same filesystem timestamp tick count as this run's result (#769).
+- Make `init` overlay hand-off engine-aware (omitting `--sandbox` and naming `agy` in `agy` mode) and update `lib/issue-start.md` for dual-engine wording and Claude-only `--sandbox` (#770).
+- Fix `codeo update`'s exit cleanup (`upd_cleanup`) so a failing removal does not abort subsequent removals or overwrite the run's exit status (preserving `0`, `130`, `143`, and non-zero failure codes while keeping removal errors on stderr) (#772).
+- Fix `tests/update-live.sh` so busy or unprobeable workers are excluded from `codeo update` during restore while settled workers are restored via `--host`, verify post-restore state against failed host plugin updates (F13), and resolve the remaining #759 leftovers (F15, F17–F24) (#773).
+
 ## v1.15.0 — 2026-12-31
 
 Config schema: 1 (unchanged)
