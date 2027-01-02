@@ -27,7 +27,7 @@
 # failing worker does not stop the others.
 # From the first step back until a plain `codeo update` succeeds, any exit (Ctrl-C, SIGTERM and SIGHUP included)
 # restores the workers with `codeo update` (or `codeo update --host <worker>` for each settled worker when any worker
-# is unsettled), verifies with `codeo update --check`, then reads every version again; it says "restored" only when
+# is unsettled), verifies with `codeo update --check` (or `--check --host <worker>` per settled worker), then reads every version again; it says "restored" only when
 # every worker is settled, printed no failed-step notes, passed `--check`, and reports the controller's release, else
 # the log names the workers and gives the command. The restore runs in a process group of its own: a further Ctrl-C,
 # SIGTERM or SIGHUP is logged and the run waits for it. Note that a SIGTERM sent to this script alone (rather than
@@ -330,17 +330,25 @@ current_step_worker=""
 add_maybe_busy() {
     [[ " $maybe_busy " == *" $1 "* ]] || maybe_busy="$maybe_busy $1"
 }
+remove_maybe_busy() {
+    local out="" w
+    for w in $maybe_busy; do
+        [[ "$w" == "$1" ]] || out="$out $w"
+    done
+    maybe_busy=$out
+}
 settle() {
-    local began=$SECONDS name user addr port pending="" left entry="" st rem lim candidates
-    candidates=" $maybe_busy $current_step_worker "
+    local began=$SECONDS name user addr port pending="" left entry="" prev_entry="" st rem lim
+    if [[ -n "$current_step_worker" ]]; then
+        add_maybe_busy "$current_step_worker"
+        current_step_worker=""
+    fi
     while read -r name user addr port; do
-        [[ "$candidates" == *" $name "* ]] || continue
+        [[ " $maybe_busy " == *" $name "* ]] || continue
         [[ " $unsettled " != *" $name "* ]] || continue
         pending="$pending$name $user $addr $port"$'\n'
     done <<<"$workers"
     pending=${pending%$'\n'}
-    maybe_busy=""
-    current_step_worker=""
     [[ -n "$pending" ]] || return 0
     # [u] and [.] match themselves, and keep the pattern from matching the shell that carries it.
     local probe="pgrep -f \"[u]pdate --version ${from//./[.]}\" >/dev/null 2>&1; echo update-live-probe=\$?"
@@ -360,7 +368,7 @@ settle() {
             st=0
             worker_ssh "$user" "$addr" "$port" "$probe" "" "$lim" || st=$?
             case $'\n'"$ssh_out"$'\n' in
-                *$'\n'update-live-probe=1$'\n'*) continue ;;
+                *$'\n'update-live-probe=1$'\n'*) remove_maybe_busy "$name"; continue ;;
                 *$'\n'update-live-probe=0$'\n'*) entry="still runs update --version $from" ;;
                 *) entry="cannot be probed for a running update (ssh status $st): ${ssh_out//$'\n'/ / }" ;;
             esac
@@ -374,6 +382,7 @@ settle() {
     while read -r name user addr port entry; do
         fail "worker $name" "$entry"
         [[ " $unsettled " == *" $name "* ]] || unsettled="$unsettled $name"
+        remove_maybe_busy "$name"
     done <<<"${left%$'\n'}"
 }
 
@@ -482,7 +491,7 @@ controller_release() {
 # --check and worker notes, and say restored only when every worker is settled, printed no failed-step note,
 # passed --check, and reports the controller's release.
 restore() {
-    local update_rc=0 check_rc=0 name left="" note_workers="" noted_w
+    local update_rc=0 check_rc=0 name left="" note_workers="" check_failed_workers="" noted_w
     say ""
     say "restoring the workers; if this does not finish, run: $(restore_command)"
     settle
@@ -509,20 +518,23 @@ restore() {
                     [[ " $note_workers " == *" $noted_w "* ]] || note_workers="$note_workers $noted_w"
                 done < <(LC_ALL=C sed -n 's/^  \([a-z][a-z0-9-]*\): codeo: .*/\1/p' "$scratch/last.out" 2>/dev/null || true)
                 run update --check --host "$name"
-                ((rc == 0)) || check_rc=1
+                if ((rc != 0)); then
+                    check_rc=1
+                    [[ " $check_failed_workers " == *" $name "* ]] || check_failed_workers="$check_failed_workers $name"
+                fi
             fi
         done 3<<<"$workers"
     fi
     for noted_w in $note_workers; do
         fail "worker $noted_w restore" "worker reported a failed update step"
     done
-    if ((update_rc == 0 && check_rc != 0)); then
+    if ((check_rc != 0)); then
         fail "restore check" "codeo update --check exited $check_rc after restore"
     fi
     controller_release
     worker_versions "after restore" "$expected"
     while read -r name _; do
-        [[ " $unsettled $wrong $note_workers " != *" $name "* ]] || left="$left $name"
+        [[ " $unsettled $wrong $note_workers $check_failed_workers " != *" $name "* ]] || left="$left $name"
     done <<<"$workers"
     [[ -z "$unsettled" ]] || unsettled_reported=1
     if ((update_rc == 0 && check_rc == 0)) && [[ -z "$left" && -n "$expected" ]]; then
@@ -644,7 +656,6 @@ step_failed=0
 while read -r -u 3 name _; do
     current_step_worker=$name
     check "update --host $name --version $from" 0 update --host "$name" --version "$from"
-    current_step_worker=""
     if ((rc != 0)); then
         step_failed=1
         # A step back that never connected cannot still be running on the worker.
@@ -652,6 +663,7 @@ while read -r -u 3 name _; do
             add_maybe_busy "$name"
         fi
     fi
+    current_step_worker=""
 done 3<<<"$workers"
 # A step back that failed after connecting, timed out or lost its connection may still be running on its worker.
 ((step_failed == 0)) || settle

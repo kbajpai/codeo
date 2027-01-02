@@ -79,8 +79,12 @@ fi
 if [[ -n "${STUB_NOTE:-}" && ("$*" == update || "$*" == "update --host $STUB_NOTE") ]]; then
     echo "  $STUB_NOTE: codeo: note: could not update host plugin to v$new: boom" >&2
 fi
+if [[ -n "${STUB_SIGNAL_AFTER:-}" && "$*" == $STUB_SIGNAL_AFTER ]]; then
+    : >"$STUB_DIR/signal_after_ok"
+fi
 if [[ -n "${STUB_FAIL:-}" && "$*" == $STUB_FAIL ]]; then exit 1; fi
-if [[ -n "${STUB_SIGNAL:-}" && "$*" == $STUB_SIGNAL_AT && ! -e "$STUB_DIR/signalled" ]]; then
+if [[ -n "${STUB_SIGNAL:-}" && "$*" == $STUB_SIGNAL_AT && ! -e "$STUB_DIR/signalled" ]] &&
+    [[ -z "${STUB_SIGNAL_AFTER:-}" || -e "$STUB_DIR/signal_after_ok" ]]; then
     : >"$STUB_DIR/signalled"
     if [[ -n "${STUB_SIGNAL_GROUP:-}" ]]; then
         kill -"$STUB_SIGNAL" -- "-$(<"$STUB_DIR/pid")"
@@ -141,6 +145,10 @@ case $last in
     *pgrep*)
         # STUB_REAL_PROBE runs the probe here, against the processes of this machine.
         [[ -z "${STUB_REAL_PROBE:-}" ]] || exec bash -c "$last"
+        if [[ "$w" == "${STUB_SIGNAL_ON_PROBE:-}" && ! -e "$STUB_DIR/probe_signalled" ]]; then
+            : >"$STUB_DIR/probe_signalled"
+            kill -TERM "$(<"$STUB_DIR/pid")"
+        fi
         [[ "$w" != "${STUB_HANG_PROBE:-}" ]] || exec sleep 30
         if [[ "$w" == "${STUB_NOPGREP:-}" ]]; then echo update-live-probe=127
         elif [[ -e "$STUB_DIR/busy.$w" ]]; then echo update-live-probe=0
@@ -816,33 +824,43 @@ t_restore_survives_log_write_failure() {
     want_tmp_empty
 }
 
-# F19: an interrupt after settled workers were updated still logs not restored for an unsettled worker.
+# F19: an interrupt after settled workers were updated (restore_needed=0) still logs not restored via conclude().
 t_interrupt_after_update_still_logs_unsettled() {
     setup lateint spark ubuntu
     quick_limits
     : >"$dir/busy.spark"
-    live 'STUB_FAIL=update --host spark *' STUB_SIGNAL=TERM 'STUB_SIGNAL_AT=update --check' -- --from v1.14.1
-    # Ensure interrupt after update (second --check) also logs not restored: use a dedicated signal on update --host ubuntu.
-    setup lateint2 spark ubuntu
-    quick_limits
-    : >"$dir/busy.spark"
-    live 'STUB_FAIL=update --host spark *' STUB_SIGNAL=TERM 'STUB_SIGNAL_AT=update --host ubuntu' -- --from v1.14.1
+    live 'STUB_FAIL=update --host spark *' 'STUB_SIGNAL_AFTER=update --host ubuntu' \
+        STUB_SIGNAL=TERM 'STUB_SIGNAL_AT=update --check' -- --from v1.14.1
     want_rc 143
+    ! grep -qF 'restoring the workers' <<<"$log" || fail "restore ran even though restore_needed was 0: $log"
     grep -q '^FAIL restore: .*not restored: spark;' <<<"$log" || fail "missing not restored line after interrupt: $log"
 }
 
-# F20: settle respects drain_limit across multiple hanging workers instead of overrunning per worker.
+# F20: settle respects drain_limit across multiple workers when the first hangs instead of overrunning per worker.
 t_settle_respects_drain_limit_with_hanging_workers() {
     setup hangsettle spark ubuntu
     script="$dir/update-live.sh"
     sed -e 's/^drain_limit=.*/drain_limit=2/' -e 's/^drain_step=.*/drain_step=0.2/' -e 's/^read_limit=.*/read_limit=10/' \
         "$repo/tests/update-live.sh" >"$script"
     local began=$SECONDS
-    live STUB_HANG_PROBE=spark 'STUB_FAIL=update --host spark *' 'STUB_FAIL=update --host ubuntu *' \
-        STUB_SIGNAL=TERM 'STUB_SIGNAL_AT=update --host spark *' -- --from v1.14.1
+    live STUB_HANG_PROBE=spark 'STUB_FAIL=update --host *' -- --from v1.14.1
     local elapsed=$((SECONDS - began))
-    ((elapsed < 8)) || fail "settle overran drain_limit=2 (took ${elapsed}s)"
+    ((elapsed < 10)) || fail "settle overran drain_limit=2 (took ${elapsed}s)"
     has 'FAIL worker spark'
+    has 'FAIL worker ubuntu: still not probed within 2s'
+}
+
+# Interrupting during normal-path settle keeps maybe_busy intact so restore's settle still skips the busy worker.
+t_interrupt_during_settle_still_skips_busy_worker() {
+    setup midsettle spark ubuntu
+    quick_limits
+    : >"$dir/busy.spark"
+    live 'STUB_FAIL=update --host spark *' STUB_SIGNAL_ON_PROBE=spark -- --from v1.14.1
+    want_rc 143
+    ! grep -qxF 'codeo update' "$dir/calls" || fail "sent pool-wide update to busy spark: $(<"$dir/calls")"
+    ! grep -qxF 'codeo update --host spark' "$dir/calls" || fail "sent update --host spark to busy spark: $(<"$dir/calls")"
+    grep -qxF 'codeo update --host ubuntu' "$dir/calls" || fail "did not restore settled ubuntu: $(<"$dir/calls")"
+    grep -q '^FAIL restore: .*not restored: spark;' <<<"$log" || fail "missing not restored line: $log"
 }
 
 # F21: first signal sent to the script's process group (as Ctrl-C does) still restores cleanly.
@@ -930,6 +948,7 @@ cases=(
     t_restore_survives_log_write_failure
     t_interrupt_after_update_still_logs_unsettled
     t_settle_respects_drain_limit_with_hanging_workers
+    t_interrupt_during_settle_still_skips_busy_worker
     t_process_group_first_signal_restores
     t_out_starting_with_dash_writes_log_and_stdout
     t_unreachable_step_back_skips_settle
