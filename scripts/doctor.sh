@@ -502,11 +502,11 @@ exec_word() {
     done
 }
 
-# plugin-pin: the installed codeo plugin (else the running tree) must be the release plugin.ref pins, else the
-# project's teammates and container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
-# or SHA is "cannot verify", and no plugin.ref is "not pinned". The version judged is the installed codeo
-# plugin's when the installed-plugins file (the one the superpowers row reads) has one for this project or the
-# user, else the running tree's.
+# plugin-pin: the installed codeo plugin must match the release plugin.ref pins, else teammates and
+# containers run another codeo than the project names. Only a ref of exactly vX.Y.Z can be compared; a
+# branch or SHA is "cannot verify", and no plugin.ref is "not pinned". When codeo is not installed in the
+# active engine's plugin directory, doctor falls back to the running tree's version: a mismatch still fails,
+# while a tree match warns (unverified, exit 0) that codeo is not installed in that engine.
 plugins_file=${CODEO_PLUGINS_FILE:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-pin "skipped: config is unusable"
@@ -516,25 +516,50 @@ else
         report ok plugin-pin "not pinned"
     elif [[ ! $pin_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
         report unverified plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
-    elif ! running=$(if [[ $host_mode == agy ]]; then codeo_agy_installed_version || codeo_version; else codeo_installed_version "$plugins_file" "$CODEO_PROJECT_ROOT" || codeo_version; fi); then
-        report unverified plugin-pin "cannot verify, this plugin's version is unreadable"
-    elif [[ ! $running =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        report unverified plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
-    elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
-        report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
-        if [[ $host_mode == agy && ( -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ) ]]; then
-            # agy's plugin folder is shared by every project of one owner, so either direction is a reinstall here.
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; another project's container may have installed it, because agy's plugin folder is shared: run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh"
-        elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running and set plugin.sha to the commit v$running points at (not to the tag); set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
+        pin_installed_ver=""
+        pin_from_tree=0
+        if [[ $host_mode == agy ]]; then
+            pin_installed_ver=$(codeo_agy_installed_version) || pin_installed_ver=""
         else
-            pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
-            pin_repo=${pin_repo:-kbajpai/codeo}
-            if [[ $host_mode == agy ]]; then
-                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref --engine agy; for a private repository: gh api 'repos/$pin_repo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref --engine agy (see docs/updating.md, Moving a project's pin)"
+            pin_installed_ver=$(codeo_installed_version "$plugins_file" "$CODEO_PROJECT_ROOT") || pin_installed_ver=""
+        fi
+        if [[ -n $pin_installed_ver ]]; then
+            running=$pin_installed_ver
+        else
+            pin_from_tree=1
+            running=$(codeo_version) || running=""
+        fi
+        if [[ -z $running ]]; then
+            report unverified plugin-pin "cannot verify, this plugin's version is unreadable"
+        elif [[ ! $running =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            report unverified plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
+        elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
+            if [[ $pin_from_tree -eq 1 ]]; then
+                pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+                pin_repo=${pin_repo:-kbajpai/codeo}
+                if [[ $host_mode == agy ]]; then
+                    report unverified plugin-pin "codeo is not installed in agy (running from tree $running, matches plugin.ref); install with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref --engine agy"
+                else
+                    report unverified plugin-pin "codeo is not installed in claude (running from tree $running, matches plugin.ref); install with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref"
+                fi
             else
-                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref; for a private repository: gh api 'repos/$pin_repo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref (see docs/updating.md, Moving a project's pin)"
+                report ok plugin-pin "this plugin is $running, as plugin.ref pins"
+            fi
+        else
+            if [[ $host_mode == agy && ( -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ) ]]; then
+                # agy's plugin folder is shared by every project of one owner, so either direction is a reinstall here.
+                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; another project's container may have installed it, because agy's plugin folder is shared: run CODEO_HOST_MODE=agy bash .devcontainer/scripts/plugins.sh"
+            elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
+                report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running and set plugin.sha to the commit v$running points at (not to the tag); set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
+            else
+                pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+                pin_repo=${pin_repo:-kbajpai/codeo}
+                if [[ $host_mode == agy ]]; then
+                    report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref --engine agy; for a private repository: gh api 'repos/$pin_repo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref --engine agy (see docs/updating.md, Moving a project's pin)"
+                else
+                    report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/$pin_repo/main/install.sh | bash -s -- --plugin-only --version $pin_ref; for a private repository: gh api 'repos/$pin_repo/contents/install.sh?ref=main' -H 'Accept: application/vnd.github.raw' | bash -s -- --plugin-only --version $pin_ref (see docs/updating.md, Moving a project's pin)"
+                fi
             fi
         fi
     fi
@@ -1297,7 +1322,23 @@ if [[ $config_ok -eq 1 ]]; then
         if [[ -n $sig_claim_conflict ]]; then
             report unverified commit-signing "$base requires signed commits, but signing ruleset ($sig_claim_conflict) also covers codeo-claim/** or codeo-live/** (exclude both refs)"
         else
-            report ok commit-signing "$base requires signed commits (codeo-claim/** and codeo-live/** excluded)"
+            cs_git=(git)
+            [[ -z ${CODEO_PROJECT_ROOT:-} ]] || cs_git=(git -C "$CODEO_PROJECT_ROOT")
+            cs_gpgsign=""
+            cs_signingkey=""
+            if command -v git >/dev/null 2>&1; then
+                cs_gpgsign=$("${cs_git[@]}" config --bool commit.gpgsign 2>/dev/null || true)
+                cs_signingkey=$("${cs_git[@]}" config user.signingkey 2>/dev/null || true)
+            fi
+            if [[ $cs_gpgsign == true && -n $cs_signingkey ]]; then
+                report ok commit-signing "$base requires signed commits (codeo-claim/** and codeo-live/** excluded); local git signing configured"
+            else
+                cs_missing=()
+                [[ $cs_gpgsign == true ]] || cs_missing+=("commit.gpgsign is not enabled")
+                [[ -n $cs_signingkey ]] || cs_missing+=("user.signingkey is unset")
+                cs_detail=$(printf '%s and ' "${cs_missing[@]}")
+                report unverified commit-signing "$base requires signed commits (codeo-claim/** and codeo-live/** excluded), but local git signing is not configured (${cs_detail% and }); set git config commit.gpgsign true and user.signingkey"
+            fi
         fi
     else
         report unverified commit-signing "$base does not require signed commits (advisory; if enabling required_signatures, exclude refs/heads/codeo-claim/** and refs/heads/codeo-live/**)"
@@ -1670,9 +1711,15 @@ else
     fi
 fi
 
-# tools: command names the project needs in its dev container. Only in a container (not a sandbox,
-# where the Dockerfile fix does not apply), and only when the config lists tools.
-if [[ $config_ok -eq 1 && ( -e "${CODEO_DOCKERENV:-/.dockerenv}" || -e "${CODEO_CONTAINERENV:-/run/.containerenv}" ) && ! -e "${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox}" ]]; then
+# tools: command names the project needs. Evaluated in dev containers, sandboxes, and host checkouts
+# whenever .codeo/config.json lists .tools. In a dev container, missing tools fail with Dockerfile guidance.
+# On a host checkout or sandbox, missing tools fail only when a configured host-runner suite references them,
+# and otherwise warn (unverified, exit 0).
+tools_in_container=0
+if [[ ( -e "${CODEO_DOCKERENV:-/.dockerenv}" || -e "${CODEO_CONTAINERENV:-/run/.containerenv}" ) && ! -e "${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox}" ]]; then
+    tools_in_container=1
+fi
+if [[ $config_ok -eq 1 ]]; then
     tools_type=$(cfg '.tools | type')
     if [[ $tools_type == array && $(cfg '.tools | length') -gt 0 ]]; then
         # One jq: the count of entries that are not command names, a tab, and the first of them as JSON (so an empty entry shows as "").
@@ -1688,9 +1735,34 @@ if [[ $config_ok -eq 1 && ( -e "${CODEO_DOCKERENV:-/.dockerenv}" || -e "${CODEO_
             done < <(cfg '.tools[]')
             if [[ ${#missing[@]} -eq 0 ]]; then
                 report ok tools "$tools_count declared, all resolve"
-            else
+            elif [[ $tools_in_container -eq 1 ]]; then
                 tools_list=$(printf '%s, ' "${missing[@]}")
                 report fail tools "not installed in this container: ${tools_list%, }; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json"
+            else
+                host_suite_cmds=$(jq -r '(.suites // [])[] | select((.runner // "host") == "host") | (.build // ""), (.test // ""), (.preflight // "")' "$CODEO_STATE_DIR/config.json" 2>/dev/null || true)
+                host_req_missing=()
+                if [[ -n $host_suite_cmds ]]; then
+                    for tool in "${missing[@]}"; do
+                        if awk -v t="$tool" '
+                            {
+                                n = split($0, a, /[[:space:]|;&()'\''"]+/)
+                                for (i = 1; i <= n; i++) {
+                                    if (a[i] == t) { found = 1; exit }
+                                }
+                            }
+                            END { exit(found ? 0 : 1) }
+                        ' <<<"$host_suite_cmds"; then
+                            host_req_missing+=("$tool")
+                        fi
+                    done
+                fi
+                tools_list=$(printf '%s, ' "${missing[@]}")
+                if [[ ${#host_req_missing[@]} -gt 0 ]]; then
+                    req_list=$(printf '%s, ' "${host_req_missing[@]}")
+                    report fail tools "not installed on this host (required by a host-runner suite): ${req_list%, }; install them locally or switch the suite runner to container"
+                else
+                    report unverified tools "not installed on this host: ${tools_list%, } (advisory; install locally if needed on this host)"
+                fi
             fi
         fi
     elif [[ $tools_type != array && $tools_type != null ]]; then
@@ -1970,6 +2042,38 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
             report ok containers "$cont_msg"
         else
             report ok containers "managed scripts match the templates"
+        fi
+    fi
+fi
+
+# codeo-cli: on a host checkout (skipped inside dev containers and sandboxes), check whether the codeo
+# host command is on PATH and matches plugin.ref. Runs when the project uses container scripts or when
+# codeo is present on PATH; always advisory (ok or unverified, never fail).
+if [[ $config_ok -eq 1 && ! -e ${CODEO_DOCKERENV:-/.dockerenv} && ! -e ${CODEO_CONTAINERENV:-/run/.containerenv} && ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
+    if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo || -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJECT_ROOT/.sbx/codeo-sandbox.sh ]] || command -v codeo >/dev/null 2>&1; then
+        cli_pin=$(cfg '.plugin.ref // empty | select(type == "string")')
+        if ! command -v codeo >/dev/null 2>&1; then
+            cli_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+            cli_repo=${cli_repo:-kbajpai/codeo}
+            report unverified codeo-cli "codeo host command is not on PATH; install with: curl -fsSL https://raw.githubusercontent.com/$cli_repo/main/install.sh | bash -s -- --cli-only"
+        else
+            cli_raw=$(codeo --version </dev/null 2>/dev/null || true)
+            cli_raw=${cli_raw%%$'\n'*}
+            cli_ver=""
+            if [[ $cli_raw =~ ([0-9]+\.[0-9]+\.[0-9]+) ]]; then
+                cli_ver=${BASH_REMATCH[1]}
+            fi
+            if [[ -z $cli_ver ]]; then
+                report unverified codeo-cli "codeo on PATH reported unrecognized version (${cli_raw:-empty}); run codeo update"
+            elif [[ $cli_pin =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                if [[ $(codeo_version_cmp "$cli_ver" "${cli_pin#v}") == 0 ]]; then
+                    report ok codeo-cli "codeo $cli_ver on PATH, matches plugin.ref ($cli_pin)"
+                else
+                    report unverified codeo-cli "codeo $cli_ver on PATH does not match plugin.ref ($cli_pin); run codeo update --version $cli_pin"
+                fi
+            else
+                report ok codeo-cli "codeo $cli_ver on PATH"
+            fi
         fi
     fi
 fi

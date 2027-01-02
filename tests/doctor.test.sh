@@ -812,10 +812,21 @@ doctor_commit_signing_and_secret_scanning_advisory_checks() {
     grep -qF '| commit-signing | ⚠️ | main does not require signed commits (advisory; if enabling required_signatures, exclude refs/heads/codeo-claim/** and refs/heads/codeo-live/**) |' <<<"$out" || fail "advisory commit-signing missing: $out"
     grep -qF '| secret-scanning | ✅ | secret_scanning enabled, push_protection enabled |' <<<"$out" || fail "enabled secret-scanning missing: $out"
 
-    # Signing enabled on baseBranch -> ✅
+    # Signing enabled on baseBranch, local git signing not configured -> ⚠️ (exit 0)
+    git config --unset commit.gpgsign 2>/dev/null || true
+    git config --unset user.signingkey 2>/dev/null || true
     GH_REQUIRED_SIGNATURES=1 run --markdown
-    [[ $rc -eq 0 ]] || fail "signing enabled failed: $out"
-    grep -qF '| commit-signing | ✅ | main requires signed commits (codeo-claim/** and codeo-live/** excluded) |' <<<"$out" || fail "enabled commit-signing not ok: $out"
+    [[ $rc -eq 0 ]] || fail "signing enabled without local signing failed: $out"
+    grep -qF '| commit-signing | ⚠️ | main requires signed commits (codeo-claim/** and codeo-live/** excluded), but local git signing is not configured (commit.gpgsign is not enabled and user.signingkey is unset); set git config commit.gpgsign true and user.signingkey |' <<<"$out" || fail "unconfigured local commit-signing warning missing: $out"
+
+    # Signing enabled on baseBranch and local git signing configured -> ✅
+    git config commit.gpgsign true
+    git config user.signingkey KEY12345
+    GH_REQUIRED_SIGNATURES=1 run --markdown
+    [[ $rc -eq 0 ]] || fail "signing enabled with local signing failed: $out"
+    grep -qF '| commit-signing | ✅ | main requires signed commits (codeo-claim/** and codeo-live/** excluded); local git signing configured |' <<<"$out" || fail "enabled commit-signing not ok: $out"
+    git config --unset commit.gpgsign 2>/dev/null || true
+    git config --unset user.signingkey 2>/dev/null || true
 
     # GitHub Free 403 on rules/branches and repos/$repo -> unverified (⚠️), not fail on advisory rows
     GH_RULES_ERR="gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)" \

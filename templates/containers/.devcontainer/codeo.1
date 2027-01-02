@@ -1,4 +1,4 @@
-.\" codeo-template: 156
+.\" codeo-template: 157
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -971,6 +971,16 @@ There is no \fB\-\-yes\fR flag: a live publish always requires interactive
 confirmation on a terminal.
 \fB\-\-dry\-run\fR and \fB\-\-prepare\-only\fR cannot be combined.
 .TP
+\fBcodeo doctor\fR [\fB\-\-project\fR \fIcodename\fR] [\fB\-\-markdown\fR] \c
+[\fB\-\-run\-probes\fR] [\fB\-\-team\fR]
+Run the installed codeo plugin's \fBscripts/doctor.sh\fR in the targeted
+project checkout, passing all flags and its exit status through.
+With no plugin found (through \fBCODEO_ROOT\fR or the plugin registry),
+it prints \fBcannot find the codeo plugin\fR and exits 4.
+When the project targeted via \fB\-p\fR/\fB\-\-project\fR did not come from
+the current directory, it first changes to that project's recorded checkout
+and exits 2 if the checkout is missing.
+.TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
@@ -1291,7 +1301,7 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CLAUDE_CONFIG_DIR
 Claude Code's configuration directory (default \fB$HOME/.claude\fR),
-where \fBcodeo gate\fR, \fBcodeo release\fR and \fBcodeo update\fR
+where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR and \fBcodeo update\fR
 look up the installed plugin.
 .TP
 .B CODEO_CODE
@@ -1438,7 +1448,8 @@ When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR);
 \fBcodeo update\fR reads it for the plugin version,
 \fBcodeo gate\fR runs its \fBscripts/gate.sh\fR,
-and \fBcodeo release\fR runs its \fBscripts/release.sh\fR.
+\fBcodeo release\fR runs its \fBscripts/release.sh\fR,
+and \fBcodeo doctor\fR runs its \fBscripts/doctor.sh\fR.
 .TP
 .B CODEO_SBX
 The sbx program to run.

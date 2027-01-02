@@ -173,11 +173,11 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
-# A host agy must not print the conditional agy row: hide it, and point every case that wants agy at the stub by path.
+# A host agy or codeo CLI must not print the conditional agy/codeo-cli rows unless a case opts in.
 source "$plugin_root/tests/fixtures/path-without.sh"
 mkdir -p "$work/stubbin"
 ln -sf "$plugin_root/tests/fixtures/agy/stub-agy.sh" "$work/stubbin/stub-agy"
-export PATH="$work/stubbin:$(path_without "$work/mirror" agy)"
+export PATH="$work/stubbin:$(path_without "$work/mirror" agy codeo)"
 stub_agy="stub-agy"
 # Neutral by default: not in a container, so the image check prints no row unless a case opts in.
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
