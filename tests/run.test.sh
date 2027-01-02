@@ -8,6 +8,7 @@
 set -euo pipefail
 # shellcheck source=git-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
+unset CODEO_TEST_TIMES CODEO_TEST_PROGRESS CODEO_TEST_TIMEOUT
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
@@ -41,9 +42,10 @@ out=$(bash "$runner" 2>&1) || rc=$?
 printf '#!/usr/bin/env bash\n[[ -z ${CODEO_GOLDEN_DIR+set} ]] || { echo "golden dir leaked"; exit 1; }\n' > "$scratch/tests/gamma.test.sh"
 out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN_DIR must be unset for the tests: $out"
 
-# Every other CODEO_* and ANTIGRAVITY_* variable is dropped too; the runner's own CODEO_TEST_JOBS stays.
+# Every other CODEO_* and ANTIGRAVITY_* variable is dropped too (including CODEO_TEST_TIMES,
+# CODEO_TEST_PROGRESS and CODEO_TEST_TIMEOUT); only the runner's own CODEO_TEST_JOBS stays.
 printf '#!/usr/bin/env bash\nleak=$(compgen -e | grep -E "^(CODEO_|ANTIGRAVITY_)" | grep -v "^CODEO_TEST_JOBS$" || true)\n[[ -z $leak ]] || { echo "leaked: $leak"; exit 1; }\n' > "$scratch/tests/delta.test.sh"
-out=$(CODEO_SBX=true CODEO_GATE_MAC_HOST=nowhere.invalid ANTIGRAVITY_AGENT=1 ANTIGRAVITY_CONVERSATION_ID=c1 CODEO_TEST_JOBS=1 bash "$runner" delta 2>&1) || fail "host CODEO_*/ANTIGRAVITY_* variables must not reach the tests: $out"
+out=$(CODEO_SBX=true CODEO_GATE_MAC_HOST=nowhere.invalid ANTIGRAVITY_AGENT=1 ANTIGRAVITY_CONVERSATION_ID=c1 CODEO_TEST_JOBS=1 CODEO_TEST_TIMES=1 CODEO_TEST_PROGRESS=1 CODEO_TEST_TIMEOUT=30 bash "$runner" delta 2>&1) || fail "host CODEO_*/ANTIGRAVITY_* variables must not reach the tests: $out"
 
 # Caller git config and repo-override variables never reach the tests; GIT_CONFIG_GLOBAL=/dev/null,
 # GIT_CONFIG_NOSYSTEM=1, GIT_SSH_COMMAND=false and GIT_TERMINAL_PROMPT=0 are set (#624, #725).
@@ -102,8 +104,8 @@ out=$(bash "$runner" --list '^amma' 2>&1) || rc=$?
 [[ "$rc" -eq 1 ]] || fail "^amma matches no file name start, got $rc"
 rm -f "$scratch/tests/gamma.test.sh" "$scratch/tests/x-gamma.test.sh"
 
-# CODEO_TEST_TIMES: opt-in per-file seconds, slowest first, before the success line.
-printf '#!/usr/bin/env bash\nsleep 1\n' > "$scratch/tests/slowpoke.test.sh"
+# CODEO_TEST_TIMES: opt-in per-file seconds, slowest first, before the success line; never leaks to test files.
+printf '#!/usr/bin/env bash\n[[ -z ${CODEO_TEST_TIMES+set} ]] || { echo "CODEO_TEST_TIMES leaked"; exit 1; }\nsleep 1\n' > "$scratch/tests/slowpoke.test.sh"
 out=$(CODEO_TEST_TIMES=1 bash "$runner" alpha slowpoke 2>&1) || fail "timed run should exit 0"
 [[ "$out" == *"run.sh: slowest files:"* ]] || fail "CODEO_TEST_TIMES prints the slowest-files header, got '$out'"
 [[ "$out" =~ [0-9]+s\ slowpoke\.test\.sh ]] || fail "the slow stub is listed with its seconds, got '$out'"

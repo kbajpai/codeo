@@ -16,7 +16,12 @@ check() { # check <description> <command...>: a case that runs longer than CHECK
   shift
   "$@" >/dev/null 2>&1 &
   p=$!
-  (sleep "${CHECK_SECS:-90}"; kill -9 "$p" 2>/dev/null) &
+  (
+    trap 'for _jp in $(jobs -p); do kill "$_jp" 2>/dev/null || true; done; exit 0' TERM INT
+    sleep "${CHECK_SECS:-90}" &
+    wait $! 2>/dev/null || exit 0
+    kill -9 "$p" 2>/dev/null || true
+  ) &
   w=$!
   wait "$p" || rc=$?
   kill "$w" 2>/dev/null || true
@@ -1554,6 +1559,31 @@ STUB
   [ "$left" = clean ]
 }
 check "item_env workspace fallback removes \$work/.agents (F29)" stub_env_ws_cleans_agents
+stub_env_ws_utf8_collation() {
+  # Under UTF-8 locales on uutils coreutils, sort orders CLAUDE_AGENT before CLAUDECODE while comm compares bytewise;
+  # spike-capture.sh must pin LC_ALL=C on sort/comm pairs so comm -13 never aborts under set -euo pipefail (#786).
+  env -u LC_ALL LANG=en_US.UTF-8 CLAUDECODE=1 CLAUDE_AGENT=1 bash -c '
+    set -euo pipefail
+    . "$1"; dir=$2; TMO=timeout; mk_work
+    STUB_REALHOME="$HOME" item_env >/dev/null 2>&1
+    [ ! -e "$work/.agents" ]
+  ' _ "$script" "$tmp/env-utf8"
+}
+stub_env_ws_utf8_collation_run() {
+  local st="$tmp/envstub-utf8" o="$tmp/env-utf8" h="$tmp/envhome-utf8"
+  mkdir -p "$st" "$o" "$h/.gemini"
+  cat >"$st/agy" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  --version) echo 1.6.1; exit 0 ;;
+  usage) [ "$HOME" = "$STUB_REALHOME" ] || exit 1; exit 0 ;;
+  *) echo done; exit 0 ;;
+esac
+STUB
+  chmod +x "$st/agy"
+  HOME="$h" PATH="$st:$PATH" stub_env_ws_utf8_collation
+}
+check "item_env workspace fallback survives UTF-8 locale with CLAUDECODE + CLAUDE_AGENT (#786)" stub_env_ws_utf8_collation_run
 
 stub_f27_no_match_does_not_abort() {
   local st="$tmp/f27stub" o="$tmp/f27out" h="$tmp/f27home"

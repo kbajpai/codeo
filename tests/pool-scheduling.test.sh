@@ -10,6 +10,8 @@
 set -euo pipefail
 # shellcheck source=git-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
+# shellcheck source=fixtures/path-without.sh
+source "$(dirname "${BASH_SOURCE[0]}")/fixtures/path-without.sh"
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 serve_sh="$repo/.devcontainer/codeo-serve.sh"
@@ -29,6 +31,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 mkdir -p "$scratch/bin" "$scratch/ctl" "$scratch/vol" "$scratch/home"
+base_path=$(path_without "$scratch/sys" agy claude)
 export PS_CTL="$scratch/ctl"
 export PS_VOL="$scratch/vol"
 export PS_BASH="$bash_abs"
@@ -327,7 +330,8 @@ STUB
 
     local out_i err_i rc_i=0
     out_i=$(CODEO_HOME="$chome" CODEO_SERVE_HOME="$scratch/serve_home" CODEO_NO_MAN_PAGE=1 \
-        PATH="$scratch/bin:$PATH" "$bash_abs" "$codeo_sh" issue 42 feat/42-test 2>"$scratch/err") || rc_i=$?
+        CODEO_HOST_MODE="" ANTIGRAVITY_AGENT="" ANTIGRAVITY_CONVERSATION_ID="" \
+        PATH="$scratch/bin:$base_path" "$bash_abs" "$codeo_sh" issue 42 feat/42-test 2>"$scratch/err") || rc_i=$?
     err_i=$(<"$scratch/err")
     [[ "$rc_i" -eq 0 ]] || fail "codeo issue auto-dispatch rc=$rc_i out=$out_i err=$err_i"
     grep -qF 'pool_stub pick' "$PS_CTL/codeo_pool.log" || fail "codeo issue did not call pool pick: $(cat "$PS_CTL/codeo_pool.log" 2>/dev/null)"
@@ -421,7 +425,8 @@ STUB
 
         rc_i=0
         out_i=$(CODEO_HOME="$chome" CODEO_SERVE_HOME="$scratch/serve_home" CODEO_NO_MAN_PAGE=1 \
-            PATH="$scratch/bin:$PATH" "$bash_abs" "$codeo_sh" issue 42 feat/42-test ${extra_args[@]+"${extra_args[@]}"} 2>"$scratch/err") || rc_i=$?
+            CODEO_HOST_MODE="" ANTIGRAVITY_AGENT="" ANTIGRAVITY_CONVERSATION_ID="" \
+            PATH="$scratch/bin:$base_path" "$bash_abs" "$codeo_sh" issue 42 feat/42-test ${extra_args[@]+"${extra_args[@]}"} 2>"$scratch/err") || rc_i=$?
         err_i=$(<"$scratch/err")
         [[ "$rc_i" -eq 0 ]] || fail "$mode: codeo issue rc=$rc_i out=$out_i err=$err_i"
 

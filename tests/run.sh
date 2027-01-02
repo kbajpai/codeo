@@ -14,8 +14,8 @@
 # missing table, comments, stale names and malformed lines are ignored without a word.
 #
 # Every CODEO_* variable except CODEO_TEST_JOBS, CODEO_TEST_TIMES, CODEO_TEST_PROGRESS and CODEO_TEST_TIMEOUT
-# (this runner's own knobs; CODEO_TEST_PROGRESS and CODEO_TEST_TIMEOUT are unset before any test file runs so
-# tests stay hermetic) is unset first, along with caller git configuration and repo/override/identity variables
+# (this runner's own knobs; CODEO_TEST_TIMES, CODEO_TEST_PROGRESS and CODEO_TEST_TIMEOUT are unset before any
+# test file runs so tests stay hermetic) is unset first, along with caller git configuration and repo/override/identity variables
 # (GIT_CONFIG_GLOBAL is pinned to /dev/null, GIT_CONFIG_NOSYSTEM to 1, GIT_SSH_COMMAND to false, and
 # GIT_TERMINAL_PROMPT to 0, matching tests/git-env.sh; issues #624, #725).
 # CODEO_GOLDEN_DIR is one of them: tests/replay.test.sh replays only its synthetic directory here. To replay
@@ -43,6 +43,8 @@ export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_NOSYSTEM=1
 export GIT_SSH_COMMAND=false
 export GIT_TERMINAL_PROMPT=0
+test_times="${CODEO_TEST_TIMES:-}"
+unset CODEO_TEST_TIMES
 progress="${CODEO_TEST_PROGRESS:-}"
 unset CODEO_TEST_PROGRESS
 test_timeout="${CODEO_TEST_TIMEOUT:-600}"
@@ -250,7 +252,7 @@ run_one() {
     else
         res=ok
     fi
-    if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
+    if [[ -n "${6:-}" ]]; then
         echo "$secs" >"$2/$name.secs"
     fi
     if [[ "${4:-}" == 1 ]]; then
@@ -277,11 +279,11 @@ run_one() {
 export -f _kill_tree _run_with_timeout run_one
 
 if [[ "$ran" -gt 0 ]]; then
-    printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2" "$3" "$4" "$5"' _ {} "$logs" "$ran" "$progress" "$test_timeout"
+    printf '%s\0' "${ordered[@]}" | xargs -0 -P "$jobs" -I{} bash -c 'run_one "$1" "$2" "$3" "$4" "$5" "$6"' _ {} "$logs" "$ran" "$progress" "$test_timeout" "$test_times"
 fi
 
 # CODEO_TEST_TIMES=<non-empty>: print the ten slowest files (seconds, slowest first, ties by name) and totals.
-if [[ -n "${CODEO_TEST_TIMES:-}" ]]; then
+if [[ -n "$test_times" ]]; then
     echo "run.sh: slowest files:"
     total=0
     timing=''
