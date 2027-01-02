@@ -1,4 +1,4 @@
-.\" codeo-template: 154
+.\" codeo-template: 155
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -847,7 +847,9 @@ a worker not on the requested release is failed
 or \fBcould not read its version after the update\fR).
 A failed home checkout sync, completion, man page
 or host plugin update,
-or a home checkout left unsynced (\fBhome: not synced:\fR),
+a home checkout left unsynced (\fBhome: not synced:\fR),
+a running home container whose login \fBgh\fR cannot resolve,
+or a missing or unusable \fBCODEO_HOME_CLONE\fR,
 leaves the worker counted as it was,
 and its \fBcodeo: note:\fR line follows on stderr,
 under \fB\-q\fR too.
@@ -859,6 +861,10 @@ The notes come from the codeo installed on the worker before the update:
 one on v1.15.0 or older does not report, under \fB\-q\fR,
 a failed home checkout, completion or man page step,
 and one older than v1.15.0 no plugin failure that leaves its exit status 0.
+The update that installs a new \fBcodeo\fR on the controller
+still updates the workers with the controller's old code;
+run \fBcodeo update\fR (or \fBcodeo update \-\-host\fR \fIname\fR) again
+to use the new code.
 Once the worker is on a newer release,
 \fBcodeo update \-\-host\fR \fIname\fR shows them;
 on a rerun, a worker moved to v1.15.0 shows only a failed plugin update,
@@ -913,8 +919,10 @@ and another outside them
 can be named after a pool update brought the first to the release.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors,
-except that a run a pool controller started on a worker
-also prints a \fBcodeo: note:\fR line for each failed step.
+except that on a pool controller a worker's failed\-step \fBcodeo:\fR notes
+still print on stderr after a successful update,
+and a run a pool controller started on a worker
+prints a \fBcodeo: note:\fR line for each failed step.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output;
 \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
 .IP
@@ -1133,7 +1141,9 @@ controller fallback defaults to 100, or \fBdefault\fR to reset)
 (\fBserve add\fR, \fBserve set\fR).
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
-Print only errors (\fBupdate\fR); notes are silenced too.
+Print only errors (\fBupdate\fR); notes are silenced too,
+except that on a pool controller a worker's failed\-step \fBcodeo:\fR notes
+still print on stderr (and a worker run started by a controller emits them).
 .TP
 \fB\-\-rebuild\fR
 Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR);
