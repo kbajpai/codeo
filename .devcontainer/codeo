@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 341
+# codeo-template: 342
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4111,7 +4111,7 @@ cmd_issue() {
                     local prc=0
                     (cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${sargs[@]}") || prc=$?
                     if [[ $prc -eq 0 && -n "${CODEO_ISSUE_HOST_FILE:-}" ]]; then
-                        printf '%s\n' "$picked_host" >"$CODEO_ISSUE_HOST_FILE"
+                        printf '%s\n' "$picked_host" >"$CODEO_ISSUE_HOST_FILE" || true
                     fi
                     exit "$prc"
                 fi
@@ -7325,7 +7325,7 @@ go_notices() {
 go_spin_label=""
 # go_cap_file: the capture file of the start in progress (or just finished); the traps of cmd_go remove it.
 go_cap_file=""
-# go_host_file: temporary file where fallback `codeo issue` records the pool host it started on; cmd_go's traps remove it.
+# go_host_file: temp file where fallback codeo issue records the pool host; cmd_go traps remove it.
 go_host_file=""
 
 # go_spin_resume: start the step-7 spinner again, continuing its elapsed time.
@@ -7573,7 +7573,7 @@ go_start_container() {
         fi
         go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     fi
-    [[ ! -f "$hostf" ]] || started_host=$(<"$hostf")
+    if [[ -f "$hostf" ]]; then started_host=$(<"$hostf") || started_host=""; fi
     rm -f "$hostf"
     go_host_file=""
     started_host=${started_host//$'\r'/}
