@@ -27,7 +27,7 @@ Plan: `docs/plans/2027-01-02-761-go-home-pick-and-fallback-host.md` (two tasks: 
 ### Footprint
 
 ```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/codeo-command-go-done-serve.test.sh, changelog.d/761.md, docs/plans/2027-01-02-761-go-home-pick-and-fallback-host.md
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/codeo-command-go-done-serve.test.sh, tests/codeo-help.test.sh, changelog.d/761.md, docs/plans/2027-01-02-761-go-home-pick-and-fallback-host.md
 wiki:       none
 exclusive:  none
 sequenced:  none
