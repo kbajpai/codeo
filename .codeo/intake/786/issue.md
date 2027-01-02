@@ -1,4 +1,4 @@
-# Issue draft — host and load dependent tests
+# Issue #786 — issue
 
 ## Questions
 
@@ -8,6 +8,7 @@
 - **Recommendation:** approve as drafted.
 
 **Answer:**
+approved as drafted (engineer, in the conversation, 2027-01-02).
 
 ## Draft
 
@@ -74,4 +75,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — not yet approved._
+Filed as #786.
