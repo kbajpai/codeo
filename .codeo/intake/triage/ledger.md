@@ -1679,3 +1679,10 @@
 | `issue:766` | feat(meta): improve host/agy diagnostics (auth, uptime, CLI, signing, banner, sandbox) and add codeo meta CLI command | ready | 2027-01-02 |
 | `issue:768` | fix(update): codeo update stops silently when gh cannot answer, and the #757 leftovers | ready | 2027-01-02 |
 | `issue:770` | fix(agy): make init overlay engine-aware and update issue-start.md for agy and Claude-only --sandbox | ready | 2027-01-02 |
+| `implement:758:cleanup-failure-ends-exit-trap` | A failing removal ends codeo update's EXIT trap early | filed #772 | 2027-01-02 |
+| `qc:758:F2-F7-leftovers` | #758 non-blocking QC leftovers F2 and F4 to F7 | dismissed — engineer's pick in the conversation | 2027-01-02 |
+| `implement:758:spike-F29-container-failure` | agy spike fixtures case F29 failed in the #758 container, passes in home | deferred | 2027-01-02 |
+| `qc:759:F12-F24-leftovers` | #759 non-blocking leftovers in tests/update-live.sh | filed #773 | 2027-01-02 |
+| `issue:772` | Filed 2027-01-02 from triage | ready | 2027-01-02 |
+| `issue:773` | Filed 2027-01-02 from triage | ready | 2027-01-02 |
+| `scan:759` | every item decided | scanned | 2027-01-02 |
