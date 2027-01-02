@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 338
+# codeo-template: 339
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -5324,10 +5324,12 @@ upd_tmp=""
 upd_new=""
 upd_err_fd=""
 upd_cleanup() {
-    [[ -z "$upd_err_fd" ]] || exec 2>&"$upd_err_fd"
-    prog_spin_stop
-    [[ -z "$upd_tmp" ]] || rm -rf "$upd_tmp"
-    [[ -z "$upd_new" ]] || rm -f "$upd_new"
+    local status=$?
+    [[ -z "$upd_err_fd" ]] || exec 2>&"$upd_err_fd" || true
+    prog_spin_stop || true
+    [[ -z "$upd_tmp" ]] || rm -rf "$upd_tmp" || true
+    [[ -z "$upd_new" ]] || rm -f "$upd_new" || true
+    return "$status"
 }
 
 # upd_err_keep / upd_err_drop: open and close upd_err_fd around the worker calls and inside upd_hush. It is not kept

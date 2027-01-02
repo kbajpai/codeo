@@ -1573,6 +1573,86 @@ t_pool_update_ignores_bash_logout_on_failed_update() {
     ! grep -qF 'LOGOUT_RAN' <<<"$cm_err" || fail "bash_logout ran: $cm_err"
 }
 
+t_cleanup_failure_runs_all_removals_and_keeps_exit_status() {
+    # Direct EXIT-trap checks of upd_cleanup with a failing first removal (upd_tmp) and a live second removal (upd_new).
+    update_setup "$current-direct"
+    local body mode want rc err_out
+    body=$(awk '/^upd_cleanup\(\) \{/,/^\}/' "$cm_dir/inst/codeo")
+    [[ -n "$body" ]] || fail "could not extract upd_cleanup from codeo"
+    cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in
+    "-rf "*/first-tmp) echo "rm: stub: first removal failed" >&2; exit 1 ;;
+esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+    chmod +x "$cm_dir/bin/rm"
+    for mode in ok int term other; do
+        case "$mode" in
+            ok) want=0 ;;
+            int)
+                if [[ "$(trap -p INT)" == *"''"* ]]; then continue; fi
+                want=130
+                ;;
+            term) want=143 ;;
+            other) want=7 ;;
+        esac
+        mkdir -p "$cm_dir/first-tmp"
+        : >"$cm_dir/second-new"
+        rc=0
+        err_out=$(
+            PATH="$cm_dir/bin:$cm_dir/sys" "$BASH" -c '
+                set -euo pipefail
+                upd_err_fd=""
+                upd_tmp=$1
+                upd_new=$2
+                prog_spin_stop() { :; }
+                eval "$3"
+                trap upd_cleanup EXIT
+                trap "exit 130" INT
+                trap "exit 143" TERM
+                case "$4" in
+                    ok) exit 0 ;;
+                    int) kill -INT $$ ;;
+                    term) kill -TERM $$ ;;
+                    other) exit 7 ;;
+                esac
+            ' _ "$cm_dir/first-tmp" "$cm_dir/second-new" "$body" "$mode" 2>&1
+        ) || rc=$?
+        [[ "$rc" -eq "$want" ]] || fail "$mode: exit $rc, want $want: $err_out"
+        [[ ! -e "$cm_dir/second-new" ]] || fail "$mode: second removal (upd_new) was skipped"
+        grep -qxF 'rm: stub: first removal failed' <<<"$err_out" || fail "$mode: stderr missing rm error: $err_out"
+    done
+
+    # End-to-end: failing rm on upd_tmp leaves a successful update at exit 0 and a --check with updates at exit 100.
+    update_setup "$current-e2e-check"
+    cm_tmp="$cm_dir/tmp"
+    mkdir -p "$cm_tmp"
+    cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in "-rf "*/codeo-check.??????) echo "rm: stub: cannot remove check tmp" >&2; exit 1 ;; esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+    chmod +x "$cm_dir/bin/rm"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "update --check: exit $cm_status, want 100: $cm_err"
+    grep -qxF 'rm: stub: cannot remove check tmp' <<<"$cm_err" || fail "update --check: missing rm error: $cm_err"
+
+    update_setup "$current-e2e-ok"
+    cm_tmp="$cm_dir/tmp"
+    mkdir -p "$cm_tmp"
+    cat >"$cm_dir/bin/rm" <<STUB
+#!/bin/bash
+case "\$*" in "-rf "*/.update.??????) echo "rm: stub: cannot remove update tmp" >&2; exit 1 ;; esac
+exec "$cm_dir/sys/rm" "\$@"
+STUB
+    chmod +x "$cm_dir/bin/rm"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "update: exit $cm_status, want 0: $cm_err"
+    grep -qxF 'rm: stub: cannot remove update tmp' <<<"$cm_err" || fail "update: missing rm error: $cm_err"
+    cm_tmp=""
+}
+
 cases=(
     t_stalled_worker_times_out_and_the_next_one_is_updated
     t_watchdog_leaves_nothing_after_a_normal_run
@@ -1654,6 +1734,7 @@ cases=(
     t_pool_update_finds_codeo_only_in_serve_conf_path
     t_pool_update_refuses_function_or_alias_when_no_codeo_file_exists
     t_pool_update_ignores_bash_logout_on_failed_update
+    t_cleanup_failure_runs_all_removals_and_keeps_exit_status
 )
 for current in "${cases[@]}"; do
     "$current"
