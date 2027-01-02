@@ -1,4 +1,4 @@
-# Issue draft — pool worker codeo lookup
+# Issue #785 — issue
 
 ## Questions
 
@@ -8,6 +8,7 @@
 - **Recommendation:** one rule for every caller, as drafted.
 
 **Answer:**
+approved as drafted (engineer, in the conversation, 2027-01-02).
 
 ## Draft
 
@@ -71,4 +72,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — not yet approved._
+Filed as #785.
