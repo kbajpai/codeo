@@ -14,7 +14,7 @@ script="$repo/.devcontainer/codeo"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list ls rm go done default engine project update serve gate doctor release completion help"
+commands="home issue shell open list ls rm go done default engine project update serve gate doctor meta release completion help"
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
 
@@ -129,7 +129,7 @@ page_section() {
     awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
 }
 
-hostcommands="home issue shell open list ls rm go done default engine project update serve gate doctor release completion"
+hostcommands="home issue shell open list ls rm go done default engine project update serve gate doctor meta release completion"
 
 case_every_command_three_ways() {
     h_setup
@@ -239,6 +239,7 @@ case_every_variable_is_in_some_page() {
             serve) want="CODEO_HOME CODEO_RAW_URL CODEO_SERVE_HOME CODEO_SERVE_PORT CODEO_NO_GH_AUTH CODEO_POOL_TIMEOUT CODEO_POOL_CONNECT_TIMEOUT CODEO_PROGRESS" ;;
             gate) want="CODEO_ROOT CODEO_GATE_MAC_HOST CODEO_GATE_LINUX_HOST CODEO_GATE_HEARTBEAT CODEO_TEST_JOBS" ;;
             doctor) want="CODEO_ROOT CODEO_HOST_MODE" ;;
+            meta) want="CODEO_ROOT CODEO_HOST_MODE" ;;
             release) want="CODEO_ROOT CODEO_HOST_MODE" ;;
             completion) want="" ;;
         esac

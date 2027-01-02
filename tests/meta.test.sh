@@ -368,7 +368,8 @@ no_record_in_a_container_still_names_shell_home_rebuild() {
 
 no_record_on_the_host_says_not_a_container() {
     run "$scratch/absent"
-    has 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now. A sandbox whose start script has not run looks the same: run codeo issue <N> --sandbox on the host to write its record.'
+    has "$host_note"
+    not_has 'No host record:'
     not_has 'does not look like a codeo container'
     has '### This checkout, now'
     has '### This host, now'
@@ -740,7 +741,7 @@ TOOL
     grep -qE '^\| Uptime & TZ \| .*TZ [A-Za-z0-9_+-]+ \|$' <<<"$out_v" || fail "Uptime & TZ row missing: $out_v"
     grep -qE '^\| Uptime & TZ \| .*TZ [A-Za-z0-9_+-]+ \|$' <<<"$out_f" || fail "Uptime & TZ row missing (--full): $out_f"
     grep -qF '| Git identity | ' <<<"$out_v" || fail "Git identity row missing: $out_v"
-    grep -qF '| Auth & SSH | gh: token in env · claude: configured · SSH agent: unset |' <<<"$out_v" || fail "Auth & SSH wrong: $out_v"
+    grep -qF '| Auth & SSH | gh: token in env · claude: configured · agy: not configured · SSH agent: unset |' <<<"$out_v" || fail "Auth & SSH wrong: $out_v"
     grep -qF '| Project config | suites: shell · gate: local (studio.lan) · wiki: on |' <<<"$out_v" || fail "Project config wrong: $out_v"
     grep -qF '| Core CLIs | ' <<<"$out_v" || fail "Core CLIs row missing: $out_v"
     grep -qF 'bash ' <<<"$out_v" || fail "bash version missing in Core CLIs: $out_v"
@@ -777,7 +778,7 @@ live_failing_helpers_never_break_the_script() {
 host_run() {
     out=$(cd "${live_cwd:-$scratch/work}" && env CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_HOST="${1:-$scratch/host-stub.sh}" bash "$script" ${host_args[@]+"${host_args[@]}"} "$scratch/absent" 2>"$scratch/host-err")
 }
-host_note='No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now. A sandbox whose start script has not run looks the same: run codeo issue <N> --sandbox on the host to write its record.'
+host_note='Host checkout: no container or sandbox markers found, so the facts below were read live from this machine. (If you expected an sbx sandbox whose start script has not run yet, run codeo issue <N> --sandbox on the host.)'
 
 host_checkout_prints_checkout_then_host_facts() {
     local want_out d=$scratch/repos/odd sha
@@ -810,8 +811,11 @@ $host_note
 | Wi-Fi | none |
 GOLD
 )
-    [[ $(sed '/^| codeo |/d' <<<"$out") == "$want_out" ]] || fail "host output differs: $out"
+    [[ $(sed -e '/^| codeo |/d' -e '/^| Host mode |/d' <<<"$out") == "$want_out" ]] || fail "host output differs: $out"
     grep -q '^| codeo | ' <<<"$out" || fail "no codeo row: $out"
+    grep -qE '^\| Host mode \| (claude|agy) \|$' <<<"$out" || fail "no Host mode row: $out"
+    not_has 'No host record:'
+    not_has 'restricted agent terminal sandbox'
     not_has 'Container'; not_has 'Image'; not_has 'Captured'; not_has 'Created by'; not_has '⚠️'
     not_has 'Memory limit'; not_has 'CPU limit'; not_has 'Likely stale'; not_has 'Runtime'
     [[ $(tail -n1 "$scratch/host-calls") == 'capture --source host' ]] || fail "stub args: $(cat "$scratch/host-calls")"
@@ -917,9 +921,129 @@ host_checkout_without_a_codename_passes_nothing() {
 
 host_checkout_names_the_sandbox_pointer() {
     host_run
-    grep -qF 'A sandbox whose start script has not run looks the same' <<<"$out" || fail "no sandbox sentence: $out"
+    grep -qF 'If you expected an sbx sandbox whose start script has not run yet' <<<"$out" || fail "no sandbox sentence: $out"
     grep -qF 'codeo issue <N> --sandbox' <<<"$out" || fail "no recovery pointer: $out"
-    grep -qF 'so this is a host checkout' <<<"$out" || fail "host checkout text lost: $out"
+    grep -qF 'Host checkout:' <<<"$out" || fail "host checkout prefix lost: $out"
+    not_has 'No host record:'
+}
+
+host_mode_and_agy_auth_wiring() {
+    local cg ahome="$scratch/agy-home"
+    cg=$(mkcg); write_record
+    mkdir -p "$ahome/.gemini/antigravity-cli"
+    printf 'secret-oauth-token-should-never-appear\n' > "$ahome/.gemini/antigravity-cli/antigravity-oauth-token"
+
+    live_args=(--verbose)
+    live_run "$cg" HOME="$ahome" CODEO_HOST_MODE=agy SSH_AUTH_SOCK=""
+    live_has '| Host mode | agy |'
+    grep -qF 'agy: configured' <<<"$live" || fail "agy configured missing: $live"
+    ! grep -qF 'secret-oauth-token-should-never-appear' <<<"$out" || fail "agy secret leaked"
+
+    live_run "$cg" HOME="$scratch/empty-home" CODEO_HOST_MODE=claude SSH_AUTH_SOCK=""
+    live_has '| Host mode | claude |'
+    grep -qF 'agy: not configured' <<<"$live" || fail "agy not configured missing: $live"
+
+    live_run "$cg" HOME="$ahome" env -u CODEO_HOST_MODE ANTIGRAVITY_AGENT=1 SSH_AUTH_SOCK=""
+    live_has '| Host mode | agy |'
+    unset live_args
+}
+
+host_checkout_uptime_linux_and_bsd_and_fallback() {
+    local upf="$scratch/proc-uptime" sbin="$scratch/bsd-bin" nosys="$scratch/no-sysctl-bin"
+    printf '3661.25 100.00\n' > "$upf"
+    # 1. Linux /proc/uptime
+    out=$(cd "$scratch/work" && env CODEO_NOW="$now_epoch" CODEO_PROC_UPTIME="$upf" CODEO_DOCKERENV="$scratch/none" \
+        CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_HOST="$scratch/host-stub.sh" \
+        bash "$script" --verbose "$scratch/absent")
+    grep -qE '^\| Uptime & TZ \| up 1h 1m · TZ [A-Za-z0-9_+-]+ \|$' <<<"$out" || fail "Linux host uptime wrong: $out"
+
+    # 2. macOS/BSD sysctl -n kern.boottime when /proc/uptime is absent
+    mkdir -p "$sbin"
+    cat > "$sbin/sysctl" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == "-n kern.boottime" ]]; then
+    echo "{ sec = $((now_epoch - 7200)), usec = 0 } Thu Jan  1 00:00:00 1970"
+fi
+EOF
+    chmod +x "$sbin/sysctl"
+    out=$(cd "$scratch/work" && env PATH="$sbin:$mirror" CODEO_NOW="$now_epoch" CODEO_PROC_UPTIME="$scratch/no-proc-uptime" \
+        CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" \
+        CODEO_HOST="$scratch/host-stub.sh" bash "$script" --verbose "$scratch/absent")
+    grep -qE '^\| Uptime & TZ \| up 2h · TZ [A-Za-z0-9_+-]+ \|$' <<<"$out" || fail "BSD host uptime wrong: $out"
+
+    # 3. Fallback to TZ-only when neither /proc/uptime nor sysctl answers
+    mkdir -p "$nosys"
+    cat > "$nosys/sysctl" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+    chmod +x "$nosys/sysctl"
+    out=$(cd "$scratch/work" && env PATH="$nosys:$mirror" CODEO_NOW="$now_epoch" CODEO_PROC_UPTIME="$scratch/no-proc-uptime" \
+        CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" \
+        CODEO_HOST="$scratch/host-stub.sh" bash "$script" --verbose "$scratch/absent")
+    grep -qE '^\| Uptime & TZ \| TZ [A-Za-z0-9_+-]+ \|$' <<<"$out" || fail "TZ-only fallback wrong: $out"
+}
+
+core_clis_includes_codeo_and_root_plugin_json_fallback() {
+    local cg cbin="$scratch/cli-bin" proot="$scratch/agy-plugin"
+    cg=$(mkcg); write_record
+    mkdir -p "$cbin" "$proot/scripts" "$proot/lib"
+    printf '#!/usr/bin/env bash\necho "codeo 1.15.0"\n' > "$cbin/codeo"
+    chmod +x "$cbin/codeo"
+    cp "$repo/scripts/meta.sh" "$proot/scripts/meta.sh"
+    cp "$repo/lib/mdcell.sh" "$repo/lib/engine.sh" "$proot/lib/"
+    printf '{"name":"codeo","version":"2.3.4"}\n' > "$proot/plugin.json"
+
+    out=$(cd "$scratch/work" && env PATH="$cbin:$mirror" CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/dockerenv-live" \
+        CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_CGROUP="$cg" \
+        CODEO_OS_RELEASE="$scratch/no-os-release" bash "$proot/scripts/meta.sh" --verbose "$record")
+    grep -qF '| codeo | 2.3.4 |' <<<"$out" || fail "root plugin.json fallback failed: $out"
+    grep -qE '^\| Core CLIs \| .*codeo 1\.15\.0' <<<"$out" || fail "codeo missing from Core CLIs: $out"
+}
+
+git_identity_reports_ssh_and_gpg_signing() {
+    local cg d="$scratch/repos/sign-test"
+    cg=$(mkcg); write_record
+    git_repo "$d" main
+    git -C "$d" config user.name "Alice"
+    git -C "$d" config user.email "alice@example.com"
+    git -C "$d" config commit.gpgsign true
+    git -C "$d" config gpg.format ssh
+
+    live_args=(--verbose)
+    live_cwd=$d live_run "$cg" GIT_CONFIG_GLOBAL="$scratch/no-gitcfg"
+    live_has '| Git identity | Alice <alice@example.com> (SSH sign on) |'
+
+    git -C "$d" config --unset gpg.format
+    live_cwd=$d live_run "$cg" GIT_CONFIG_GLOBAL="$scratch/no-gitcfg"
+    live_has '| Git identity | Alice <alice@example.com> (GPG sign on) |'
+    unset live_args live_cwd
+}
+
+host_checkout_prints_terminal_sandbox_note_when_masked() {
+    cat > "$scratch/sandbox-host.sh" <<'STUB'
+#!/usr/bin/env bash
+cat <<'REC'
+# codeo host record
+captured=2026-12-15T08:00:00Z
+source=host
+host_name=sandbox
+pool_role=none
+pool_name=none
+host_user=dev
+host_os=Ubuntu 24.04
+host_arch=x86_64
+host_cpus=8
+host_memory=32 GiB
+engine=unknown: docker printed nothing
+lan_ip=unknown: ip printed nothing usable
+wifi=none
+REC
+STUB
+    chmod +x "$scratch/sandbox-host.sh"
+    host_run "$scratch/sandbox-host.sh"
+    grep -qF 'restricted agent terminal sandbox' <<<"$out" || fail "sandbox note missing for host_name=sandbox: $out"
+    grep -qF 'codeo meta --verbose' <<<"$out" || fail "sandbox note lacks codeo meta --verbose hint: $out"
 }
 
 help_text_matches_options_and_unreadable_record() {
@@ -1004,7 +1128,13 @@ cases=(prints_every_fact_and_the_capture_time snapshot_golden_shape pool_rows_of
     host_values_are_escaped host_values_escape_backslashes host_checkout_with_an_unwritable_tmpdir host_mode_never_runs_when_a_record_exists container_without_a_record_never_runs_the_script
     host_table_has_exactly_the_host_rows host_checkout_real_script
     host_checkout_passes_the_project_serve_home host_checkout_keeps_a_given_serve_home host_checkout_without_a_codename_passes_nothing
-    host_checkout_names_the_sandbox_pointer help_text_matches_options_and_unreadable_record
+    host_checkout_names_the_sandbox_pointer
+    host_mode_and_agy_auth_wiring
+    host_checkout_uptime_linux_and_bsd_and_fallback
+    core_clis_includes_codeo_and_root_plugin_json_fallback
+    git_identity_reports_ssh_and_gpg_signing
+    host_checkout_prints_terminal_sandbox_note_when_masked
+    help_text_matches_options_and_unreadable_record
     help_exits_zero_and_is_not_a_record bad_option_is_a_usage_error double_dash_ends_options two_paths_are_a_usage_error)
 for current in "${cases[@]}"; do "$current"; done
 

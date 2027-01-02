@@ -150,7 +150,9 @@ meta_row=$(grep -F '[`/codeo:meta`]' "$repo/README.md" || true)
 meta_sec=$(awk '/^## meta$/{f=1;next} /^## /{f=0} f' "$repo/docs/skills.md")
 grep -qF 'markers decide which answer is printed' <<<"$meta_sec" || check_fail "docs/skills.md meta does not say the markers decide the answer"
 ! grep -qF "to word its one-line answer" <<<"$meta_sec" || check_fail "docs/skills.md meta still words the answer from markers"
-grep -qF 'No host record: … host checkout' <<<"$meta_sec" || check_fail "docs/skills.md meta does not name the host-checkout No host record line"
+grep -qF 'Host checkout: …' <<<"$meta_sec" || check_fail "docs/skills.md meta does not name the host-checkout informational line"
+grep -qF 'Host checkout:' "$skill" || check_fail "skills/meta/SKILL.md does not distinguish healthy Host checkout: from No host record:"
+grep -qF 'terminal sandbox' "$skill" || check_fail "skills/meta/SKILL.md does not document restricted terminal sandbox masking"
 grep -qF "serve home comes from the project's codename" <<<"$meta_sec" || check_fail "docs/skills.md meta lacks the serve home from the codename"
 for page in docs/setting-up.md .devcontainer/README.md; do
     grep -qF 'on WSL it is never `none`' "$repo/$page" || check_fail "$page lacks the WSL exception for wifi=none"
