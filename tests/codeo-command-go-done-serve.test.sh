@@ -2286,6 +2286,85 @@ t_go_allow_privileged_refused_on_host_service_and_works_on_fallback() {
     expect_call "codeo-container.sh issue 5 feat/5-x --allow-privileged pwd=$cm_home"
 }
 
+t_home_pick_legacy_owner_slug_home_container() {
+    # Caller-owned legacy owner-slug home container is picked over the host clone.
+    done_container_setup "$current-mine"
+    printf 'codeo-alice-home\n' >"$cm_dir/psnames"
+    echo Alice >"$cm_dir/owner"
+    cm_cwd="$cm_dir/clone"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "mine exit $cm_status, err: $cm_err"
+    [[ "$(done_execs)" == *"cleanup.sh prove 5"* ]] || fail "mine did not use container: $(cat "$cm_dir/calls")"
+
+    # Foreign-owned legacy owner-slug home container is not selected.
+    done_container_setup "$current-foreign"
+    printf 'codeo-alice-home\n' >"$cm_dir/psnames"
+    echo bob >"$cm_dir/owner"
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 1 ]] || fail "foreign exit $cm_status, err: $cm_err"
+    grep -q 'no home container and no home checkout' "$cm_dir/err" || fail "foreign stderr: $cm_err"
+    [[ -z "$(done_execs)" ]] || fail "foreign used container: $(done_execs)"
+
+    # Unlabelled legacy owner-slug home container is not selected.
+    done_container_setup "$current-unlabelled"
+    printf 'codeo-alice-home\n' >"$cm_dir/psnames"
+    : >"$cm_dir/owner"
+    cm_cwd="$cm_dir/h"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 1 ]] || fail "unlabelled exit $cm_status, err: $cm_err"
+    grep -q 'no home container and no home checkout' "$cm_dir/err" || fail "unlabelled stderr: $cm_err"
+    [[ -z "$(done_execs)" ]] || fail "unlabelled used container: $(done_execs)"
+}
+
+t_go_fallback_reports_remote_pool_host() {
+    # --host <worker> taking the codeo issue fallback (container) reports <worker> on [7/7] and stdout host:.
+    go_setup "$current-host-container"
+    pool_stub
+    echo 3 >"$cm_dir/hl_rc"
+    echo spark >"$cm_dir/pick_out"
+    CODEO_PROGRESS=1 done_run go 5 --host spark
+    [[ "$cm_status" -eq 0 ]] || fail "host-container exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: spark' ]] || fail "host-container stdout: $cm_out"
+    grep -qF '[7/7] container  started codeo-alice-2bd806c9-5 on spark' "$cm_dir/err" || fail "host-container step: $cm_err"
+    grep -q 'codeo-pool.sh start --runtime container --engine claude --verbose spark 5 feat/5-x' "$cm_dir/calls" || fail "host-container calls: $(cat "$cm_dir/calls")"
+
+    # --host <worker> taking the codeo issue fallback (worktree) reports <worker>.
+    go_setup "$current-host-worktree"
+    pool_stub
+    echo 3 >"$cm_dir/hl_rc"
+    echo spark >"$cm_dir/pick_out"
+    CODEO_PROGRESS=1 done_run go 5 --worktree --host spark
+    [[ "$cm_status" -eq 0 ]] || fail "host-worktree exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'worktree: codeo-5\nbranch: feat/5-x\nhost: spark' ]] || fail "host-worktree stdout: $cm_out"
+    grep -qF '[7/7] container  started codeo-5 on spark' "$cm_dir/err" || fail "host-worktree step: $cm_err"
+
+    # --caps <tag> taking the codeo issue fallback reports the picked worker.
+    go_setup "$current-caps"
+    pool_stub
+    echo 3 >"$cm_dir/hl_rc"
+    echo spark >"$cm_dir/pick_out"
+    CODEO_PROGRESS=1 done_run go 5 --caps gpu
+    [[ "$cm_status" -eq 0 ]] || fail "caps exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: spark' ]] || fail "caps stdout: $cm_out"
+    grep -qF '[7/7] container  started codeo-alice-2bd806c9-5 on spark' "$cm_dir/err" || fail "caps step: $cm_err"
+
+    # Local fallback and sandbox continue to report local.
+    go_setup "$current-local"
+    pool_stub
+    echo 3 >"$cm_dir/hl_rc"
+    CODEO_PROGRESS=1 done_run go 5 --host local
+    [[ "$cm_status" -eq 0 ]] || fail "local exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-2bd806c9-5\nbranch: feat/5-x\nhost: local' ]] || fail "local stdout: $cm_out"
+    grep -qF '[7/7] container  started codeo-alice-2bd806c9-5 on local' "$cm_dir/err" || fail "local step: $cm_err"
+
+    go_setup "$current-sandbox"
+    CODEO_PROGRESS=1 done_run go 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "sandbox exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'sandbox: codeo-5\nbranch: feat/5-x\nhost: local' ]] || fail "sandbox stdout: $cm_out"
+    grep -qF '[7/7] container  started codeo-5 on local' "$cm_dir/err" || fail "sandbox step: $cm_err"
+}
+
 cases=(
     t_waitfor_waits_for_a_frame_and_reports_a_missing_one
     t_go_keychain_locked_fallback_after_a_ping_refuses_naming_docker
@@ -2438,6 +2517,8 @@ cases=(
     t_go_retry_hint_keeps_a_one_run_engine
     t_go_forwards_engine_and_verbose_to_home_launch
     t_go_allow_privileged_refused_on_host_service_and_works_on_fallback
+    t_home_pick_legacy_owner_slug_home_container
+    t_go_fallback_reports_remote_pool_host
 )
 
 for current in "${cases[@]}"; do
