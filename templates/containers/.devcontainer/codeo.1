@@ -1,4 +1,4 @@
-.\" codeo-template: 149
+.\" codeo-template: 154
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -838,13 +838,54 @@ With \fB\-\-cli\-only\fR, a worker older than v1.6.0 is sent nothing and fails.
 It prints one line per worker (failures also under \fB\-q\fR)
 and, for more than one, a summary.
 A worker's error output follows its line,
-after a success too unless \fB\-q\fR is given.
+after a success too;
+under \fB\-q\fR only its \fBcodeo:\fR lines follow a success,
+and none under \fB\-\-check\fR.
+Without \fB\-\-check\fR the worker's version is read again after the update:
+a worker not on the requested release is failed
+(\fBits codeo is v\fR\fIx\fR \fBafter the update, not\fR \fItag\fR,
+or \fBcould not read its version after the update\fR).
+A failed home checkout sync, completion, man page
+or host plugin update,
+or a home checkout left unsynced (\fBhome: not synced:\fR),
+leaves the worker counted as it was,
+and its \fBcodeo: note:\fR line follows on stderr,
+under \fB\-q\fR too.
+A plugin failure that makes the worker's \fBcodeo update\fR exit 1
+(codeo installed in both Claude Code and agy,
+or an \fBinstall.sh\fR that cannot be verified)
+fails the worker.
+The notes come from the codeo installed on the worker before the update:
+one on v1.15.0 or older does not report, under \fB\-q\fR,
+a failed home checkout, completion or man page step,
+and one older than v1.15.0 no plugin failure that leaves its exit status 0.
+Once the worker is on a newer release,
+\fBcodeo update \-\-host\fR \fIname\fR shows them;
+on a rerun, a worker moved to v1.15.0 shows only a failed plugin update,
+and one moved to an older release shows only a plugin failure
+that makes its \fBcodeo update\fR exit 1,
+as \fBfailed: codeo update exited 1\fR.
+A rerun does not show a \fBplugins.sh did not finish\fR line:
+on any version only the run that fast\-forwards the checkout prints it.
+The line names the command to run and, in parentheses,
+the home checkout or container;
+run that command inside the worker's home container.
+\fBcodeo update\fR cannot install a release older than v1.0.12,
+which has no \fBcodeo\-host.sh\fR:
+a worker sent to one with \fB\-\-host\fR keeps its \fBcodeo\fR
+and is reported as \fBfailed: codeo update exited 1\fR.
 A worker that cannot be reached or fails,
 an invalid \fBpool.conf\fR line or an unreadable \fBpool.conf\fR
 makes the exit status 1.
-A worker needs \fBcodeo\fR in \fB$HOME/.local/bin\fR,
-\fB/opt/homebrew/bin\fR or \fB/usr/local/bin\fR,
-or on its login \fBPATH\fR.
+The worker's \fBcodeo\fR is found as a file,
+so a shell function or alias of that name is passed over:
+the first one in
+the \fBpath=\fR directories of its \fBserve.conf\fR,
+then on its login \fBPATH\fR,
+then in \fB$HOME/.local/bin\fR, \fB/opt/homebrew/bin\fR
+and \fB/usr/local/bin\fR.
+It runs with those last three directories ahead of the login \fBPATH\fR,
+and the \fBpath=\fR directories ahead of them.
 Every worker ssh sends keepalives,
 and each command of a worker update is limited to 300 seconds;
 the limit stops only the controller's ssh,
@@ -864,8 +905,16 @@ and an adopted project's controller after a plain update
 without \fBCODEO_RAW_URL\fR
 only name (not with \fB\-q\fR)
 the workers running another codeo version.
+That check reads a worker's \fBcodeo\fR
+from its login \fBPATH\fR and the install directories,
+without the \fBpath=\fR directories,
+so a worker that has one \fBcodeo\fR in a \fBpath=\fR directory
+and another outside them
+can be named after a pool update brought the first to the release.
 .IP
-\fB\-q\fR, \fB\-\-quiet\fR print only errors.
+\fB\-q\fR, \fB\-\-quiet\fR print only errors,
+except that a run a pool controller started on a worker
+also prints a \fBcodeo: note:\fR line for each failed step.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output;
 \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
 .IP
