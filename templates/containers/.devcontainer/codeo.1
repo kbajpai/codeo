@@ -1,4 +1,4 @@
-.\" codeo-template: 156
+.\" codeo-template: 158
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -971,6 +971,16 @@ There is no \fB\-\-yes\fR flag: a live publish always requires interactive
 confirmation on a terminal.
 \fB\-\-dry\-run\fR and \fB\-\-prepare\-only\fR cannot be combined.
 .TP
+\fBcodeo doctor\fR [\fB\-\-project\fR \fIcodename\fR] [\fB\-\-markdown\fR] \c
+[\fB\-\-run\-probes\fR] [\fB\-\-team\fR]
+Run the installed codeo plugin's \fBscripts/doctor.sh\fR in the targeted
+project checkout, passing all flags and its exit status through.
+With no plugin found (through \fBCODEO_ROOT\fR or the plugin registry),
+it prints \fBcannot find the codeo plugin\fR and exits 4.
+When the project targeted via \fB\-p\fR/\fB\-\-project\fR did not come from
+the current directory, it first changes to that project's recorded checkout
+and exits 2 if the checkout is missing.
+.TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
@@ -994,7 +1004,7 @@ With a command name, print that command's help,
 the same text \fBcodeo \fIcommand\fB \-\-help\fR prints.
 .SH OPTIONS
 .TP
-\fB\-\-project\fR \fIcodename\fR
+\fB\-p\fR, \fB\-\-project\fR \fIcodename\fR
 Target a registered project instead of auto\-detecting from the current
 directory or the saved default.
 \fBcompletion\fR and \fBhelp\fR ignore it before the command
@@ -1098,6 +1108,9 @@ Start on that pool host (\fBlocal\fR is this machine); not for a sandbox
 With \fBgate watch\fR: seconds to pause after an idle or errored cycle
 (default 60).
 .TP
+\fB\-\-markdown\fR
+With \fBdoctor\fR: format the readiness checks as a Markdown table.
+.TP
 \fB\-\-max\-containers\fR \fIN\fR
 Maximum running issue containers before spillover (positive integer,
 or \fB0\fR/\fBnone\fR to clear) (\fBserve add\fR, \fBserve set\fR).
@@ -1152,6 +1165,10 @@ a container only.
 \fB\-\-repo\fR \fIowner/name\fR
 Supply or override the GitHub repository slug (\fBproject add\fR).
 .TP
+\fB\-\-run\-probes\fR
+With \fBdoctor\fR: run working\-tree probes even when they differ from the
+base branch.
+.TP
 \fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR
 The same choice as \fB\-\-container\fR or \fB\-\-worktree\fR (\fBissue\fR,
 \fBgo\fR, \fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
@@ -1170,6 +1187,9 @@ before prepare.
 .TP
 \fB\-\-sources\fR
 With \fBgate settings\fR: end each line with where its value comes from.
+.TP
+\fB\-\-team\fR
+With \fBdoctor\fR: include live GitHub Organization team and permission checks.
 .TP
 \fB\-\-unset\fR
 Clear the saved default project (\fBproject use\fR).
@@ -1291,8 +1311,8 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CLAUDE_CONFIG_DIR
 Claude Code's configuration directory (default \fB$HOME/.claude\fR),
-where \fBcodeo gate\fR, \fBcodeo release\fR and \fBcodeo update\fR
-look up the installed plugin.
+where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR
+and \fBcodeo update\fR look up the installed plugin.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts for a container or sandbox,
@@ -1438,7 +1458,8 @@ When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
 The installed plugin's directory (it holds \fBscripts/lock.sh\fR);
 \fBcodeo update\fR reads it for the plugin version,
 \fBcodeo gate\fR runs its \fBscripts/gate.sh\fR,
-and \fBcodeo release\fR runs its \fBscripts/release.sh\fR.
+\fBcodeo release\fR runs its \fBscripts/release.sh\fR,
+and \fBcodeo doctor\fR runs its \fBscripts/doctor.sh\fR.
 .TP
 .B CODEO_SBX
 The sbx program to run.

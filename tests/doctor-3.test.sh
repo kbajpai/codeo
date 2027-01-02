@@ -264,9 +264,21 @@ doctor_plugin_allow_gives_the_verdicts_in_the_shared_table() {
 }
 
 doctor_markdown_has_a_plugin_pin_row() {
-    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
-    run --markdown
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    # Installed in active engine -> ✅
+    jq -n --arg v "$plugin_version" '{plugins: {"codeo@codeo": [{scope: "user", version: $v}]}}' > "$work/plugins-md.json"
+    CODEO_PLUGINS_FILE="$work/plugins-md.json" run --markdown
     grep -q '^| plugin-pin | ✅ | ' <<<"$out" || fail "no plugin-pin row: $out"
+    # Not installed in active engine (running from tree) -> ⚠️, exit 0
+    CODEO_PLUGINS_FILE="$work/absent-plugins-md.json" run --markdown
+    [[ $rc -eq 0 ]] || fail "uninstalled tree match should exit 0: $out"
+    grep -q '^| plugin-pin | ⚠️ | codeo is not installed in claude (running from tree ' <<<"$out" || fail "no uninstalled warning row: $out"
+    # Not installed in agy mode -> ⚠️ naming agy and --engine agy, exit 0
+    mkdir -p "$work/agy-plugins-no-codeo/superpowers/skills"
+    CODEO_HOST_MODE=agy CODEO_AGY_PLUGINS_DIR="$work/agy-plugins-no-codeo" run --markdown
+    [[ $rc -eq 0 ]] || fail "uninstalled agy tree match should exit 0: $out"
+    grep -q '^| plugin-pin | ⚠️ | codeo is not installed in agy (running from tree ' <<<"$out" || fail "no uninstalled agy warning row: $out"
+    grep -qF -- '--engine agy' <<<"$out" || fail "agy install hint missing --engine agy: $out"
     jq '.plugin = {repo: "o/codeo", ref: "v0.0.1"}' <<<"$healthy" > .codeo/config.json
     run --markdown
     grep -q '^| plugin-pin | ❌ | ' <<<"$out" || fail "no failing plugin-pin row: $out"
@@ -753,17 +765,78 @@ doctor_tools_prints_no_row_without_a_list() {
     ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row for empty list: $out"
 }
 
-doctor_tools_prints_no_row_on_a_host() {
+doctor_tools_checks_host_checkout_with_advisory_and_host_suite_severity() {
+    # All declared tools resolve on host -> ✅
+    tools_config '["jq","git"]'
+    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run --markdown
+    [[ $rc -eq 0 ]] || fail "all tools resolved on host should exit 0: $out"
+    grep -qxF '| tools | ✅ | 2 declared, all resolve |' <<<"$out" || fail "host all-resolve row wrong: $out"
+
+    # Missing tool NOT referenced by a host-runner suite -> ⚠️ (exit 0)
     tools_config '["nosuchtool-a"]'
-    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run
-    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row on a host: $out"
+    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run --markdown
+    [[ $rc -eq 0 ]] || fail "advisory missing tool on host should exit 0: $out"
+    grep -qxF '| tools | ⚠️ | not installed on this host: nosuchtool-a (advisory; install locally if needed on this host) |' <<<"$out" || fail "host advisory row wrong: $out"
+
+    # Missing tool referenced ONLY by a container-runner suite -> still ⚠️ (exit 0)
+    jq '.tools = ["nosuchtool-a"] | .suites = [{"name":"s","paths":["a"],"runner":"container","build":"nosuchtool-a --check","test":"jq --version"}]' <<<"$healthy" > .codeo/config.json
+    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run --markdown
+    [[ $rc -eq 0 ]] || fail "container-suite tool missing on host should exit 0: $out"
+    grep -qxF '| tools | ⚠️ | not installed on this host: nosuchtool-a (advisory; install locally if needed on this host) |' <<<"$out" || fail "container-suite host row wrong: $out"
+
+    # Missing tool referenced by a host-runner suite's preflight -> ❌ (exit 1)
+    jq '.tools = ["nosuchtool-a"] | .suites = [{"name":"s","paths":["a"],"runner":"host","build":"git status","test":"jq --version","preflight":"nosuchtool-a --version"}]' <<<"$healthy" > .codeo/config.json
+    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run --markdown
+    [[ $rc -ne 0 ]] || fail "host-suite missing tool should fail: $out"
+    grep -qxF '| tools | ❌ | not installed on this host (required by a host-runner suite): nosuchtool-a; install them locally or switch the suite runner to container |' <<<"$out" || fail "host-suite fail row wrong: $out"
 }
 
-doctor_tools_prints_no_row_in_a_sandbox() {
+doctor_tools_checks_sandbox_like_host() {
     tools_config '["nosuchtool-a"]'
     : > "$work/fake-dockerenv"; : > "$work/mark"
-    CODEO_DOCKERENV="$work/fake-dockerenv" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/mark" run
-    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row in a sandbox: $out"
+    CODEO_DOCKERENV="$work/fake-dockerenv" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/mark" run --markdown
+    [[ $rc -eq 0 ]] || fail "advisory missing tool in sandbox should exit 0: $out"
+    grep -qxF '| tools | ⚠️ | not installed on this host: nosuchtool-a (advisory; install locally if needed on this host) |' <<<"$out" || fail "sandbox advisory row wrong: $out"
+}
+
+doctor_codeo_cli_checks_host_freshness_and_skips_containers() {
+    local cli_dir="$work/cli-bin"
+    mkdir -p "$cli_dir" .devcontainer
+    : > .devcontainer/codeo
+
+    # 1. Host checkout with container files and no codeo on PATH -> ⚠️ (exit 0)
+    jq --arg r "v$plugin_version" '.plugin = {repo: "acme/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    run --markdown
+    [[ $rc -eq 0 ]] || fail "missing codeo CLI should exit 0: $out"
+    grep -qF '| codeo-cli | ⚠️ | codeo host command is not on PATH; install with: curl -fsSL https://raw.githubusercontent.com/acme/codeo/main/install.sh \| bash -s -- --cli-only |' <<<"$out" || fail "missing codeo-cli row wrong: $out"
+
+    # 2. Matching codeo on PATH -> ✅
+    printf '#!/usr/bin/env bash\necho "codeo %s"\n' "$plugin_version" > "$cli_dir/codeo"
+    chmod +x "$cli_dir/codeo"
+    PATH="$cli_dir:$PATH" run --markdown
+    [[ $rc -eq 0 ]] || fail "matching codeo CLI failed: $out"
+    grep -qxF "| codeo-cli | ✅ | codeo $plugin_version on PATH, matches plugin.ref (v$plugin_version) |" <<<"$out" || fail "matching codeo-cli row wrong: $out"
+
+    # 3. Skewed codeo on PATH -> ⚠️ (exit 0)
+    printf '#!/usr/bin/env bash\necho "codeo 0.1.0"\n' > "$cli_dir/codeo"
+    PATH="$cli_dir:$PATH" run --markdown
+    [[ $rc -eq 0 ]] || fail "skewed codeo CLI should exit 0: $out"
+    grep -qxF "| codeo-cli | ⚠️ | codeo 0.1.0 on PATH does not match plugin.ref (v$plugin_version); run codeo update --version v$plugin_version |" <<<"$out" || fail "skewed codeo-cli row wrong: $out"
+
+    # 4. Unpinned project with codeo on PATH -> ✅
+    echo "$healthy" > .codeo/config.json
+    PATH="$cli_dir:$PATH" run --markdown
+    [[ $rc -eq 0 ]] || fail "unpinned codeo CLI failed: $out"
+    grep -qxF '| codeo-cli | ✅ | codeo 0.1.0 on PATH |' <<<"$out" || fail "unpinned codeo-cli row wrong: $out"
+
+    # 5. Skipped inside dev container and sandbox
+    : > "$work/cli-dockerenv"; : > "$work/cli-sbx"
+    CODEO_DOCKERENV="$work/cli-dockerenv" PATH="$cli_dir:$PATH" run --markdown
+    ! grep -q '| codeo-cli |' <<<"$out" || fail "codeo-cli printed inside dev container: $out"
+    CODEO_SANDBOX_MARK="$work/cli-sbx" PATH="$cli_dir:$PATH" run --markdown
+    ! grep -q '| codeo-cli |' <<<"$out" || fail "codeo-cli printed inside sandbox: $out"
+
+    rm -rf .devcontainer "$cli_dir"
 }
 
 doctor_tools_fails_a_value_that_is_not_a_list() {
@@ -1530,8 +1603,9 @@ cases=(
     doctor_tools_fails_naming_every_missing_tool
     doctor_tools_is_ok_when_all_resolve
     doctor_tools_prints_no_row_without_a_list
-    doctor_tools_prints_no_row_on_a_host
-    doctor_tools_prints_no_row_in_a_sandbox
+    doctor_tools_checks_host_checkout_with_advisory_and_host_suite_severity
+    doctor_tools_checks_sandbox_like_host
+    doctor_codeo_cli_checks_host_freshness_and_skips_containers
     doctor_tools_fails_a_value_that_is_not_a_list
     doctor_tools_fails_an_entry_that_is_not_a_command_name
     doctor_tools_names_an_empty_entry
