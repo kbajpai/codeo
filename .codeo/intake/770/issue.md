@@ -1,13 +1,13 @@
-# Draft — agy-init-start-instructions — issue
+# Issue #770 — issue
 
 | | |
 |---|---|
-| Draft | `new-agy-init-start-instructions.kbajpai` |
+| Issue | https://github.com/kbajpai/codeo/issues/770 |
 | Updated | 2027-01-01 |
 
 ## Where this stands
 
-Duplicate check and codebase skim complete (no open issue covers engine-aware `init` overlay and `lib/issue-start.md` wording). Both scope questions were answered via the conversation prompt; the full draft is ready at the Step 6 review gate awaiting explicit approval before creating the GitHub issue.
+Filed as [#770](https://github.com/kbajpai/codeo/issues/770) after explicit engineer approval at the Step 6 review gate. Intake dossier renamed from `new-agy-init-start-instructions.kbajpai` to `770`.
 
 ## Questions
 
@@ -109,8 +109,12 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — awaiting review gate approval._
+- **Issue:** #770 — https://github.com/kbajpai/codeo/issues/770
+- **Title:** `fix(agy): make init overlay engine-aware and update issue-start.md for agy and Claude-only --sandbox`
+- **Labels:** `bug`, `agy`, `documentation`, `priority: medium`
+- **Open at intake:** none
 
 ## Log
 
 - 2027-01-01 — Q1–Q2 answered and draft prepared for review gate · cost: codeo 1.15.0 · 1m · gemini-4-neon-high 12k in + 1.5M cached / 4k out
+- 2027-01-01 — Filed #770 and renamed intake dossier · cost: codeo 1.15.0 · 3m · gemini-4-neon-high 30k in + 4.2M cached / 10k out
