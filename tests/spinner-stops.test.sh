@@ -407,6 +407,242 @@ DRV
     grep -qF '[2/7] branch  fix/760-example' "$d/tty" || fail "step did not settle cleanly: $(cat "$d/tty")"
 }
 
+t_install_subshell_say_run_step_no_orphan() {
+    local d="$scratch/install-subshell"
+    mkdir -p "$d"
+    {
+        extract_funcs "$repo/install.sh" '^say[(][)]' '^# Progress feedback helpers'
+        cat "$scratch/libs/install.sh"
+        extract_funcs "$repo/install.sh" '^inst_step_start[(][)]' '^repo_url='
+        extract_funcs "$repo/install.sh" '^last_line[(][)]' '^# claude_step '
+    } >"$d/lib.sh"
+    cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$d/lib.sh"
+inst_spin_start "parent-work..."
+parent_pid=\$inst_spin_pid
+[[ -n "\$parent_pid" ]] || { echo "no parent spinner" >&2; exit 2; }
+(
+    say "from subshell"
+    run_step "sub-check" agy printf 'sub-cmd-output\n'
+    inst_spin_start "orphan-attempt..."
+)
+kill -0 "\$parent_pid" 2>/dev/null || { echo "parent spinner died after subshell" >&2; exit 3; }
+inst_spin_stop
+! kill -0 "\$parent_pid" 2>/dev/null || { echo "parent spinner survived inst_spin_stop" >&2; exit 4; }
+command sleep 0.2
+my_pgid=\$(ps -o pgid= -p \$\$ 2>/dev/null | tr -d ' ')
+[[ -n "\$my_pgid" ]] || { echo "could not read pgid" >&2; exit 6; }
+ps -Ao pid=,ppid=,pgid=,stat=,comm= >"$d/ps.out" 2>/dev/null || true
+awk -v pg="\$my_pgid" -v me="\$\$" '
+    {
+        pid[NR] = \$1; ppid[\$1] = \$2; pgid[NR] = \$3; stat[NR] = \$4; comm[NR] = \$5
+    }
+    END {
+        a = me
+        while (a != "" && a != "0" && !(a in anc)) {
+            anc[a] = 1
+            a = ppid[a]
+        }
+        for (i = 1; i <= NR; i++) {
+            c = comm[i]
+            sub(/^.*\//, "", c)
+            if (pgid[i] == pg && !(pid[i] in anc) && substr(stat[i], 1, 1) != "Z" && c != "ps") {
+                print pid[i] ":" c
+            }
+        }
+    }
+' "$d/ps.out" >"$d/survivors" || true
+if [[ -s "$d/survivors" ]]; then
+    exit 5
+fi
+: >"$d/done"
+DRV
+    (
+        unset NO_COLOR CODEO_PROGRESS
+        export TERM=xterm-256color
+        "$pty_run" "$d/tty" "$bash_abs $d/driver.sh" </dev/null >/dev/null 2>&1
+    ) || fail "install subshell say/run_step driver failed (survivors=$(cat "$d/survivors" 2>/dev/null || true)): $(cat "$d/tty" 2>/dev/null || true)"
+    [[ -e "$d/done" ]] || fail "install subshell say/run_step driver did not finish"
+    [[ ! -s "$d/survivors" ]] || fail "orphaned processes survived subshell say/run_step/inst_spin_start: $(cat "$d/survivors")"
+    ! grep -q 'Killed' "$d/tty" || fail "install subshell emitted 'Killed': $(cat "$d/tty")"
+    grep -qF 'install: from subshell' "$d/tty" || fail "missing say output: $(cat "$d/tty")"
+    grep -qF 'sub-cmd-output' "$d/tty" || fail "missing run_step output: $(cat "$d/tty")"
+    LC_ALL=C grep -qF $'\033[?25h' "$d/tty" || fail "cursor was not restored"
+}
+
+t_install_agy_single_engine_tty_lifecycle() {
+    local sp_sha mode d runner i rc p s
+    sp_sha=$(awk '/^SUPERPOWERS_SHA=/ { sub(/^SUPERPOWERS_SHA=/, ""); print; exit }' "$repo/install.sh")
+    [[ -n "$sp_sha" ]] || { fail "could not read SUPERPOWERS_SHA from install.sh"; return 0; }
+
+    for mode in both codeo-only sp-only fail-codeo fail-sp; do
+        d="$scratch/agy-tty-$mode"
+        mkdir -p "$d/bin" "$d/home" "$d/agy-plugins" "$d/tmp"
+        case "$mode" in
+            codeo-only)
+                mkdir -p "$d/agy-plugins/superpowers"
+                ;;
+            sp-only)
+                mkdir -p "$d/agy-plugins/codeo"
+                printf '{"name":"codeo","version":"1.15.0"}\n' >"$d/agy-plugins/codeo/plugin.json"
+                ;;
+        esac
+
+        cat >"$d/bin/gh" <<'GHSTUB'
+#!/usr/bin/env bash
+exit 0
+GHSTUB
+        chmod +x "$d/bin/gh"
+
+        cat >"$d/bin/git" <<GITSTUB
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == ls-remote ]]; then
+    printf '1111111111111111111111111111111111111111\trefs/tags/v1.15.0\n'
+    exit 0
+fi
+if [[ "\${1:-}" == clone ]]; then
+    dest=\${!#}
+    mkdir -p "\$dest"
+    exit 0
+fi
+if [[ "\${1:-}" == -C ]]; then
+    dir=\$2
+    case "\$dir" in
+        */superpowers) printf '%s\n' "$sp_sha" ;;
+        *) printf '1111111111111111111111111111111111111111\n' ;;
+    esac
+    exit 0
+fi
+exit 0
+GITSTUB
+        chmod +x "$d/bin/git"
+
+        cat >"$d/bin/agy" <<AGYSTUB
+#!/usr/bin/env bash
+set -euo pipefail
+command sleep 0.25
+src=\${!#}
+name=\$(basename "\$src")
+if [[ "\${STUB_AGY_FAIL:-}" == "\$name" ]]; then
+    printf '  [err]   %s install failed\n' "\$name" >&2
+    exit 1
+fi
+mkdir -p "\$CODEO_AGY_PLUGINS_DIR/\$name"
+if [[ "\$name" == codeo ]]; then
+    printf '{"name":"codeo","version":"1.15.0"}\n' >"\$CODEO_AGY_PLUGINS_DIR/codeo/plugin.json"
+fi
+printf '  [ok]    %s\n' "\$name"
+printf '          Installed to %s/%s\n' "\$CODEO_AGY_PLUGINS_DIR" "\$name"
+AGYSTUB
+        chmod +x "$d/bin/agy"
+
+        local fail_target="" expect_rc=0
+        case "$mode" in
+            fail-codeo) fail_target=codeo; expect_rc=1; mkdir -p "$d/agy-plugins/superpowers" ;;
+            fail-sp) fail_target=superpowers; expect_rc=1 ;;
+        esac
+
+        cat >"$d/wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+set -u
+export HOME="$d/home"
+export TMPDIR="$d/tmp"
+export CODEO_AGY_PLUGINS_DIR="$d/agy-plugins"
+export CODEO_NO_GH_AUTH=1
+export STUB_AGY_FAIL="$fail_target"
+export PATH="$d/bin:\$PATH"
+printf '%s\n' "\$\$" >"$d/wrapper.pid"
+rc=0
+"$bash_abs" "$repo/install.sh" --plugin-only --version v1.15.0 --engine agy || rc=\$?
+printf '%s\n' "\$rc" >"$d/rc"
+command sleep 0.25
+my_pgid=\$(ps -o pgid= -p \$\$ 2>/dev/null | tr -d ' ')
+if [[ -z "\$my_pgid" ]]; then
+    printf 'missing-pgid\n' >"$d/survivors"
+else
+    ps -Ao pid=,ppid=,pgid=,stat=,comm= >"$d/ps.out" 2>/dev/null || true
+    awk -v pg="\$my_pgid" -v me="\$\$" '
+        {
+            pid[NR] = \$1; ppid[\$1] = \$2; pgid[NR] = \$3; stat[NR] = \$4; comm[NR] = \$5
+        }
+        END {
+            a = me
+            while (a != "" && a != "0" && !(a in anc)) {
+                anc[a] = 1
+                a = ppid[a]
+            }
+            for (i = 1; i <= NR; i++) {
+                c = comm[i]
+                sub(/^.*\//, "", c)
+                if (pgid[i] == pg && !(pid[i] in anc) && substr(stat[i], 1, 1) != "Z" && c != "ps") {
+                    print pid[i] ":" c
+                }
+            }
+        }
+    ' "$d/ps.out" >"$d/survivors" || true
+fi
+: >"$d/done"
+exit 0
+WRAP
+        chmod +x "$d/wrapper.sh"
+
+        (
+            unset NO_COLOR CODEO_PROGRESS
+            export TERM=xterm-256color
+            "$pty_run" "$d/tty" "$bash_abs $d/wrapper.sh" </dev/null >/dev/null 2>&1
+        ) &
+        runner=$!
+        for ((i = 0; i < 100; i++)); do
+            kill -0 "$runner" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 "$runner" 2>/dev/null; then
+            fail "agy-tty ($mode): PTY runner did not exit (possible orphaned spinner holding PTY)"
+            for s in $(cat "$d/survivors" 2>/dev/null || true); do
+                kill -KILL "${s%%:*}" 2>/dev/null || true
+            done
+            p=$(cat "$d/wrapper.pid" 2>/dev/null || true)
+            if [[ -n "$p" ]]; then
+                # shellcheck disable=SC2046
+                kill -KILL $(pgrep -P "$p" 2>/dev/null) "$p" 2>/dev/null || true
+            fi
+            kill -KILL "$runner" 2>/dev/null || true
+        fi
+        wait "$runner" 2>/dev/null || true
+
+        [[ -e "$d/done" ]] || fail "agy-tty ($mode): wrapper did not reach completion"
+        rc=$(cat "$d/rc" 2>/dev/null || echo missing)
+        [[ "$rc" == "$expect_rc" ]] || fail "agy-tty ($mode): expected exit $expect_rc, got $rc; tty=$(cat "$d/tty" 2>/dev/null || true)"
+        [[ ! -s "$d/survivors" ]] || fail "agy-tty ($mode): lingering background process(es): $(cat "$d/survivors")"
+        ! grep -q 'Killed' "$d/tty" || fail "agy-tty ($mode): emitted 'Killed': $(cat "$d/tty")"
+        LC_ALL=C grep -qF $'\033[?25h' "$d/tty" || fail "agy-tty ($mode): terminal cursor was not restored"
+        if [[ "$expect_rc" == 0 ]]; then
+            case "$mode" in
+                both)
+                    grep -qF '[ok]    superpowers' "$d/tty" || fail "agy-tty ($mode): missing superpowers output"
+                    grep -qF '[ok]    codeo' "$d/tty" || fail "agy-tty ($mode): missing codeo output"
+                    ;;
+                codeo-only)
+                    grep -qF '[ok]    codeo' "$d/tty" || fail "agy-tty ($mode): missing codeo output"
+                    ;;
+                sp-only)
+                    grep -qF '[ok]    superpowers' "$d/tty" || fail "agy-tty ($mode): missing superpowers output"
+                    ;;
+            esac
+            if LC_ALL=C grep -E '\[ok\].*installing plugins\.\.\.|installing plugins\.\.\..*\[ok\]' <(tr '\r' '\n' <"$d/tty") >/dev/null; then
+                fail "agy-tty ($mode): agy plugin install output overlapped with spinner text"
+            fi
+        else
+            grep -qF 'install failed' "$d/tty" || fail "agy-tty ($mode): missing expected failure message: $(cat "$d/tty")"
+        fi
+        local leaked
+        leaked=$(find "$d/tmp" -maxdepth 1 -name 'codeo-agy*' 2>/dev/null || true)
+        [[ -z "$leaked" ]] || fail "agy-tty ($mode): leaked temp dir(s): $leaked"
+    done
+}
+
 prepare_libs
 
 for fn in \
@@ -419,7 +655,9 @@ for fn in \
     t_all_read_tick_sites_silence_refused_open_and_check_status \
     t_lib_ui_comment_not_limited_to_bash_5_2 \
     t_subshell_does_not_kill_parent_spinner \
-    t_codeo_go_subshell_transient_settles_cleanly; do
+    t_codeo_go_subshell_transient_settles_cleanly \
+    t_install_subshell_say_run_step_no_orphan \
+    t_install_agy_single_engine_tty_lifecycle; do
     current=$fn
     "$fn"
 done
