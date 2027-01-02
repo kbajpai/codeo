@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 344
+# codeo-template: 345
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -1237,6 +1237,7 @@ DESCRIPTION
     gate        validate and merge pull requests on this machine
     release     cut and publish a release of codeo
     doctor      check that codeo is ready in a project
+    meta        show live checkout/container and host context
     completion  print the bash or zsh completion script
     help        show help for codeo or one of its commands
 
@@ -1499,6 +1500,43 @@ EXAMPLES
   codeo doctor
   codeo doctor --markdown
   codeo doctor -p backend --run-probes
+HELP
+            ;;
+        meta)
+            cat <<'HELP'
+NAME
+  codeo meta - show live checkout/container and host context
+
+SYNOPSIS
+  codeo meta [-p|--project <codename>] [--verbose|--full] [<record-path>]
+
+DESCRIPTION
+  Show live context for the current checkout, container or sandbox (runtime, resources, checkout
+  state, workflow lock, codeo version, host mode, image freshness) followed by host facts read live
+  or from a host record. Runs from anywhere without requiring a project checkout, or targets a
+  registered project checkout when -p/--project is passed.
+  codeo meta runs the installed codeo plugin's scripts/meta.sh (found through CODEO_ROOT, else the
+  plugin registry) with all flags passed through and exits with its status.
+
+OPTIONS
+  -p, --project <codename>  run against the recorded checkout path of registered project <codename>
+  --verbose, --full     include workspace/disk, uptime/TZ, git identity, auth/SSH, config and CLIs
+  -h, --help            print this help and exit
+  --                    end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  the report was printed
+  2  usage error or missing recorded checkout
+  4  infrastructure failure, such as no codeo plugin found (or CODEO_HOST_MODE is neither claude nor agy with no CODEO_ROOT)
+
+ENVIRONMENT
+  CODEO_ROOT       the installed plugin's directory (it holds scripts/lock.sh and scripts/meta.sh)
+  CODEO_HOST_MODE  claude or agy, used when looking up the installed plugin when CODEO_ROOT is unset
+
+EXAMPLES
+  codeo meta
+  codeo meta --verbose
+  codeo meta -p backend --full
 HELP
             ;;
         help)
@@ -2522,7 +2560,7 @@ comp_words() {
 # comp_single_value <cmd>: succeed when <cmd> takes at most one subcommand/value positional word.
 comp_single_value() {
     case "$1" in
-        help | default | engine | project | completion | serve | gate | release | doctor | shell | open) return 0 ;;
+        help | default | engine | project | completion | serve | gate | release | doctor | meta | shell | open) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -3803,6 +3841,36 @@ cmd_doctor() {
         exit 4
     fi
     exec bash "$root/scripts/doctor.sh" "$@"
+}
+
+# cmd_meta <args>: run the plugin's scripts/meta.sh from anywhere (or a targeted project checkout).
+# Uses upd_plugin_root; exits 4 if no plugin or scripts/meta.sh is found.
+cmd_meta() {
+    local root cwd_cn=""
+    # When -p/--project targeted a registered project outside its checkout, switch to its recorded path first.
+    if [[ -n "$proj_flag" && -n "$proj_path" && "$proj_source" != cwd ]]; then
+        [[ -d "$proj_path" && -f "$proj_path/.codeo/config.json" ]] || {
+            echo "codeo: meta: recorded checkout path for project '$proj_codename' is missing ($proj_path); update it with: codeo project add <path>" >&2
+            exit 2
+        }
+        cd "$proj_path" || { echo "codeo: meta: cannot enter $proj_path" >&2; exit 2; }
+    elif [[ -n "$proj_flag" && -z "$proj_path" ]]; then
+        if [[ -f "$PWD/.codeo/config.json" ]] && command -v jq >/dev/null 2>&1; then
+            cwd_cn=$(jq -r '(.codename // "") | tostring' "$PWD/.codeo/config.json" 2>/dev/null) || cwd_cn=""
+        fi
+        if [[ "$cwd_cn" != "$proj_codename" ]]; then
+            echo "codeo: meta: project '$proj_codename' has no recorded checkout path; run 'codeo project add <path>' or run 'codeo meta' inside its checkout" >&2
+            exit 2
+        fi
+    fi
+    # A set CODEO_HOST_MODE is left to upd_plugin_root, which finds nothing for any value but claude and agy.
+    [[ -n "${CODEO_HOST_MODE:-}" ]] || engine_resolve ""
+    root=$(upd_plugin_root)
+    if [[ -z "$root" || ! -f "$root/scripts/meta.sh" ]]; then
+        echo "codeo: meta: cannot find the codeo plugin; install it, or set CODEO_ROOT to its directory" >&2
+        exit 4
+    fi
+    exec bash "$root/scripts/meta.sh" "$@"
 }
 
 # saved_default: print the saved default kind, container when the file is absent or holds anything
@@ -8988,6 +9056,14 @@ When the project targeted via \fB\-p\fR/\fB\-\-project\fR did not come from
 the current directory, it first changes to that project's recorded checkout
 and exits 2 if the checkout is missing.
 .TP
+\fBcodeo meta\fR [\fB\-\-project\fR \fIcodename\fR] \c
+[\fB\-\-verbose\fR|\fB\-\-full\fR] [\fIrecord\-path\fR]
+Run the installed codeo plugin's \fBscripts/meta.sh\fR from anywhere (or in
+the targeted project checkout when \fB\-p\fR/\fB\-\-project\fR is given),
+passing all flags and its exit status through.
+With no plugin found (through \fBCODEO_ROOT\fR or the plugin registry),
+it prints \fBcannot find the codeo plugin\fR and exits 4.
+.TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
@@ -9211,6 +9287,9 @@ including on a remote pool host or through a host service
 With \fBlist\fR and \fBls\fR, either name shows extra columns (image, freshness,
 resources, lock), per\-container label and mount lines,
 and unattached workspace volumes.
+.IP
+With \fBmeta\fR, either name adds workspace/disk, uptime/TZ, git identity,
+auth/SSH presence, project config, core CLI versions and project tools.
 .TP
 \fB\-\-worktree\fR
 Choose a native git worktree (\fBissue\fR, \fBgo\fR),
@@ -9318,8 +9397,8 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CLAUDE_CONFIG_DIR
 Claude Code's configuration directory (default \fB$HOME/.claude\fR),
-where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR
-and \fBcodeo update\fR look up the installed plugin.
+where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR,
+\fBcodeo meta\fR and \fBcodeo update\fR look up the installed plugin.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts for a container or sandbox,
@@ -9466,7 +9545,8 @@ The installed plugin's directory (it holds \fBscripts/lock.sh\fR);
 \fBcodeo update\fR reads it for the plugin version,
 \fBcodeo gate\fR runs its \fBscripts/gate.sh\fR,
 \fBcodeo release\fR runs its \fBscripts/release.sh\fR,
-and \fBcodeo doctor\fR runs its \fBscripts/doctor.sh\fR.
+\fBcodeo doctor\fR runs its \fBscripts/doctor.sh\fR,
+and \fBcodeo meta\fR runs its \fBscripts/meta.sh\fR.
 .TP
 .B CODEO_SBX
 The sbx program to run.
@@ -9843,6 +9923,10 @@ main() {
         home | issue | shell | open | list | ls | rm | go | done | default | engine | gate | release | doctor)
             project_resolve
             ;;
+        meta)
+            # meta works from anywhere without a project checkout; resolve only when -p/--project was passed.
+            [[ -z "$proj_flag" ]] || project_resolve
+            ;;
     esac
     case "$cmd" in
         serve) cmd_serve ${ARGS[@]+"${ARGS[@]}"} ;;
@@ -9861,6 +9945,7 @@ main() {
         gate) cmd_gate ${ARGS[@]+"${ARGS[@]}"} ;;
         release) cmd_release ${ARGS[@]+"${ARGS[@]}"} ;;
         doctor) cmd_doctor ${ARGS[@]+"${ARGS[@]}"} ;;
+        meta) cmd_meta ${ARGS[@]+"${ARGS[@]}"} ;;
         completion) cmd_completion ${ARGS[@]+"${ARGS[@]}"} ;;
         help) cmd_help "$@" ;;
         -h | --help)

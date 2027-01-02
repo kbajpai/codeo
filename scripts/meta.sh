@@ -23,15 +23,16 @@
 #       is a snapshot (worded for a late record as taken when the record was written). CRLF line endings are
 #       tolerated.
 #       A record that exists but cannot be read prints `No host record: <path> exists but cannot be read.`
-#       Without one, a single `No host record: …` line (the wording depends on whether the sandbox marker
-#       ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or /run/.containerenv
-#       exists; CODEO_DOCKERENV and CODEO_CONTAINERENV override those two). When none of the three exists this
-#       is a host checkout: the line says so, then `### This checkout, now` and `### This host, now` (the
-#       two-column host table), the host facts being the output of
-#       `bash ${CODEO_HOST:-<plugin>/.devcontainer/codeo-host.sh} capture --source host` parsed as a record
-#       (never run when a record exists or in a container or sandbox); a script that is missing, fails or
-#       prints nothing gives `Host facts unavailable: <path> was not found, did not run or printed nothing.`
-#       in place of the host table.
+#       Without one, a single `No host record: …` line inside a container or sandbox (the wording depends on
+#       whether the sandbox marker ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether
+#       /.dockerenv or /run/.containerenv exists; CODEO_DOCKERENV and CODEO_CONTAINERENV override those two).
+#       When none of the three exists this is a host checkout: it prints an informational `Host checkout: …`
+#       line, then `### This checkout, now` and `### This host, now` (the two-column host table), the host
+#       facts being the output of `bash ${CODEO_HOST:-<plugin>/.devcontainer/codeo-host.sh} capture --source host`
+#       parsed as a record (never run when a record exists or in a container or sandbox); a script that is
+#       missing, fails or prints nothing gives `Host facts unavailable: <path> was not found, did not run or
+#       printed nothing.` in place of the host table. If the host readings indicate a restricted agent terminal
+#       sandbox, a trailing `Note:` explains that host/auth/Docker/network facts may reflect the sandbox.
 set -euo pipefail
 
 usage() {
@@ -91,6 +92,8 @@ ENVIRONMENT
   CODEO_NOW            the current time in epoch seconds, for the age after Captured (default: the clock)
   CODEO_CGROUP         the cgroup mount read for live Memory and CPU limit rows (default /sys/fs/cgroup)
   CODEO_OS_RELEASE     the OS release file read for the live Runtime row (default /etc/os-release)
+  CODEO_PROC_UPTIME    the uptime file read for host-checkout uptime on Linux (default /proc/uptime)
+  CODEO_HOST_MODE      override active host mode (claude or agy); auto-detected from ANTIGRAVITY_* when unset
   CODEO_HOST           the host-record script run on a host checkout (default <plugin>/.devcontainer/codeo-host.sh)
   CODEO_SERVE_HOME     the serve home that script reads serve.conf under; on a host checkout, when this and
                        CODEO_HOME are unset, it is ~/<codename> from the project's config
@@ -131,6 +134,8 @@ done
 plugin_root=$(dirname "${BASH_SOURCE[0]}")/..
 # shellcheck source=../lib/mdcell.sh
 source "$plugin_root/lib/mdcell.sh"
+# shellcheck source=../lib/engine.sh
+source "$plugin_root/lib/engine.sh"
 
 # reset_facts: every fact starts empty, so a key the record lacks reads "unknown: not recorded".
 reset_facts() {
@@ -471,10 +476,19 @@ live_lock() {
 }
 
 # live_codeo <top>: plugin version, with local plugin.ref comparison when .codeo/config.json is readable.
+# Reads .claude-plugin/plugin.json first, falling back to root plugin.json (native agy plugin layout).
 live_codeo() {
-    local top=$1 ver pin=
-    ver=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$plugin_root/.claude-plugin/plugin.json" 2>/dev/null) || ver=
-    ver=${ver%%$'\n'*}
+    local top=$1 ver="" pin="" pjson
+    for pjson in "$plugin_root/.claude-plugin/plugin.json" "$plugin_root/plugin.json"; do
+        [[ -r $pjson ]] || continue
+        if command -v jq >/dev/null 2>&1; then
+            ver=$(jq -r '.version // empty | select(type == "string")' "$pjson" 2>/dev/null) || ver=""
+        else
+            ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pjson" 2>/dev/null) || ver=""
+        fi
+        ver=${ver%%$'\n'*}
+        [[ -z $ver ]] || break
+    done
     [[ -n $ver ]] || return 0
     if [[ -n $top && -r $top/.codeo/config.json ]] && command -v jq >/dev/null 2>&1; then
         pin=$(jq -r '.plugin.ref // empty' "$top/.codeo/config.json" 2>/dev/null) || pin=
@@ -542,15 +556,36 @@ live_workspace() {
     fi
 }
 
-# live_uptime_tz <noun>: container uptime (from /proc/1 on Linux when noun != checkout) and local timezone.
+# live_uptime_tz <noun>: uptime (from /proc/1 in containers, or /proc/uptime / sysctl kern.boottime on host
+# checkouts) and local timezone. Purely offline; falls back cleanly to timezone-only when unavailable.
 live_uptime_tz() {
-    local noun=$1 up= tz= now p1_mtime diff
+    local noun=$1 up= tz= now p1_mtime diff up_file up_line up_sec boot_raw boot_sec
     if [[ $noun != checkout && -d /proc/1 ]]; then
         now=${CODEO_NOW:-$(date +%s)}
         p1_mtime=$(stat -c %Y /proc/1 2>/dev/null) || p1_mtime=
         if [[ $now =~ ^[0-9]+$ && $p1_mtime =~ ^[0-9]+$ ]]; then
             diff=$((10#$now - 10#$p1_mtime))
             if ((diff >= 0)); then up="up $(duration_text "$diff")"; fi
+        fi
+    elif [[ $noun == checkout ]]; then
+        up_file=${CODEO_PROC_UPTIME:-/proc/uptime}
+        if [[ -r $up_file && ! -d $up_file ]]; then
+            up_line=$(first_line "$up_file")
+            up_sec=${up_line%%[[:space:]]*}
+            up_sec=${up_sec%%.*}
+            if [[ $up_sec =~ ^[0-9]{1,12}$ ]]; then
+                up="up $(duration_text "$((10#$up_sec))")"
+            fi
+        elif command -v sysctl >/dev/null 2>&1; then
+            boot_raw=$(run_quick sysctl -n kern.boottime) || boot_raw=
+            if [[ $boot_raw =~ sec[[:space:]]*=[[:space:]]*([0-9]+) ]]; then
+                boot_sec=${BASH_REMATCH[1]}
+                now=${CODEO_NOW:-$(date +%s)}
+                if [[ $now =~ ^[0-9]+$ ]]; then
+                    diff=$((10#$now - 10#$boot_sec))
+                    if ((diff >= 0)); then up="up $(duration_text "$diff")"; fi
+                fi
+            fi
         fi
     fi
     tz=$(date +%Z 2>/dev/null) || tz=
@@ -559,17 +594,24 @@ live_uptime_tz() {
     elif [[ -n $tz ]]; then printf 'TZ %s' "$tz"; fi
 }
 
-# live_git_identity: git user.name, user.email and commit.gpgsign; never reads remotes.
+# live_git_identity: git user.name, user.email and commit.gpgsign (+ gpg.format); never reads remotes.
 live_git_identity() {
-    local name email sign out=
+    local name email sign fmt out=
     name=$(git config user.name 2>/dev/null) || name=
     email=$(git config user.email 2>/dev/null) || email=
-    sign=$(git config commit.gpgsign 2>/dev/null) || sign=
+    sign=$(git config --bool commit.gpgsign 2>/dev/null) || sign=
     if [[ -n $name && -n $email ]]; then out="$name <$email>"
     elif [[ -n $name ]]; then out=$name
     elif [[ -n $email ]]; then out="<$email>"
     else out='not configured'; fi
-    [[ $sign != true ]] || out="$out (GPG sign on)"
+    if [[ $sign == true ]]; then
+        fmt=$(git config gpg.format 2>/dev/null) || fmt=
+        case "${fmt,,}" in
+            ssh) out="$out (SSH sign on)" ;;
+            x509) out="$out (X.509 sign on)" ;;
+            *) out="$out (GPG sign on)" ;;
+        esac
+    fi
     printf '%s' "$out"
 }
 
@@ -583,10 +625,11 @@ dir_nonempty() {
     return 1
 }
 
-# live_auth_wiring: presence-only check of gh, claude and SSH agent (never prints secrets or calls network).
+# live_auth_wiring: presence-only check of gh, claude, agy and SSH agent (never prints secrets or calls network).
 live_auth_wiring() {
     local gh_dir=${GH_CONFIG_DIR:-${HOME:-}/.config/gh} claude_dir=${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}
-    local gh_s claude_s ssh_s
+    local agy_cli_dir=${HOME:-}/.gemini/antigravity-cli gemini_dir=${HOME:-}/.gemini
+    local gh_s claude_s agy_s ssh_s
     if [[ -n ${GH_TOKEN:-} || -n ${GITHUB_TOKEN:-} ]]; then
         gh_s='gh: token in env'
     elif [[ -s $gh_dir/hosts.yml ]]; then
@@ -599,12 +642,17 @@ live_auth_wiring() {
     else
         claude_s='claude: not configured'
     fi
+    if dir_nonempty "$agy_cli_dir" || dir_nonempty "$gemini_dir"; then
+        agy_s='agy: configured'
+    else
+        agy_s='agy: not configured'
+    fi
     if [[ -n ${SSH_AUTH_SOCK:-} && -S ${SSH_AUTH_SOCK:-} ]]; then
         ssh_s='SSH agent: forwarded'
     else
         ssh_s='SSH agent: unset'
     fi
-    printf '%s · %s · %s' "$gh_s" "$claude_s" "$ssh_s"
+    printf '%s · %s · %s · %s' "$gh_s" "$claude_s" "$agy_s" "$ssh_s"
 }
 
 # live_project_config <top>: concise summary of suites, gate mode and wiki from .codeo/config.json.
@@ -629,10 +677,10 @@ live_project_config() {
     printf '%s' "$out"
 }
 
-# live_core_clis: local versions of installed core CLIs (claude, agy, gh, git, jq, bash).
+# live_core_clis: local versions of installed core CLIs (codeo, claude, agy, gh, git, jq, bash).
 live_core_clis() {
     local cmd raw ver out=
-    for cmd in claude agy gh git jq; do
+    for cmd in codeo claude agy gh git jq; do
         command -v "$cmd" >/dev/null 2>&1 || continue
         raw=$(run_quick "$cmd" --version) || raw=
         raw=${raw%%$'\n'*}
@@ -674,7 +722,7 @@ live_project_tools() {
 # answers. The noun `checkout` is the host-checkout table (no cgroup limits, no Runtime, no Image freshness).
 render_live() {
     local noun=$1 no_lead=${2:-0} cg=${CODEO_CGROUP:-/sys/fs/cgroup}
-    local top= rt= mem= cpu= checkout= lock= ver= img_raw= img=
+    local top= rt= mem= cpu= checkout= lock= ver= host_mode= img_raw= img=
     local ws= up_tz= git_id= auth= pcfg= clis= ptools=
 
     top=$(git rev-parse --show-toplevel 2>/dev/null) || top=
@@ -691,6 +739,7 @@ render_live() {
     checkout=$(live_checkout "$top")
     lock=$(live_lock "$top")
     ver=$(live_codeo "$top")
+    host_mode=$(codeo_host_mode 2>/dev/null) || host_mode=claude
 
     if ((verbose)); then
         ws=$(live_workspace "$top")
@@ -713,6 +762,7 @@ render_live() {
     [[ -z $checkout ]] || row 'Checkout' "$checkout"
     [[ -z $lock ]] || row 'Workflow lock' "$lock"
     [[ -z $ver ]] || row 'codeo' "$ver"
+    [[ -z $host_mode ]] || row 'Host mode' "$host_mode"
     [[ -z $img ]] || row 'Image freshness' "$img"
     if ((verbose)); then
         [[ -z $ws ]] || row 'Workspace' "$ws"
@@ -731,7 +781,7 @@ tmp=
 trap '[[ -z ${tmp:-} ]] || rm -f "$tmp"' EXIT
 render_host_checkout() {
     local host_script=${CODEO_HOST:-$plugin_root/.devcontainer/codeo-host.sh} ok= codename= serve_home=
-    echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this is a host checkout; the facts below were read from this machine now. A sandbox whose start script has not run looks the same: run codeo issue <N> --sandbox on the host to write its record.'
+    echo 'Host checkout: no container or sandbox markers found, so the facts below were read live from this machine. (If you expected an sbx sandbox whose start script has not run yet, run codeo issue <N> --sandbox on the host.)'
     render_live checkout
     echo
     # The plugin's own codeo-host.sh is unrendered, so the project's serve home comes from its codename.
@@ -755,6 +805,11 @@ render_host_checkout() {
         echo '### This host, now'
         echo
         render_host_table
+        if [[ ${host_name,,} == sandbox ]] || \
+            [[ $engine == unknown:* && $lan_ip == unknown:* && -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}${ANTIGRAVITY_PROJECT_ID:-}${ANTIGRAVITY_CLI:-} ]]; then
+            echo
+            echo 'Note: this shell appears to be running inside a restricted agent terminal sandbox; host, auth, Docker, and network readings above may reflect the sandbox rather than the underlying host (run `codeo meta --verbose` in a regular host terminal for unmasked host facts).'
+        fi
     elif [[ -z $tmp ]]; then
         echo 'Host facts unavailable: no temporary file could be created.'
     else

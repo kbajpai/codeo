@@ -23,6 +23,7 @@ CODEO_PLUGINS_FILE	test seam: replaces `~/.claude/plugins/installed_plugins.json
 CODEO_PLUGIN_BASE	test seam: stands in for `https://github.com` in `lib/codename.sh`; tests point it at local bare repositories
 CODEO_PLUGIN_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROC_LOADAVG	test seam: file `codeo-serve.sh` reads the 1-minute CPU load average from on Linux (default `/proc/loadavg`)
+CODEO_PROC_UPTIME	test seam: file `meta.sh` reads host uptime seconds from on Linux (default `/proc/uptime`)
 CODEO_PROC_VERSION	test seam: file `codeo-serve.sh` reads to tell WSL2 from Linux (default `/proc/version`)
 CODEO_PROJECT_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROMPT_TTY	test seam: stands in for a terminal in `lib/prompt.sh`

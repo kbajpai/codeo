@@ -24,5 +24,6 @@ Report its output verbatim, then end with the closing block and nothing else. Th
 ```
 
 - **Done** is one short sentence. The tables go above the rule, not inside it; do not re-summarize their values.
-- **Next goal** is `nothing further` when everything looks healthy; if `Image freshness` shows `❌` (mismatch) or `No host record:` named a recovery command, make that rebuild or recovery command the goal and step 1.
+- **Next goal** is `nothing further` on a healthy container, sandbox, or host checkout (`Host checkout:` with `### This checkout, now` and `### This host, now` is informational, not a missing-record error); only when `Image freshness` shows `❌` (mismatch) or a container/sandbox `No host record:` line names a recovery command should that rebuild or recovery command become the goal and step 1.
 - **Steps** is one step: the exact command when an action was flagged, otherwise the default step above, unchanged.
+- **Terminal sandbox note:** when `meta.sh` runs inside a restricted agent terminal sandbox (where host files, Docker socket, or network interfaces are hidden and `meta.sh` prints its terminal sandbox `Note:`), keep the output verbatim and do not treat masked readings (`Host name: sandbox`, `gh: not configured`, `Engine: unknown`, `LAN IP: unknown`) as host misconfigurations; running `codeo meta --verbose` in a regular host terminal reads the underlying host directly.

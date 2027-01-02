@@ -1,4 +1,4 @@
-.\" codeo-template: 158
+.\" codeo-template: 159
 .TH CODEO 1 "2026-12-31" "codeo 1.15.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -981,6 +981,14 @@ When the project targeted via \fB\-p\fR/\fB\-\-project\fR did not come from
 the current directory, it first changes to that project's recorded checkout
 and exits 2 if the checkout is missing.
 .TP
+\fBcodeo meta\fR [\fB\-\-project\fR \fIcodename\fR] \c
+[\fB\-\-verbose\fR|\fB\-\-full\fR] [\fIrecord\-path\fR]
+Run the installed codeo plugin's \fBscripts/meta.sh\fR from anywhere (or in
+the targeted project checkout when \fB\-p\fR/\fB\-\-project\fR is given),
+passing all flags and its exit status through.
+With no plugin found (through \fBCODEO_ROOT\fR or the plugin registry),
+it prints \fBcannot find the codeo plugin\fR and exits 4.
+.TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options
@@ -1204,6 +1212,9 @@ including on a remote pool host or through a host service
 With \fBlist\fR and \fBls\fR, either name shows extra columns (image, freshness,
 resources, lock), per\-container label and mount lines,
 and unattached workspace volumes.
+.IP
+With \fBmeta\fR, either name adds workspace/disk, uptime/TZ, git identity,
+auth/SSH presence, project config, core CLI versions and project tools.
 .TP
 \fB\-\-worktree\fR
 Choose a native git worktree (\fBissue\fR, \fBgo\fR),
@@ -1311,8 +1322,8 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CLAUDE_CONFIG_DIR
 Claude Code's configuration directory (default \fB$HOME/.claude\fR),
-where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR
-and \fBcodeo update\fR look up the installed plugin.
+where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR,
+\fBcodeo meta\fR and \fBcodeo update\fR look up the installed plugin.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts for a container or sandbox,
@@ -1459,7 +1470,8 @@ The installed plugin's directory (it holds \fBscripts/lock.sh\fR);
 \fBcodeo update\fR reads it for the plugin version,
 \fBcodeo gate\fR runs its \fBscripts/gate.sh\fR,
 \fBcodeo release\fR runs its \fBscripts/release.sh\fR,
-and \fBcodeo doctor\fR runs its \fBscripts/doctor.sh\fR.
+\fBcodeo doctor\fR runs its \fBscripts/doctor.sh\fR,
+and \fBcodeo meta\fR runs its \fBscripts/meta.sh\fR.
 .TP
 .B CODEO_SBX
 The sbx program to run.
