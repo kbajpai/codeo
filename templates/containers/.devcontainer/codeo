@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 339
+# codeo-template: 340
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -244,7 +244,9 @@ verbose_on() { [[ -n "${CODEO_VERBOSE:-}" && "${CODEO_VERBOSE}" != 0 ]]; }
 # non-TTY stderr emits plain lines with no ANSI escape codes or carriage returns. CODEO_PROGRESS=0 suppresses
 # progress; CODEO_PROGRESS=1 forces plain transient progress lines on non-TTY stderr.
 prog_spin_pid=""
+prog_spin_owner=""
 prog_cursor_hidden=0
+prog_cursor_owner=""
 prog_tick=""
 prog_step_t=0
 # prog_label_file: when it names a readable file, the spinner appends " — <its first line>" to its label
@@ -299,12 +301,14 @@ prog_cursor_hide() {
     if prog_use_color && [[ "$prog_cursor_hidden" == 0 ]]; then
         printf '\033[?25l' >&2 2>/dev/null || true
         prog_cursor_hidden=1
+        prog_cursor_owner=${BASH_SUBSHELL:-0}
     fi
 }
 
 prog_cursor_show() {
-    if [[ "$prog_cursor_hidden" == 1 ]]; then
+    if [[ "$prog_cursor_hidden" == 1 && "${BASH_SUBSHELL:-0}" == "${prog_cursor_owner:-0}" ]]; then
         prog_cursor_hidden=0
+        prog_cursor_owner=""
         if prog_use_color; then
             printf '\033[?25h' >&2 2>/dev/null || true
         fi
@@ -314,6 +318,7 @@ prog_cursor_show() {
 # prog_spin_stop: terminate any active spinner cleanly, restore cursor, and erase its transient TTY line.
 prog_spin_stop() {
     if [[ -n "$prog_spin_pid" ]]; then
+        [[ "${BASH_SUBSHELL:-0}" == "${prog_spin_owner:-0}" ]] || return 0
         local child
         kill -STOP "$prog_spin_pid" 2>/dev/null || true
         if command -v pgrep >/dev/null 2>&1; then
@@ -324,6 +329,7 @@ prog_spin_stop() {
         kill -KILL "$prog_spin_pid" 2>/dev/null || true
         wait "$prog_spin_pid" 2>/dev/null || true
         prog_spin_pid=""
+        prog_spin_owner=""
         if prog_is_tty; then
             if prog_use_color; then
                 prog_cursor_show
@@ -362,6 +368,9 @@ redact_line() {
 # Uses no ANSI escape codes when NO_COLOR is set, and exits immediately on TERM.
 prog_spin_start() {
     local label=$1 start=${2:-0} pf=$prog_label_file tick use_utf8=0 use_color=0
+    if [[ -n "$prog_spin_pid" && "${BASH_SUBSHELL:-0}" != "${prog_spin_owner:-0}" ]]; then
+        return 0
+    fi
     prog_spin_stop
     prog_is_tty || return 0
     prog_tick_init
@@ -426,6 +435,7 @@ prog_spin_start() {
         done
     ) </dev/null &
     prog_spin_pid=$!
+    prog_spin_owner=${BASH_SUBSHELL:-0}
 }
 
 # prog_transient_start <msg>: show a transient status line for a wait phase (erased before stdout or shell).

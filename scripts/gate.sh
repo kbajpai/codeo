@@ -464,6 +464,7 @@ gate_kill_group() {
 }
 
 gate_prog_spin_pid=
+gate_prog_spin_owner=
 gate_run_pid=
 gate_run_pr=
 gate_run_started=
@@ -553,6 +554,7 @@ gate_prog_use_color() {
 
 gate_prog_spin_stop() {
     if [[ -n $gate_prog_spin_pid ]]; then
+        [[ "${BASH_SUBSHELL:-0}" == "${gate_prog_spin_owner:-0}" ]] || return 0
         local spin_pid=$gate_prog_spin_pid child
         # Bash (seen on 4.4, 5.2 and 5.3) can drop a SIGTERM delivered during initialize_subshell()
         # when the parent has a TERM trap installed, deadlocking wait; SIGKILL cannot be caught or
@@ -567,6 +569,7 @@ gate_prog_spin_stop() {
         kill -KILL "$spin_pid" > /dev/null 2>&1 || true
         wait "$spin_pid" > /dev/null 2>&1 || true
         gate_prog_spin_pid=
+        gate_prog_spin_owner=
         [[ -z ${gate_run_file:-} ]] || rm -f "$gate_run_file.tmp.${gate_run_pid:-$$}.$spin_pid"
         if gate_prog_is_tty; then
             if gate_prog_use_color; then
@@ -605,6 +608,9 @@ gate_prog_notice() {
 # prints plain periodic heartbeats on non-TTY stderr (every CODEO_GATE_HEARTBEAT seconds, default 30).
 gate_prog_spin_start() {
     local phase=$1 base_msg=$2 llog=${3:-} mlog=${4:-} mhost=${5:-} lhost=${6:-}
+    if [[ -n $gate_prog_spin_pid && "${BASH_SUBSHELL:-0}" != "${gate_prog_spin_owner:-0}" ]]; then
+        return 0
+    fi
     gate_prog_spin_stop
     # When CODEO_PROGRESS=0 and there are no progress logs to follow, no watcher is needed.
     if [[ ${CODEO_PROGRESS:-} == 0 && -z $llog && -z $mlog ]]; then
@@ -743,6 +749,7 @@ gate_prog_spin_start() {
         done
     ) < /dev/null 9>&- &
     gate_prog_spin_pid=$!
+    gate_prog_spin_owner=${BASH_SUBSHELL:-0}
 }
 
 # gate_prog_start <phase> <msg> [<linux_log>] [<mac_log>] [<mac_host>] [<linux_host>]: announce a phase on stderr, update

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 56
+# codeo-template: 57
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -1082,7 +1082,9 @@ cmd_remove() {
 
 # Progress spinner helpers for `hosts` probing (stderr only; bash 3.2 safe; matches lib/ui.sh).
 pool_spin_pid=""
+pool_spin_owner=""
 pool_cursor_hidden=0
+pool_cursor_owner=""
 pool_tick=""
 pool_fmt_secs() {
     local s=${1:-0}
@@ -1116,11 +1118,13 @@ pool_cursor_hide() {
     if pool_use_color && [[ "$pool_cursor_hidden" == 0 ]]; then
         printf '\033[?25l' >&2 2>/dev/null || true
         pool_cursor_hidden=1
+        pool_cursor_owner=${BASH_SUBSHELL:-0}
     fi
 }
 pool_cursor_show() {
-    if [[ "$pool_cursor_hidden" == 1 ]]; then
+    if [[ "$pool_cursor_hidden" == 1 && "${BASH_SUBSHELL:-0}" == "${pool_cursor_owner:-0}" ]]; then
         pool_cursor_hidden=0
+        pool_cursor_owner=""
         if pool_use_color; then
             printf '\033[?25h' >&2 2>/dev/null || true
         fi
@@ -1128,6 +1132,7 @@ pool_cursor_show() {
 }
 pool_spin_stop() {
     if [[ -n "$pool_spin_pid" ]]; then
+        [[ "${BASH_SUBSHELL:-0}" == "${pool_spin_owner:-0}" ]] || return 0
         local child
         kill -STOP "$pool_spin_pid" 2>/dev/null || true
         if command -v pgrep >/dev/null 2>&1; then
@@ -1138,6 +1143,7 @@ pool_spin_stop() {
         kill -KILL "$pool_spin_pid" 2>/dev/null || true
         wait "$pool_spin_pid" 2>/dev/null || true
         pool_spin_pid=""
+        pool_spin_owner=""
         if pool_is_tty; then
             if pool_use_color; then
                 pool_cursor_show
@@ -1151,6 +1157,9 @@ pool_spin_stop() {
 }
 pool_spin_start() {
     local label=$1 tick use_utf8=0 use_color=0
+    if [[ -n "$pool_spin_pid" && "${BASH_SUBSHELL:-0}" != "${pool_spin_owner:-0}" ]]; then
+        return 0
+    fi
     pool_spin_stop
     [[ "${CODEO_PROGRESS:-}" != 0 ]] || return 0
     if ! pool_is_tty; then
@@ -1206,6 +1215,7 @@ pool_spin_start() {
         done
     ) </dev/null &
     pool_spin_pid=$!
+    pool_spin_owner=${BASH_SUBSHELL:-0}
 }
 
 # The fixed script run inside the controller's home image (with the serve volume mounted read-only at /d) to
