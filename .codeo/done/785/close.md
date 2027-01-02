@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Archiving `.codeo/785/` to `.codeo/done/785/` and opening the pull request.
+Phase 1 complete: archived `.codeo/785/` to `.codeo/done/785/`, opened PR #790 (https://github.com/kbajpai/codeo/pull/790), and moved #785 to `In review` on #3 Codeo. The workflow lock stays held until the pull request merges.
 
 ## Questions
 
@@ -24,8 +24,12 @@ None.
 
 2027-01-02
 
+#790 https://github.com/kbajpai/codeo/pull/790
+
 Cleared by `qc.md` Round 1 (`2027-01-02`): `clear — forward to /codeo:close` (no override).
+
+Board: `board.sh: #785 In progress → In review on #3 Codeo`
 
 ## Log
 
-- 2027-01-02 — archived dossier for PR creation · cost: codeo 1.16.0 · 1m · subagent · time: model 0m30s · tools 0m30s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m00s · on linux-x86_64
+- 2027-01-02 — archived dossier and opened PR #790 · board: In review on #3 · cost: codeo 1.16.0 · 2m · subagent · time: model 0m45s · tools 1m15s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m00s · on linux-x86_64
