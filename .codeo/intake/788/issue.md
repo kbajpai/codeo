@@ -1,4 +1,4 @@
-# Issue draft — release watcher owner guard
+# Issue #788 — issue
 
 ## Questions
 
@@ -8,6 +8,7 @@
 - **Recommendation:** approve as drafted.
 
 **Answer:**
+approved as drafted (engineer, in the conversation, 2027-01-02).
 
 ## Draft
 
@@ -56,4 +57,4 @@ Then follow the workflow: `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/code
 
 ## Outcome
 
-_Pending — not yet approved._
+Filed as #788.
