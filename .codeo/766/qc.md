@@ -68,7 +68,7 @@ Graded base: 748d3e0cb70c519f8eb4259d6c1bced2bb68eb1f
 | 7 | Running `codeo meta [--verbose\|--full] [record-path]` (from anywhere, or with `-p <project>`) invokes the resolved plugin's `scripts/meta.sh` with flags and exit status passed through, exits 4 when the plugin cannot be found, and is documented in `codeo help`, completions, and `codeo.1`. | met | `templates/containers/.devcontainer/codeo`, `codeo.1`, `tests/codeo-meta-cli.test.sh`, `tests/codeo-help.test.sh`, `tests/manpage.test.sh` |
 | 8 | Automated tests in `tests/` cover all six `meta.sh` changes and the `codeo meta` CLI subcommand without requiring network access, and container template sync checks (`scripts/containers.sh --check`, `tests/man-embed.test.sh`) pass. | met | All 16 verification suites including `tests/script-help.test.sh`, `tests/manpage.test.sh`, `tests/man-embed.test.sh`, `scripts/containers.sh --check`, and `tools/shellcheck.sh` pass |
 
-- **Blocking findings:** None.
+- **Findings:** None.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
