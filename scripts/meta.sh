@@ -92,6 +92,7 @@ ENVIRONMENT
   CODEO_NOW            the current time in epoch seconds, for the age after Captured (default: the clock)
   CODEO_CGROUP         the cgroup mount read for live Memory and CPU limit rows (default /sys/fs/cgroup)
   CODEO_OS_RELEASE     the OS release file read for the live Runtime row (default /etc/os-release)
+  CODEO_PROC_UPTIME    the uptime file read for host-checkout uptime on Linux (default /proc/uptime)
   CODEO_HOST_MODE      override active host mode (claude or agy); auto-detected from ANTIGRAVITY_* when unset
   CODEO_HOST           the host-record script run on a host checkout (default <plugin>/.devcontainer/codeo-host.sh)
   CODEO_SERVE_HOME     the serve home that script reads serve.conf under; on a host checkout, when this and

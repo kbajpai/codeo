@@ -41,6 +41,13 @@ None.
   - `tests/meta.test.sh`, `tests/meta-skill.test.sh`, `tests/codeo-meta-cli.test.sh`, `tests/codeo-help.test.sh`, `tests/codeo-command.test.sh`, `tests/manpage.test.sh`, `tests/man-embed.test.sh`, `tests/env-docs.test.sh`, `tests/template-manifest.test.sh`, `tests/gnu-free.test.sh`, `tests/pipefail-safe.test.sh`, `tests/system-path.test.sh`, `tests/changelog.test.sh`, `tests/readme.test.sh`, `tests/inventory.test.sh`
   - `tools/shellcheck.sh`, `scripts/containers.sh --check`, `overlap.sh --outside 766` (empty)
 
+### Round 2 — 2027-01-02
+
+(send-back from qc.md round 1)
+
+- Documented `CODEO_PROC_UPTIME` in `scripts/meta.sh` `help_text()`'s `ENVIRONMENT` section to resolve QC Round 1 Blocking #1.
+- Verification (all exit 0): `tests/script-help.test.sh`, `tests/meta.test.sh`, `tests/env-docs.test.sh`, `tools/shellcheck.sh scripts/meta.sh`.
+
 ## Notes
 
 None.
@@ -48,3 +55,4 @@ None.
 ## Log
 
 - 2027-01-02 — implemented all 4 plan tasks and passed all 15 verification suites · cost: codeo 1.15.0 · 55m · gemini-4-neon-high 256k in + 16M cached / 61k out · gemini-helium-tiered-xhigh 150k in + 2.1M cached / 20k out · time: model 7m55s · tools 3m24s · network 2m56s · engineer 0m00s · idle 41m14s · wall 55m29s · on unrecorded
+- 2027-01-02 — round 2: added CODEO_PROC_UPTIME to meta.sh help_text ENVIRONMENT and verified script-help.test.sh · cost: codeo 1.15.0 · 59m · gemini-4-neon-high 275k in + 17.0M cached / 65k out · gemini-helium-tiered-xhigh 178k in + 2.6M cached / 24k out · time: model 8m25s · tools 3m40s · network 3m05s · engineer 0m00s · idle 43m50s · wall 59m00s · on unrecorded
