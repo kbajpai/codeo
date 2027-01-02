@@ -1654,6 +1654,7 @@ install_plugins() {
             set -euo pipefail
             trap - INT TERM
             inst_spin_pid=""
+            inst_spin_owner=""
             inst_step_tag=""
             trap 'printf "%s\n" "$plugins_changed" >"$st"' EXIT
             ensure_superpowers
@@ -1671,7 +1672,7 @@ install_plugins() {
             inst_spin_pid=""
             inst_spin_owner=""
             inst_step_tag=""
-            trap '[[ -z ${agy_clone_tmp:-} ]] || rm -rf "$agy_clone_tmp"; printf "%s\n" "$agy_changed" >"$st"' EXIT
+            trap '[[ -z ${agy_clone_tmp:-} ]] || rm -rf "$agy_clone_tmp" || true; printf "%s\n" "$agy_changed" >"$st"' EXIT
             ensure_agy_superpowers
             ensure_agy_codeo
         )
