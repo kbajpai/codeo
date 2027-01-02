@@ -484,7 +484,89 @@ live_codeo() {
         if command -v jq >/dev/null 2>&1; then
             ver=$(jq -r '.version // empty | select(type == "string")' "$pjson" 2>/dev/null) || ver=""
         else
-            ver=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$pjson" 2>/dev/null) || ver=""
+            ver=$(awk '
+                { s = s $0 "\n" }
+                END {
+                    n = length(s)
+                    i = 1
+                    depth = 0
+                    in_root_obj = 0
+                    expect_key = 0
+                    want_val = 0
+                    after_colon = 0
+                    while (i <= n) {
+                        c = substr(s, i, 1)
+                        if (c ~ /[ \t\r\n]/) { i++; continue }
+                        if (c == "\"") {
+                            i++
+                            str = ""
+                            closed = 0
+                            while (i <= n) {
+                                ch = substr(s, i, 1)
+                                if (ch == "\\") {
+                                    i++
+                                    if (i > n) break
+                                    ec = substr(s, i, 1)
+                                    if (ec == "\"" || ec == "\\" || ec == "/") str = str ec
+                                    else if (ec == "n") str = str "\n"
+                                    else if (ec == "r") str = str "\r"
+                                    else if (ec == "t") str = str "\t"
+                                    else str = str "\\" ec
+                                    i++
+                                } else if (ch == "\"") {
+                                    closed = 1
+                                    i++
+                                    break
+                                } else {
+                                    str = str ch
+                                    i++
+                                }
+                            }
+                            if (!closed) exit 1
+                            if (in_root_obj && depth == 1) {
+                                if (expect_key) {
+                                    want_val = (str == "version")
+                                    expect_key = 0
+                                    after_colon = 0
+                                } else if (want_val && after_colon) {
+                                    printf "%s\n", str
+                                    exit 0
+                                }
+                            }
+                            continue
+                        }
+                        if (c == "{") {
+                            if (depth == 0) in_root_obj = 1
+                            depth++
+                            if (in_root_obj && depth == 1) { expect_key = 1; want_val = 0; after_colon = 0 }
+                            else if (in_root_obj && depth == 2 && want_val && after_colon) { want_val = 0; after_colon = 0 }
+                            i++; continue
+                        }
+                        if (c == "}") {
+                            depth--
+                            if (depth <= 0) exit 0
+                            i++; continue
+                        }
+                        if (c == "[") {
+                            if (depth == 0) exit 0
+                            if (in_root_obj && depth == 1 && want_val && after_colon) { want_val = 0; after_colon = 0 }
+                            depth++
+                            i++; continue
+                        }
+                        if (c == "]") {
+                            depth--
+                            if (depth <= 0) exit 0
+                            i++; continue
+                        }
+                        if (in_root_obj && depth == 1) {
+                            if (c == ":") { after_colon = 1; i++; continue }
+                            if (c == ",") { expect_key = 1; want_val = 0; after_colon = 0; i++; continue }
+                            if (want_val && after_colon) { want_val = 0; after_colon = 0 }
+                        }
+                        i++
+                    }
+                }
+            ' "$pjson" 2>/dev/null) || ver=""
         fi
         ver=${ver%%$'\n'*}
         [[ -z $ver ]] || break
@@ -739,7 +821,9 @@ render_live() {
     checkout=$(live_checkout "$top")
     lock=$(live_lock "$top")
     ver=$(live_codeo "$top")
-    host_mode=$(codeo_host_mode 2>/dev/null) || host_mode=claude
+    if ! host_mode=$(codeo_host_mode 2>/dev/null); then
+        host_mode="⚠️ invalid CODEO_HOST_MODE (${CODEO_HOST_MODE:-}; expected claude or agy)"
+    fi
 
     if ((verbose)); then
         ws=$(live_workspace "$top")
@@ -806,7 +890,7 @@ render_host_checkout() {
         echo
         render_host_table
         if [[ ${host_name,,} == sandbox ]] || \
-            [[ $engine == unknown:* && $lan_ip == unknown:* && -n ${ANTIGRAVITY_AGENT:-}${ANTIGRAVITY_CONVERSATION_ID:-}${ANTIGRAVITY_PROJECT_ID:-}${ANTIGRAVITY_CLI:-} ]]; then
+            [[ $engine == unknown:* && $lan_ip == unknown:* && $(CODEO_HOST_MODE= codeo_host_mode 2>/dev/null) == agy ]]; then
             echo
             echo 'Note: this shell appears to be running inside a restricted agent terminal sandbox; host, auth, Docker, and network readings above may reflect the sandbox rather than the underlying host (run `codeo meta --verbose` in a regular host terminal for unmasked host facts).'
         fi

@@ -102,6 +102,14 @@ for c in "help doctor" "doctor --help" "completion bash" "completion zsh"; do
     grep -qF 'doctor' <<<"$out" || fail "case 5 ($c): missing doctor: $out"
 done
 
+# 6. Relative CODEO_ROOT resolves against the invocation directory even when -p switches to another checkout.
+rc=0
+out=$(cd "$outside" && env -i HOME="$home_dir" PATH="$test_path" CODEO_HOME="$codeo_home" CODEO_ROOT="../fake-plugin" \
+    bash "$codeo_bin" -p myproj doctor --markdown 2>&1) || rc=$?
+[[ $rc -eq 0 ]] || fail "case 6 (relative CODEO_ROOT): expected exit 0, got $rc: $out"
+grep -qxF "cwd=$(cd "$proj" && pwd -P)" <<<"$out" || fail "case 6 (relative CODEO_ROOT): wrong cwd: $out"
+grep -qxF 'args=--markdown' <<<"$out" || fail "case 6 (relative CODEO_ROOT): wrong args: $out"
+
 if ((failures > 0)); then
     echo "$failures failure(s)" >&2
     exit 1

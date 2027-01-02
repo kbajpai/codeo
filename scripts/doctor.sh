@@ -1741,25 +1741,169 @@ if [[ $config_ok -eq 1 ]]; then
             else
                 host_suite_cmds=$(jq -r '(.suites // [])[] | select((.runner // "host") == "host") | (.build // ""), (.test // ""), (.preflight // "")' "$CODEO_STATE_DIR/config.json" 2>/dev/null || true)
                 host_req_missing=()
+                host_adv_missing=()
+                host_cmd_tokens=""
                 if [[ -n $host_suite_cmds ]]; then
-                    for tool in "${missing[@]}"; do
-                        if awk -v t="$tool" '
-                            {
-                                n = split($0, a, /[[:space:]|;&()'\''"]+/)
-                                for (i = 1; i <= n; i++) {
-                                    if (a[i] == t) { found = 1; exit }
+                    # Extract only command-position words (never arguments, quoted strings, or redirection targets).
+                    host_cmd_tokens=$(awk '
+                        {
+                            line = $0
+                            len = length(line)
+                            i = 1
+                            expect_cmd = 1
+                            skip_next = 0
+                            in_env = 0
+                            in_command = 0
+                            depth = 0
+                            while (i <= len) {
+                                c = substr(line, i, 1)
+                                if (c == " " || c == "\t") { i++; continue }
+                                if (c == "#") break
+                                # Redirections (&>, [N]<, [N]>) skip their target without changing command position.
+                                if ((c == "&" && substr(line, i + 1, 1) == ">") || c == ">" || c == "<" || (c ~ /^[0-9]$/ && substr(line, i) ~ /^[0-9]+[<>]/)) {
+                                    if (c == "&") {
+                                        i += 2
+                                        if (i <= len && substr(line, i, 1) == ">") i++
+                                    } else {
+                                        while (i <= len && substr(line, i, 1) ~ /^[0-9]$/) i++
+                                        op = substr(line, i, 1)
+                                        i++
+                                        if (i <= len && substr(line, i, 1) == op) {
+                                            i++
+                                            if (op == "<" && i <= len && substr(line, i, 1) == "-") i++
+                                        } else if (i <= len && (substr(line, i, 1) == "&" || substr(line, i, 1) == ">" || substr(line, i, 1) == "|")) {
+                                            i++
+                                        }
+                                    }
+                                    if (i <= len && substr(line, i, 1) !~ /[ \t;|&()<>#]/) {
+                                        while (i <= len) {
+                                            rc = substr(line, i, 1)
+                                            if (rc ~ /[ \t;|&()<>#]/) break
+                                            if (rc == "\\") { i += 2; continue }
+                                            if (rc == "'\''") {
+                                                i++; while (i <= len && substr(line, i, 1) != "'\''") i++; i++; continue
+                                            }
+                                            if (rc == "\"") {
+                                                i++
+                                                while (i <= len) {
+                                                    dc = substr(line, i, 1)
+                                                    if (dc == "\\") { i += 2; continue }
+                                                    if (dc == "\"") { i++; break }
+                                                    i++
+                                                }
+                                                continue
+                                            }
+                                            i++
+                                        }
+                                    } else {
+                                        skip_next = 1
+                                    }
+                                    continue
+                                }
+                                # Unquoted command separators reset command position.
+                                if (c == ";" || c == "|" || c == "&" || c == "`") {
+                                    if ((c == "|" || c == "&" || c == ";") && substr(line, i + 1, 1) == c) i += 2
+                                    else if (c == "|" && substr(line, i + 1, 1) == "&") i += 2
+                                    else i++
+                                    expect_cmd = 1; skip_next = 0; in_env = 0; in_command = 0
+                                    continue
+                                }
+                                if (c == "(") {
+                                    sub_expect[++depth] = 0
+                                    expect_cmd = 1; skip_next = 0; in_env = 0; in_command = 0
+                                    i++; continue
+                                }
+                                if (c == "$" && substr(line, i + 1, 1) == "(") {
+                                    sub_expect[++depth] = expect_cmd
+                                    expect_cmd = 1; skip_next = 0; in_env = 0; in_command = 0
+                                    i += 2; continue
+                                }
+                                if (c == ")") {
+                                    if (depth > 0) { expect_cmd = sub_expect[depth]; depth-- }
+                                    else expect_cmd = 0
+                                    skip_next = 0; in_env = 0; in_command = 0
+                                    i++; continue
+                                }
+                                if (c == "}") {
+                                    expect_cmd = 0; skip_next = 0; in_env = 0; in_command = 0
+                                    i++; continue
+                                }
+                                # Read one shell word, stripping outer quote syntax for command matching.
+                                w = ""
+                                while (i <= len) {
+                                    wc = substr(line, i, 1)
+                                    if (wc ~ /[ \t;|&()<>`]/ || (wc == "$" && substr(line, i + 1, 1) == "(")) break
+                                    if (wc == "\\") {
+                                        i++
+                                        if (i <= len) { w = w substr(line, i, 1); i++ }
+                                        continue
+                                    }
+                                    if (wc == "'\''") {
+                                        i++
+                                        while (i <= len && substr(line, i, 1) != "'\''") { w = w substr(line, i, 1); i++ }
+                                        if (i <= len) i++
+                                        continue
+                                    }
+                                    if (wc == "\"") {
+                                        i++
+                                        while (i <= len) {
+                                            dc = substr(line, i, 1)
+                                            if (dc == "\\") {
+                                                i++
+                                                if (i <= len) { w = w substr(line, i, 1); i++ }
+                                                continue
+                                            }
+                                            if (dc == "\"") { i++; break }
+                                            w = w dc; i++
+                                        }
+                                        continue
+                                    }
+                                    w = w wc; i++
+                                }
+                                if (skip_next) { skip_next = 0; continue }
+                                if (!expect_cmd) continue
+                                if (in_env) {
+                                    if (w == "--") { in_env = 0; continue }
+                                    if (w == "-u" || w == "--unset" || w == "-C" || w == "--chdir" || w == "-S" || w == "--split-string") { skip_next = 1; continue }
+                                    if (w ~ /^-/) continue
+                                    if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+                                    in_env = 0
+                                }
+                                if (in_command) {
+                                    if (w == "--") { in_command = 0; continue }
+                                    if (w == "-p") continue
+                                    if (w ~ /^-[A-Za-z]*[vV]/) { in_command = 0; expect_cmd = 0; continue }
+                                    if (w ~ /^-/) continue
+                                    in_command = 0
+                                }
+                                if (w == "env") { in_env = 1; continue }
+                                if (w == "command") { in_command = 1; continue }
+                                if (w == "{" || w == "!" || w == "if" || w == "then" || w == "elif" || w == "else" || w == "do" || w == "while" || w == "until" || w == "time" || w == "builtin" || w == "exec" || w == "nohup") continue
+                                if (w ~ /^[A-Za-z_][A-Za-z0-9_]*=/) continue
+                                if (w != "") {
+                                    if (!(w in seen)) { seen[w] = 1; print w }
+                                    expect_cmd = 0
                                 }
                             }
-                            END { exit(found ? 0 : 1) }
-                        ' <<<"$host_suite_cmds"; then
-                            host_req_missing+=("$tool")
-                        fi
-                    done
+                        }
+                    ' <<<"$host_suite_cmds")
                 fi
+                for tool in "${missing[@]}"; do
+                    if [[ -n $host_cmd_tokens ]] && grep -qxF -- "$tool" <<<"$host_cmd_tokens"; then
+                        host_req_missing+=("$tool")
+                    else
+                        host_adv_missing+=("$tool")
+                    fi
+                done
                 tools_list=$(printf '%s, ' "${missing[@]}")
                 if [[ ${#host_req_missing[@]} -gt 0 ]]; then
                     req_list=$(printf '%s, ' "${host_req_missing[@]}")
-                    report fail tools "not installed on this host (required by a host-runner suite): ${req_list%, }; install them locally or switch the suite runner to container"
+                    if [[ ${#host_adv_missing[@]} -gt 0 ]]; then
+                        adv_list=$(printf '%s, ' "${host_adv_missing[@]}")
+                        report fail tools "not installed on this host (required by a host-runner suite): ${req_list%, }; also missing (advisory): ${adv_list%, }; install them locally or switch the suite runner to container"
+                    else
+                        report fail tools "not installed on this host (required by a host-runner suite): ${req_list%, }; install them locally or switch the suite runner to container"
+                    fi
                 else
                     report unverified tools "not installed on this host: ${tools_list%, } (advisory; install locally if needed on this host)"
                 fi
@@ -2057,22 +2201,28 @@ if [[ $config_ok -eq 1 && ! -e ${CODEO_DOCKERENV:-/.dockerenv} && ! -e ${CODEO_C
             cli_repo=${cli_repo:-kbajpai/codeo}
             report unverified codeo-cli "codeo host command is not on PATH; install with: curl -fsSL https://raw.githubusercontent.com/$cli_repo/main/install.sh | bash -s -- --cli-only"
         else
-            cli_raw=$(codeo --version </dev/null 2>/dev/null || true)
+            cli_rc=0
+            cli_raw=$(codeo --version </dev/null 2>/dev/null) || cli_rc=$?
             cli_raw=${cli_raw%%$'\n'*}
             cli_ver=""
-            if [[ $cli_raw =~ ([0-9]+\.[0-9]+\.[0-9]+) ]]; then
-                cli_ver=${BASH_REMATCH[1]}
-            fi
-            if [[ -z $cli_ver ]]; then
-                report unverified codeo-cli "codeo on PATH reported unrecognized version (${cli_raw:-empty}); run codeo update"
-            elif [[ $cli_pin =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                if [[ $(codeo_version_cmp "$cli_ver" "${cli_pin#v}") == 0 ]]; then
-                    report ok codeo-cli "codeo $cli_ver on PATH, matches plugin.ref ($cli_pin)"
-                else
-                    report unverified codeo-cli "codeo $cli_ver on PATH does not match plugin.ref ($cli_pin); run codeo update --version $cli_pin"
-                fi
+            cli_re='(^|[[:space:]])v?([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?)([[:space:]]|$)'
+            if [[ $cli_rc -ne 0 ]]; then
+                report unverified codeo-cli "codeo --version exited $cli_rc${cli_raw:+ ($cli_raw)}; run codeo update"
             else
-                report ok codeo-cli "codeo $cli_ver on PATH"
+                if [[ $cli_raw =~ $cli_re ]]; then
+                    cli_ver=${BASH_REMATCH[2]}
+                fi
+                if [[ -z $cli_ver ]]; then
+                    report unverified codeo-cli "codeo on PATH reported unrecognized version (${cli_raw:-empty}); run codeo update"
+                elif [[ $cli_pin =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                    if [[ $(codeo_version_cmp "$cli_ver" "${cli_pin#v}") == 0 ]]; then
+                        report ok codeo-cli "codeo $cli_ver on PATH, matches plugin.ref ($cli_pin)"
+                    else
+                        report unverified codeo-cli "codeo $cli_ver on PATH does not match plugin.ref ($cli_pin); run codeo update --version $cli_pin"
+                    fi
+                else
+                    report ok codeo-cli "codeo $cli_ver on PATH"
+                fi
             fi
         fi
     fi

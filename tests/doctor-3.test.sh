@@ -839,6 +839,55 @@ doctor_codeo_cli_checks_host_freshness_and_skips_containers() {
     rm -rf .devcontainer "$cli_dir"
 }
 
+doctor_tools_ignores_suite_argument_tokens_and_lists_advisory_with_required() {
+    # Argument tokens, quoted separators, and redirection targets must not mark a missing tool as required.
+    jq '.tools = ["nosuchtool-a"] | .suites = [{"name":"s","paths":["a"],"runner":"host","build":"git status > nosuchtool-a","test":"bash tests/run.sh nosuchtool-a","preflight":"grep -E '\''a|nosuchtool-a'\'' /dev/null || echo \"x; nosuchtool-a\""}]' <<<"$healthy" > .codeo/config.json
+    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run --markdown
+    [[ $rc -eq 0 ]] || fail "argument-only missing tool should exit 0: $out"
+    grep -qxF '| tools | ⚠️ | not installed on this host: nosuchtool-a (advisory; install locally if needed on this host) |' <<<"$out" || fail "argument-only missing tool row wrong: $out"
+
+    # Mixed required (command position in compound/env command) and advisory-only missing tools: list both.
+    jq '.tools = ["nosuchtool-a","nosuchtool-b"] | .suites = [{"name":"s","paths":["a"],"runner":"host","build":"FOO=1 git status && env -i BAR=2 nosuchtool-a --flag nosuchtool-b","test":"jq --version"}]' <<<"$healthy" > .codeo/config.json
+    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run --markdown
+    [[ $rc -ne 0 ]] || fail "mixed required+advisory missing tools should fail: $out"
+    grep -qxF '| tools | ❌ | not installed on this host (required by a host-runner suite): nosuchtool-a; also missing (advisory): nosuchtool-b; install them locally or switch the suite runner to container |' <<<"$out" || fail "mixed tools fail row wrong: $out"
+}
+
+doctor_codeo_cli_preserves_prerelease_and_rejects_failing_version() {
+    local cli_dir="$work/cli-edge-bin"
+    mkdir -p "$cli_dir" .devcontainer
+    : > .devcontainer/codeo
+
+    # 1. Prerelease version against matching base pin -> shown verbatim as prerelease and flagged ⚠️ (not ✅)
+    jq --arg r "v$plugin_version" '.plugin = {repo: "acme/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    printf '#!/usr/bin/env bash\necho "codeo %s-dev"\n' "$plugin_version" > "$cli_dir/codeo"
+    chmod +x "$cli_dir/codeo"
+    PATH="$cli_dir:$PATH" run --markdown
+    [[ $rc -eq 0 ]] || fail "prerelease codeo CLI should exit 0: $out"
+    grep -qxF "| codeo-cli | ⚠️ | codeo ${plugin_version}-dev on PATH does not match plugin.ref (v$plugin_version); run codeo update --version v$plugin_version |" <<<"$out" || fail "prerelease pinned row wrong: $out"
+
+    # 2. Prerelease version on unpinned project -> ✅ showing full prerelease string
+    echo "$healthy" > .codeo/config.json
+    PATH="$cli_dir:$PATH" run --markdown
+    [[ $rc -eq 0 ]] || fail "unpinned prerelease codeo CLI failed: $out"
+    grep -qxF "| codeo-cli | ✅ | codeo ${plugin_version}-dev on PATH |" <<<"$out" || fail "prerelease unpinned row wrong: $out"
+
+    # 3. Failing `codeo --version` (even when printing a matching version) -> ⚠️ (not ✅)
+    jq --arg r "v$plugin_version" '.plugin = {repo: "acme/codeo", ref: $r, sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    printf '#!/usr/bin/env bash\necho "codeo %s"\nexit 1\n' "$plugin_version" > "$cli_dir/codeo"
+    PATH="$cli_dir:$PATH" run --markdown
+    [[ $rc -eq 0 ]] || fail "failing codeo --version should exit 0 (advisory): $out"
+    grep -qxF "| codeo-cli | ⚠️ | codeo --version exited 1 (codeo $plugin_version); run codeo update |" <<<"$out" || fail "failing codeo --version row wrong: $out"
+
+    # 4. Failing `codeo --version` with no output -> ⚠️ (not ✅)
+    printf '#!/usr/bin/env bash\nexit 126\n' > "$cli_dir/codeo"
+    PATH="$cli_dir:$PATH" run --markdown
+    [[ $rc -eq 0 ]] || fail "silent failing codeo --version should exit 0 (advisory): $out"
+    grep -qxF '| codeo-cli | ⚠️ | codeo --version exited 126; run codeo update |' <<<"$out" || fail "silent failing codeo --version row wrong: $out"
+
+    rm -rf .devcontainer "$cli_dir"
+}
+
 doctor_tools_fails_a_value_that_is_not_a_list() {
     tools_config '"jq"'
     tools_run
@@ -1707,6 +1756,8 @@ cases=(
     doctor_gate_warns_for_appid_with_local_host_suite_and_not_without
     doctor_agy_status_bounded_without_timeout_and_no_leaked_sleep
     doctor_agy_warns_when_container_file_sets_review_default_and_config_keys_checks_points
+    doctor_tools_ignores_suite_argument_tokens_and_lists_advisory_with_required
+    doctor_codeo_cli_preserves_prerelease_and_rejects_failing_version
 )
 
 for c in "${cases[@]}"; do "$c"; done
