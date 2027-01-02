@@ -45,7 +45,7 @@ None.
 
 ### Round 2 — 2027-01-02
 
-(send-back from QC round 1 blocking findings)
+(send-back from qc.md round 1)
 
 - **Blocking #1 (`tests/meta.test.sh`):** unset `CODEO_HOST_MODE` and all exported `ANTIGRAVITY_*` variables via `compgen -e` at the top of `tests/meta.test.sh` (matching `tests/fixtures/doctor-lib.sh`), so `host_checkout_antigravity_sandbox_note_matches_engine_vars` is isolated when run inside Antigravity. Verified with `ANTIGRAVITY_AMBIENT_TEST=1 bash tests/meta.test.sh`.
 - **Blocking #2 (`tests/codeo-doctor-cli.test.sh`, `tests/codeo-meta-cli.test.sh`):** symlinked `$outside/rel-plugin -> $fake_plugin` and passed `CODEO_ROOT="./rel-plugin"` (matching `tests/release-runner.test.sh`) so both cases genuinely fail without `abs_path_env CODEO_ROOT always` instead of resolving a sibling `../fake-plugin` from `$proj`.
