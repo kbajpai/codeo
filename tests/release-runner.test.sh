@@ -880,6 +880,25 @@ err=$(cat "$fx/err")
 assert_eq "--project preview rc" 0 "$rc"
 assert_contains "--project preview output" "v1.9.0 → suggested v1.10.0 (minor)" "$out"
 
+# Relative CODEO_ROOT resolves against the invocation directory when --project switches to the checkout
+ln -s "$repo" "$fx/outside/rel-plugin"
+rc=0
+out=$(
+    cd "$fx/outside" && \
+    XDG_CONFIG_HOME="$fx/xdg" \
+    CODEO_ROOT="./rel-plugin" \
+    CODEO_HOME="$fx/codeo-home-state" \
+    CODEO_NO_MAN_PAGE=1 \
+    CODEO_PROGRESS=0 \
+    CODEO_DOCKERENV="$fx/no-dockerenv" \
+    CODEO_CONTAINERENV="$fx/no-containerenv" \
+    CODEO_SANDBOX_MARK="$fx/no-sandbox" \
+    bash "$codeo_cli" release --project codeo --preview 2>"$fx/err"
+) || rc=$?
+err=$(cat "$fx/err")
+assert_eq "relative CODEO_ROOT preview rc" 0 "$rc"
+assert_contains "relative CODEO_ROOT preview output" "v1.9.0 → suggested v1.10.0 (minor)" "$out"
+
 # Missing plugin exits 4
 rc=0
 out=$(

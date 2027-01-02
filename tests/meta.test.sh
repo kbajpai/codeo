@@ -23,7 +23,11 @@ system_mirror "$mirror"
 mkdir -p "$scratch/home" "$scratch/work"
 export HOME="$scratch/home"
 unset CODEO_HOST_RECORD CODEO_SERVE_HOME CODEO_HOME CODEO_OS_RELEASE \
-    CODEO_IMAGE_DOCKERFILE_SHA256 CODEO_IMAGE_REF CLAUDE_CONFIG_DIR GH_CONFIG_DIR
+    CODEO_IMAGE_DOCKERFILE_SHA256 CODEO_IMAGE_REF CLAUDE_CONFIG_DIR GH_CONFIG_DIR CODEO_HOST_MODE
+for _mt_v in $(compgen -e); do
+    case $_mt_v in ANTIGRAVITY_*) unset "$_mt_v" ;; esac
+done
+unset _mt_v
 # No case reads the real cgroup or OS release of the machine running it.
 mkdir -p "$scratch/cg-empty"
 export CODEO_CGROUP="$scratch/cg-empty"
@@ -1046,6 +1050,84 @@ STUB
     grep -qF 'codeo meta --verbose' <<<"$out" || fail "sandbox note lacks codeo meta --verbose hint: $out"
 }
 
+host_checkout_antigravity_sandbox_note_matches_engine_vars() {
+    cat > "$scratch/agy-masked-host.sh" <<'STUB'
+#!/usr/bin/env bash
+cat <<'REC'
+# codeo host record
+captured=2026-12-15T08:00:00Z
+source=host
+host_name=devbox
+pool_role=none
+pool_name=none
+host_user=dev
+host_os=Ubuntu 24.04
+host_arch=x86_64
+host_cpus=8
+host_memory=32 GiB
+engine=unknown: docker printed nothing
+lan_ip=unknown: ip printed nothing usable
+wifi=none
+REC
+STUB
+    chmod +x "$scratch/agy-masked-host.sh"
+
+    # Without any ANTIGRAVITY_* variable and non-sandbox hostname -> no terminal sandbox note.
+    out=$(cd "$scratch/work" && env -u CODEO_HOST_MODE -u ANTIGRAVITY_AGENT -u ANTIGRAVITY_CONVERSATION_ID \
+        -u ANTIGRAVITY_PROJECT_ID -u ANTIGRAVITY_CLI CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/none" \
+        CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" \
+        CODEO_HOST="$scratch/agy-masked-host.sh" bash "$script" "$scratch/absent")
+    ! grep -qF 'restricted agent terminal sandbox' <<<"$out" || fail "unexpected sandbox note without ANTIGRAVITY_*: $out"
+
+    # Arbitrary exported ANTIGRAVITY_* variable (beyond the 4 common names) -> triggers sandbox note just like lib/engine.sh.
+    out=$(cd "$scratch/work" && env -u CODEO_HOST_MODE -u ANTIGRAVITY_AGENT -u ANTIGRAVITY_CONVERSATION_ID \
+        -u ANTIGRAVITY_PROJECT_ID -u ANTIGRAVITY_CLI ANTIGRAVITY_CUSTOM_SESSION=1 CODEO_NOW="$now_epoch" \
+        CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" \
+        CODEO_HOST="$scratch/agy-masked-host.sh" bash "$script" "$scratch/absent")
+    grep -qF 'restricted agent terminal sandbox' <<<"$out" || fail "sandbox note missing for arbitrary ANTIGRAVITY_* var: $out"
+}
+
+invalid_host_mode_is_reported_not_silently_claude() {
+    local cg
+    cg=$(mkcg); write_record
+    live_run "$cg" CODEO_HOST_MODE=bogus
+    live_has '| Host mode | ⚠️ invalid CODEO_HOST_MODE (bogus; expected claude or agy) |'
+    ! grep -qxF '| Host mode | claude |' <<<"$live" || fail "invalid CODEO_HOST_MODE silently fell back to claude: $live"
+}
+
+live_codeo_reads_top_level_version_without_jq() {
+    local cg nojq="$scratch/nojq-bin" proot="$scratch/nojq-plugin" t p
+    cg=$(mkcg); write_record
+    mkdir -p "$nojq" "$proot/scripts" "$proot/lib"
+    for t in bash env awk cat grep sed tr head cut date sort mkdir rm git dirname basename mktemp; do
+        p=$(PATH="$mirror" command -v "$t" 2>/dev/null) || continue
+        ln -sf "$p" "$nojq/$t"
+    done
+    cp "$repo/scripts/meta.sh" "$proot/scripts/meta.sh"
+    cp "$repo/lib/mdcell.sh" "$repo/lib/engine.sh" "$proot/lib/"
+
+    # 1. Minified JSON with a nested "version" AFTER top-level "version" (greedy sed would pick 9.9.9)
+    printf '{"name":"codeo","version":"2.4.0","nested":{"version":"9.9.9"}}\n' > "$proot/plugin.json"
+    out=$(cd "$scratch/work" && env PATH="$nojq" CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/dockerenv-live" \
+        CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_CGROUP="$cg" \
+        CODEO_OS_RELEASE="$scratch/no-os-release" bash "$proot/scripts/meta.sh" "$record")
+    grep -qF '| codeo | 2.4.0 |' <<<"$out" || fail "nojq trailing nested version picked wrong value: $out"
+
+    # 2. Minified JSON with a nested "version" BEFORE top-level "version" and escaped "version" in a string
+    printf '{"name":"codeo","nested":{"version":"9.9.9"},"description":"see \\"version\\": \\"8.8.8\\"","version":"2.4.1-dev"}\n' > "$proot/plugin.json"
+    out=$(cd "$scratch/work" && env PATH="$nojq" CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/dockerenv-live" \
+        CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_CGROUP="$cg" \
+        CODEO_OS_RELEASE="$scratch/no-os-release" bash "$proot/scripts/meta.sh" "$record")
+    grep -qF '| codeo | 2.4.1-dev |' <<<"$out" || fail "nojq leading nested/escaped version picked wrong value: $out"
+
+    # 3. Non-string top-level "version" with nested string "version" -> omits codeo row
+    printf '{"name":"codeo","version":123,"nested":{"version":"9.9.9"}}\n' > "$proot/plugin.json"
+    out=$(cd "$scratch/work" && env PATH="$nojq" CODEO_NOW="$now_epoch" CODEO_DOCKERENV="$scratch/dockerenv-live" \
+        CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" CODEO_CGROUP="$cg" \
+        CODEO_OS_RELEASE="$scratch/no-os-release" bash "$proot/scripts/meta.sh" "$record")
+    ! grep -qF '| codeo |' <<<"$out" || fail "nojq non-string top-level version should omit row: $out"
+}
+
 help_text_matches_options_and_unreadable_record() {
     run -h
     grep -qF -- '--verbose, --full' <<<"$out" || fail "no --verbose, --full option"
@@ -1134,6 +1216,9 @@ cases=(prints_every_fact_and_the_capture_time snapshot_golden_shape pool_rows_of
     core_clis_includes_codeo_and_root_plugin_json_fallback
     git_identity_reports_ssh_and_gpg_signing
     host_checkout_prints_terminal_sandbox_note_when_masked
+    host_checkout_antigravity_sandbox_note_matches_engine_vars
+    invalid_host_mode_is_reported_not_silently_claude
+    live_codeo_reads_top_level_version_without_jq
     help_text_matches_options_and_unreadable_record
     help_exits_zero_and_is_not_a_record bad_option_is_a_usage_error double_dash_ends_options two_paths_are_a_usage_error)
 for current in "${cases[@]}"; do "$current"; done
