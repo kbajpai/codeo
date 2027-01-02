@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 337
+# codeo-template: 338
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -2255,7 +2255,9 @@ DESCRIPTION
   completion or man page step, and one older than v1.15.0 no plugin failure that leaves its exit status 0. Once
   the worker is on a newer release, codeo update --host <name> shows them; on a rerun, a worker moved to v1.15.0
   shows only a failed plugin update, and one moved to an older release shows only a plugin failure that makes its
-  codeo update exit 1, as "failed: codeo update exited 1". A rerun does not show a "plugins.sh did not finish" line:
+  codeo update exit 1, as "failed: codeo update exited 1". The update that installs a new codeo on the
+  controller still updates the workers with the controller's old code; run codeo update (or
+  codeo update --host <name>) again to use the new code. A rerun does not show a "plugins.sh did not finish" line:
   on any version only the run that fast-forwards the checkout prints it. The line names the command to run and, in
   parentheses, the home checkout or container; run that command inside the worker's home container. codeo update
   cannot install a release older than v1.0.12, which has no codeo-host.sh: a worker sent to one with --host keeps its
@@ -2285,7 +2287,7 @@ DESCRIPTION
 OPTIONS
   --version <tag>     update to this release (v1.0.13 or 1.0.13) instead of the highest one;
                       not with CODEO_RAW_URL, nor in a project that is not codeo's own repository
-  -q, --quiet         print only errors
+  -q, --quiet         print only errors (on a controller, a worker's failed-step notes still print)
   --color=WHEN        colour the output: auto (a terminal, unless NO_COLOR is set), always or never
   --dry-run, --check  download and verify as update does, list what would change (Would get:N for a
                       file that differs or is missing, Hit:N for an identical one; with the eight
@@ -5816,35 +5818,44 @@ upd_sync_plugin() {
 
 # upd_find_running_home: set upd_home_c to the caller's running home container (@CODENAME@-<owner>-home or an
 # owned legacy @CODENAME@-home), or empty when Docker is absent or no home container is running. Never starts a
-# stopped container and never calls gh when no candidate container is running.
+# stopped container and never calls gh when no candidate container is running. When gh cannot answer, sets
+# upd_home_login_err and returns 0 so later steps still run.
 upd_find_running_home() {
-    local running cand slug owner
+    local running cand slug owner login_err=""
     upd_home_c=""
+    upd_home_login_err=""
     command -v docker >/dev/null 2>&1 || return 0
     running=$(docker ps --filter status=running --format '{{.Names}}' 2>/dev/null </dev/null) || return 0
     cand=$(grep -E "^$proj_codename-(.+-)?home\$" <<<"$running" || true)
     [[ -n "$cand" ]] || return 0
-    if upd_hush need_login; then
-        slug=$(owner_slug "$caller_login" 2>/dev/null) || slug=""
-        local lslug=""
-        lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=""
-        if [[ -n "$slug" ]] && grep -qxF "$proj_codename-$slug-home" <<<"$cand"; then
-            upd_home_c="$proj_codename-$slug-home"
+    if [[ -z "$caller_login" ]]; then
+        if ! caller_login=$(owner_raw 2>"$upd_tmp/login.err"); then
+            caller_login=""
+            login_err=$(sed '/^[[:space:]]*$/d' "$upd_tmp/login.err" 2>/dev/null | head -n 1 || true)
+            login_err=${login_err#codeo: }
+            upd_home_login_err=${login_err:-cannot tell who you are: gh could not answer}
             return 0
         fi
-        if [[ -n "$lslug" && "$lslug" != "$slug" ]] && grep -qxF "$proj_codename-$lslug-home" <<<"$cand"; then
-            owner=$(container_label "$proj_codename-$lslug-home" codeo.owner 2>/dev/null) || owner=""
-            if [[ -n "$owner" ]] && owner_is_mine "$owner"; then
-                upd_home_c="$proj_codename-$lslug-home"
-                return 0
-            fi
+    fi
+    slug=$(owner_slug "$caller_login" 2>/dev/null) || slug=""
+    local lslug=""
+    lslug=$(legacy_owner_slug "$caller_login" 2>/dev/null) || lslug=""
+    if [[ -n "$slug" ]] && grep -qxF "$proj_codename-$slug-home" <<<"$cand"; then
+        upd_home_c="$proj_codename-$slug-home"
+        return 0
+    fi
+    if [[ -n "$lslug" && "$lslug" != "$slug" ]] && grep -qxF "$proj_codename-$lslug-home" <<<"$cand"; then
+        owner=$(container_label "$proj_codename-$lslug-home" codeo.owner 2>/dev/null) || owner=""
+        if [[ -n "$owner" ]] && owner_is_mine "$owner"; then
+            upd_home_c="$proj_codename-$lslug-home"
+            return 0
         fi
-        if grep -qxF "$proj_codename-home" <<<"$cand"; then
-            owner=$(container_label "$proj_codename-home" codeo.owner 2>/dev/null) || owner=""
-            if [[ -n "$owner" ]] && owner_is_mine "$owner"; then
-                upd_home_c="$proj_codename-home"
-                return 0
-            fi
+    fi
+    if grep -qxF "$proj_codename-home" <<<"$cand"; then
+        owner=$(container_label "$proj_codename-home" codeo.owner 2>/dev/null) || owner=""
+        if [[ -n "$owner" ]] && owner_is_mine "$owner"; then
+            upd_home_c="$proj_codename-home"
+            return 0
         fi
     fi
     return 0
@@ -5887,13 +5898,17 @@ upd_sync_report() {
 upd_sync_homes() {
     local out rc head remote br dirty
     [[ "${CODEO_HOME_SYNC:-}" != off ]] || return 0
-    if [[ -n "${CODEO_HOME_CLONE:-}" && -d "$CODEO_HOME_CLONE" ]]; then
+    if [[ -n "${CODEO_HOME_CLONE:-}" ]]; then
         if [[ -n "$upd_check" ]]; then
-            if upd_clone_behind "$CODEO_HOME_CLONE"; then
+            if [[ -d "$CODEO_HOME_CLONE" ]] && upd_clone_behind "$CODEO_HOME_CLONE"; then
                 upd_extra_changes=1
                 upd_say "$(upd_paint get "Would fast-forward home checkout") ($CODEO_HOME_CLONE)"
             fi
-        elif [[ -f "$CODEO_HOME_CLONE/.devcontainer/scripts/home-sync.sh" ]]; then
+        elif [[ ! -d "$CODEO_HOME_CLONE" ]]; then
+            upd_step_note "home checkout was not synced ($CODEO_HOME_CLONE): directory does not exist"
+        elif [[ ! -f "$CODEO_HOME_CLONE/.devcontainer/scripts/home-sync.sh" ]]; then
+            upd_step_note "home checkout was not synced ($CODEO_HOME_CLONE): no .devcontainer/scripts/home-sync.sh"
+        else
             [[ -n "$upd_quiet" ]] || prog_transient_start "syncing home checkout..."
             rc=0
             out=$(cd "$CODEO_HOME_CLONE" && bash "$CODEO_HOME_CLONE/.devcontainer/scripts/home-sync.sh" 2>&1 </dev/null) || rc=$?
@@ -5934,6 +5949,8 @@ upd_sync_homes() {
                 upd_sync_report "$out" "$upd_home_c"
             fi
         fi
+    elif [[ -z "$upd_check" && -n "$upd_home_login_err" ]]; then
+        upd_step_note "home container was not synced: $upd_home_login_err"
     fi
     return 0
 }
@@ -6101,7 +6118,7 @@ upd_remote_stop() {
 # passed over. A codeo on path= or the login PATH is the one codeo-pool.sh runs for list, issue, shell, open and rm,
 # unless the worker's profile has a shell function or alias of that name: codeo-pool.sh sends a bare codeo, so that wins
 # there. Its serve calls use the login PATH alone. The behind-hint probe reads no serve.conf, so it can find another.
-# With no codeo file anywhere, "$c" is the bare name.
+# With no codeo file anywhere, a command naming "$c" exits 127 without running a function, alias or ~/.bash_logout.
 # <command> runs with the install directories first on PATH, so that codeo finds a new enough bash. <command> must hold
 # no single quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
 # --foreground so that it signals ssh alone, by a timeout without that option (BusyBox), else by upd_bounded.
@@ -6113,8 +6130,9 @@ upd_remote_stop() {
 # 130 or 143; on return they are trapped as cmd_update and upd_host_run trap them.
 # What the EXIT trap prints after such an exit still reaches stderr: upd_cleanup restores it.
 upd_remote() {
-    local rc=0 began=$SECONDS busybox="" pid="" sig=""
+    local rc=0 began=$SECONDS busybox="" pid="" sig="" body=$4
     local -a limit=()
+    [[ "$body" != *'"$c"'* ]] || body="if [ -n \"\$c\" ]; then $body; else (exit 127); fi"
     if [[ -n "$5" ]]; then
         # The probe's limit is generous: a slow start on a loaded host must not pass for BusyBox.
         if timeout --foreground 60 "${BASH:-bash}" -c : >/dev/null 2>&1; then
@@ -6132,7 +6150,7 @@ upd_remote() {
     trap 'sig=143' TERM
     upd_remote_job ${limit[@]+"${limit[@]}"} ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; c=\$(PATH=${upd_path:+$upd_path:}\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; $4'" </dev/null &
+        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; c=\$(PATH=${upd_path:+$upd_path:}\$PATH:\$d; type -P codeo || true); PATH=\$d:\$PATH; export PATH; $body'" </dev/null &
     pid=$!
     trap 'upd_remote_stop "$pid" 130' INT
     trap 'upd_remote_stop "$pid" 143' TERM
@@ -6165,22 +6183,32 @@ upd_conf_read() {
 }
 
 # upd_worker_env <user> <address> <port>: set upd_env to the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each
-# with a trailing space) that the worker's codeo serve env asks for, or under --check its serve.conf, read without
-# writing. Set upd_path to the path= value alone, empty when there is none (see upd_remote).
+# with a trailing space) that the worker's codeo serve env asks for, or its serve.conf under --check or when no codeo
+# is found outside path=. Set upd_path to the path= value alone, empty when there is none (see upd_remote).
 # Values are checked as valid_conf_path and valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a
 # login banner, another key) is ignored. In serve env's output the last line of a key wins, past any banner, and a bad
 # value is left out. In serve.conf the first line wins and one bad value means no settings, as codeo serve env reads
 # the file and fails on it.
 upd_worker_env() {
-    local out k v seen=" " ask='"$c" serve env' path="" host="" config=""
+    local out k v seen=" " path="" host="" config="" rc=0 parse_conf=""
     upd_env=""
     upd_path=""
-    [[ -z "$upd_check" ]] || ask=$(upd_conf_read)
-    upd_remote "$1" "$2" "$3" "$ask" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
+    if [[ -n "$upd_check" ]]; then
+        parse_conf=1
+        upd_remote "$1" "$2" "$3" "$(upd_conf_read)" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
+    else
+        upd_remote "$1" "$2" "$3" '"$c" serve env' "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || rc=$?
+        if [[ "$rc" -eq 127 ]]; then
+            parse_conf=1
+            upd_remote "$1" "$2" "$3" "$(upd_conf_read)" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
+        elif [[ "$rc" -ne 0 ]]; then
+            return 0
+        fi
+    fi
     out=$(<"$upd_tmp/worker.out")
     while IFS='=' read -r k v || [[ -n "$k" ]]; do
         case "$k" in path | docker_host | docker_config) ;; *) continue ;; esac
-        if [[ -n "$upd_check" ]]; then
+        if [[ -n "$parse_conf" ]]; then
             [[ "$seen" != *" $k "* ]] || continue
             seen+="$k "
         else
@@ -6191,7 +6219,7 @@ upd_worker_env() {
                 [[ "$v" =~ ^/[A-Za-z0-9._/+:-]*$ && "$v" != *::* && "$v" != *:- && "$v" != *:/ && "$v" != *:-* ]]
             else
                 [[ "$v" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
-            fi || { [[ -z "$upd_check" ]] || return 0; continue; }
+            fi || { [[ -z "$parse_conf" ]] || return 0; continue; }
         fi
         case "$k" in
             path) path=$v ;;
@@ -6251,8 +6279,9 @@ upd_worker() {
         [[ ! "$old" =~ ^1\.(9|10)\. ]] || cli+=" --project $proj_builtin_codename"
         # CODEO_UPDATE_REMOTE keeps a pool.conf entry that leads back to a controller from fanning out again.
         cmd="${env}CODEO_UPDATE_REMOTE=1 $cli update --version $tag -q${upd_cli_only:+ --cli-only}${upd_check:+ --check}"
-        # The marker sets the version apart from the update's own output and a login banner.
-        [[ -n "$upd_check" ]] || cmd+=" || exit; echo codeo-after-update; ${env}\"\$c\" --version || true"
+        # The marker sets the version apart from the update's own output and a login banner; a subshell exit keeps
+        # ~/.bash_logout from running on a failed update and changing the status or stderr.
+        [[ -n "$upd_check" ]] || cmd="if $cmd; then echo codeo-after-update; ${env}\"\$c\" --version || true; else rc=\$?; (exit \"\$rc\"); fi"
         step="codeo update"
         upd_remote "$2" "$3" "$4" "$cmd" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
         if [[ -n "$upd_check" && "$rc" -eq "$UPD_AVAILABLE" ]]; then
@@ -6811,6 +6840,7 @@ cmd_update() {
     upd_workers_failed=0
     upd_workers_would=0
     upd_home_c=""
+    upd_home_login_err=""
     dir=$(script_home)
     SECONDS=0
     upd_color_resolve
@@ -8697,7 +8727,9 @@ a worker not on the requested release is failed
 or \fBcould not read its version after the update\fR).
 A failed home checkout sync, completion, man page
 or host plugin update,
-or a home checkout left unsynced (\fBhome: not synced:\fR),
+a home checkout left unsynced (\fBhome: not synced:\fR),
+a running home container whose login \fBgh\fR cannot resolve,
+or a missing or unusable \fBCODEO_HOME_CLONE\fR,
 leaves the worker counted as it was,
 and its \fBcodeo: note:\fR line follows on stderr,
 under \fB\-q\fR too.
@@ -8709,6 +8741,10 @@ The notes come from the codeo installed on the worker before the update:
 one on v1.15.0 or older does not report, under \fB\-q\fR,
 a failed home checkout, completion or man page step,
 and one older than v1.15.0 no plugin failure that leaves its exit status 0.
+The update that installs a new \fBcodeo\fR on the controller
+still updates the workers with the controller's old code;
+run \fBcodeo update\fR (or \fBcodeo update \-\-host\fR \fIname\fR) again
+to use the new code.
 Once the worker is on a newer release,
 \fBcodeo update \-\-host\fR \fIname\fR shows them;
 on a rerun, a worker moved to v1.15.0 shows only a failed plugin update,
@@ -8763,8 +8799,10 @@ and another outside them
 can be named after a pool update brought the first to the release.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors,
-except that a run a pool controller started on a worker
-also prints a \fBcodeo: note:\fR line for each failed step.
+except that on a pool controller a worker's failed\-step \fBcodeo:\fR notes
+still print on stderr after a successful update,
+and a run a pool controller started on a worker
+prints a \fBcodeo: note:\fR line for each failed step.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output;
 \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
 .IP
@@ -8983,7 +9021,9 @@ controller fallback defaults to 100, or \fBdefault\fR to reset)
 (\fBserve add\fR, \fBserve set\fR).
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
-Print only errors (\fBupdate\fR); notes are silenced too.
+Print only errors (\fBupdate\fR); notes are silenced too,
+except that on a pool controller a worker's failed\-step \fBcodeo:\fR notes
+still print on stderr (and a worker run started by a controller emits them).
 .TP
 \fB\-\-rebuild\fR
 Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR);

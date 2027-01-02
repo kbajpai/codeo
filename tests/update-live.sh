@@ -284,14 +284,15 @@ ssh_pid=""
 
 # worker_ssh <user> <address> <port> <command> [<path>]: run a command that changes nothing on a worker, set ssh_out to
 # what it printed and return ssh's status, or 124 past read_limit. There "$c" is the first codeo file on <path>, the
-# login PATH and the install directories, else the bare name, and the install directories are first on PATH. The ssh
-# options and the words sent before <command> are those of upd_remote in .devcontainer/codeo. <command> must hold no
-# single quote.
+# login PATH and the install directories (exiting 127 when absent), and the install directories are first on PATH. The
+# ssh options and the words sent before <command> are those of upd_remote in .devcontainer/codeo. <command> must hold
+# no single quote.
 worker_ssh() {
-    local st=0 began=$SECONDS late=0
+    local st=0 began=$SECONDS late=0 body=$4
+    [[ "$body" != *'"$c"'* ]] || body="if [ -n \"\$c\" ]; then $body; else (exit 127); fi"
     ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" \
-        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=$remote_dirs; c=\$(PATH=${5:+$5:}\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; $4'" \
+        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=$remote_dirs; c=\$(PATH=${5:+$5:}\$PATH:\$d; type -P codeo || true); PATH=\$d:\$PATH; export PATH; $body'" \
         </dev/null >"$scratch/ssh.out" 2>&1 &
     ssh_pid=$!
     while kill -0 "$ssh_pid" 2>/dev/null; do

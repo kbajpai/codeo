@@ -1176,16 +1176,75 @@ STUB
     for bad in '2 (-badname)' '3 (badaddr)' '4 (badport)'; do
         grep -qxF "codeo: pool.conf line $bad: invalid, worker not updated" <<<"$cm_err" || fail "line $bad: $cm_err"
     done
-    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; \"\$c\" --version'" "$cm_dir/calls" ||
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=5 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ForwardAgent=no -o ClearAllForwardings=yes -p 2222 -- eng@10.0.0.2 bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; type -P codeo || true); PATH=\$d:\$PATH; export PATH; if [ -n \"\$c\" ]; then \"\$c\" --version; else (exit 127); fi'" "$cm_dir/calls" ||
         fail "hardened ssh call missing: $(grep '^ssh ' "$cm_dir/calls" || true)"
     if grep -qE '10\.0\.0\.[34]|ProxyCommand' "$cm_dir/calls"; then
         fail "invalid pool.conf entry reached ssh: $(grep '^ssh ' "$cm_dir/calls")"
     fi
 }
 
+t_update_unreadable_gh_with_running_home_container_syncs_plugin_and_clone() {
+    agy_update_setup "$current" 1.0.13 1.0.14
+    echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"
+    printf '#!/bin/bash\nexit 1\n' >"$cm_dir/bin/gh"
+    chmod +x "$cm_dir/bin/gh"
+    mkdir -p "$cm_dir/clone/.devcontainer/scripts"
+    printf '#!/bin/bash\necho "home-sync ran" >>"%s/calls"\necho "home: fast-forwarded main (aaa → bbb)"\n' "$cm_dir" >"$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+    chmod +x "$cm_dir/clone/.devcontainer/scripts/home-sync.sh"
+    CODEO_HOME_CLONE="$cm_dir/clone" cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, want 0 (out: $cm_out / err: $cm_err)"
+    grep -qF 'host agy plugin v1.0.13 → v1.0.14' <<<"$cm_out" || fail "host plugin did not update: $cm_out"
+    grep -qxF 'home-sync ran' "$cm_dir/calls" || fail "CODEO_HOME_CLONE sync did not run"
+    grep -qF 'codeo: note: home container was not synced: cannot tell who you are' <<<"$cm_err" || fail "missing note: $cm_err"
+    ! grep -q '^docker exec .*home-sync\.sh$' "$cm_dir/calls" || fail "docker exec home-sync ran despite failed gh"
+    # With CODEO_HOME_SYNC=off, no home container sync note is emitted.
+    update_setup "$current-off"
+    echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"
+    printf '#!/bin/bash\nexit 1\n' >"$cm_dir/bin/gh"
+    chmod +x "$cm_dir/bin/gh"
+    CODEO_HOME_SYNC=off cm_run update --cli-only
+    [[ "$cm_status" -eq 0 ]] || fail "off: exit $cm_status, want 0: $cm_err"
+    ! grep -qF 'home container was not synced' <<<"$cm_err" || fail "off: unexpected note: $cm_err"
+}
+
+t_update_check_unreadable_gh_with_running_home_container() {
+    # Something would change (new release 1.0.14): exits 100 despite failed gh and running home container.
+    update_setup "$current-avail"
+    update_codeo_body 1.0.14 >"$cm_dir/body_codeo"
+    echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"
+    printf '#!/bin/bash\nexit 1\n' >"$cm_dir/bin/gh"
+    chmod +x "$cm_dir/bin/gh"
+    cm_run update --check --cli-only
+    [[ "$cm_status" -eq 100 ]] || fail "avail: exit $cm_status, want 100 (out: $cm_out / err: $cm_err)"
+    # Nothing would change (all files and completions identical): exits 0 despite failed gh.
+    check_setup
+    echo codeo-alice-2bd806c9-home >"$cm_dir/docker_out"
+    printf '#!/bin/bash\nexit 1\n' >"$cm_dir/bin/gh"
+    chmod +x "$cm_dir/bin/gh"
+    cm_run update --check --cli-only
+    [[ "$cm_status" -eq 0 ]] || fail "same: exit $cm_status, want 0 (out: $cm_out / err: $cm_err)"
+}
+
+t_update_unusable_home_clone_prints_note() {
+    update_setup "$current-missing"
+    CODEO_HOME_CLONE="$cm_dir/does-not-exist" cm_run update --cli-only
+    [[ "$cm_status" -eq 0 ]] || fail "missing: exit $cm_status, want 0: $cm_err"
+    grep -qF "codeo: note: home checkout was not synced ($cm_dir/does-not-exist): directory does not exist" <<<"$cm_err" ||
+        fail "missing: wrong note: $cm_err"
+    update_setup "$current-nosync"
+    mkdir -p "$cm_dir/empty-clone"
+    CODEO_HOME_CLONE="$cm_dir/empty-clone" cm_run update --cli-only
+    [[ "$cm_status" -eq 0 ]] || fail "nosync: exit $cm_status, want 0: $cm_err"
+    grep -qF "codeo: note: home checkout was not synced ($cm_dir/empty-clone): no .devcontainer/scripts/home-sync.sh" <<<"$cm_err" ||
+        fail "nosync: wrong note: $cm_err"
+}
+
 cases=(
     t_update_passes_the_agy_engine_to_the_home_container_sync
     t_update_drift_validates_pool_conf_and_hardens_ssh
+    t_update_unreadable_gh_with_running_home_container_syncs_plugin_and_clone
+    t_update_check_unreadable_gh_with_running_home_container
+    t_update_unusable_home_clone_prints_note
     t_update_sync_plugin_refuses_unlisted_or_mismatched_install_sh
     t_update_syncs_host_plugin_and_honours_cli_only
     t_update_syncs_an_agy_only_install

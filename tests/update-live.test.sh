@@ -206,7 +206,7 @@ t_ssh_uses_the_options_codeo_uses() {
     local s
     for s in '-o BatchMode=yes' '-o ConnectTimeout=5' '-o ForwardAgent=no' '-o ClearAllForwardings=yes' \
         '-p 2222 -- dev@mac.lan' \
-        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; type -P codeo || echo codeo); PATH=\$d:\$PATH; export PATH; \"\$c\" --version'"; do
+        "bash -lc 'export CODEO_NO_MAN_PAGE=1 GIT_OPTIONAL_LOCKS=0; d=\$HOME/.local/bin:$worker_dirs; c=\$(PATH=\$PATH:\$d; type -P codeo || true); PATH=\$d:\$PATH; export PATH; if [ -n \"\$c\" ]; then \"\$c\" --version; else (exit 127); fi'"; do
         grep -qF -- "$s" <<<"$calls" || fail "ssh calls lack '$s': $calls"
     done
 }
