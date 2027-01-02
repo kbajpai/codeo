@@ -217,11 +217,18 @@ the_command_check_sees_a_bad_text() {
     [[ -z "$found" ]] || fail "flagged a good text: $found"
 }
 
+the_default_names_both_engines_and_marks_sandbox_claude_only() {
+    local f="$plugin_root/lib/issue-start.md"
+    grep -qF 'start `claude` or `agy`' "$f" || fail "lib/issue-start.md Path 1 does not name both claude and agy"
+    grep -qF 'no host `claude` or `agy`' "$f" || fail "lib/issue-start.md Path 3 does not name both claude and agy"
+    grep -qF 'Claude only; `agy` uses `--container`' "$f" || fail "lib/issue-start.md Path 5 does not mark --sandbox Claude-only"
+}
+
 for c in add_puts_the_section_before_reference add_appends_when_there_is_no_reference \
     add_twice_is_add_once fill_replaces_the_number_in_the_section_only \
     fill_refuses_a_bad_number_or_a_body_without_the_section an_overlay_replaces_the_default \
     a_broken_overlay_uses_the_default_and_says_so an_unwritable_tmpdir_still_gives_the_default the_default_names_only_real_commands \
-    the_command_check_sees_a_bad_text; do
+    the_command_check_sees_a_bad_text the_default_names_both_engines_and_marks_sandbox_claude_only; do
     "$c"
 done
 echo "all cases passed"
