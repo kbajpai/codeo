@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 verified all Round 1 F1 fixes (`a5de774a`); independent `pro` review returned `Ready to merge: Yes` (0 Critical / 0 Important); forward to `/codeo:close`.
+Round 3 verified the ancestor-chain PGID filter fix (`fd92eea0`) for PR #778's `tests` gate failure; independent `pro` review returned `Ready to merge: Yes` (0 Critical / 0 Important); forward to `/codeo:close`.
 
 ## Questions
 
@@ -77,7 +77,31 @@ Graded base: 37f51c99ef07c03bdc9fb66ffbbc1b293e242a1e
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 3
+
+Graded base: 37f51c99ef07c03bdc9fb66ffbbc1b293e242a1e
+
+**Scope (`scope.sh origin/main HEAD`):** `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`.
+**Build & suites run:**
+- `bash tools/shellcheck.sh install.sh tests/spinner-stops.test.sh` — pass (0 warnings)
+- `bash tests/spinner-stops.test.sh` — pass (`ok: spinner-stops.test.sh`)
+- `bash tests/gnu-free.test.sh`, `bash tests/pipefail-safe.test.sh`, `bash tests/system-path.test.sh` — all passed
+- `overlap.sh 763` and `overlap.sh --outside 763` — empty
+
+**Acceptance criteria:** All four acceptance criteria remain met (Round 3 touched only the two survivor-check `awk` blocks in `tests/spinner-stops.test.sh` at `fd92eea0` to exclude the full ancestor chain of `$$`, fixing `script -c`'s `/bin/sh` parent false positive in Linux containers while preserving orphan detection).
+
+**Independent review (`pro`, `QC review: #763` Round 3):**
+- Summary verdict: `Ready to merge: Yes` — 0 Critical / 0 Important.
+
+**Findings:**
+- Gate failure in `close.md` Round 2 (`<pid>:sh` in `survivors`) — fixed by `fd92eea0`.
+- None blocking.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
+
+- 2027-01-02 — qc round 3 clear (ancestor-chain PGID filter in fd92eea0; pro review: Ready to merge: Yes) · cost: codeo 1.15.0 · 26m · gemini-4-neon-high 232k in + 12.8M cached / 59k out · gemini-helium-tiered-xhigh 144k in + 2.2M cached / 49k out ·  · time: model 5m27s · tools 5m45s · network 1m32s · engineer 0m00s · idle 13m07s · wall 25m51s · on unrecorded
 
 - 2027-01-02 — qc round 2 clear (F1 fixed by a5de774a; pro review: Ready to merge: Yes) · cost: codeo 1.15.0 · 13m · gemini-4-neon-high 123k in + 5.6M cached / 37k out · gemini-helium-tiered-xhigh 133k in + 1.7M cached / 45k out ·  · time: model 3m11s · tools 3m23s · network 0m48s · engineer 0m00s · idle 5m16s · wall 12m38s · on unrecorded
 
