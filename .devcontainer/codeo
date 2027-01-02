@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 340
+# codeo-template: 341
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -4108,8 +4108,12 @@ cmd_issue() {
                     [[ -z "$allow_branch" ]] || sargs+=(--allow-branch-container)
                     ! verbose_on || sargs+=(--verbose)
                     sargs+=("$picked_host" "$n" "$branch")
-                    (cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${sargs[@]}")
-                    exit $?
+                    local prc=0
+                    (cd "$(home_dir)" && CODEO_SERVE_HOME="$shome" bash "$pscript" "${sargs[@]}") || prc=$?
+                    if [[ $prc -eq 0 && -n "${CODEO_ISSUE_HOST_FILE:-}" ]]; then
+                        printf '%s\n' "$picked_host" >"$CODEO_ISSUE_HOST_FILE"
+                    fi
+                    exit "$prc"
                 fi
             fi
         fi
@@ -7159,7 +7163,7 @@ go_keychain_gate() {
 # container (codeo-<owner>-home or the legacy codeo-home in docker ps -a; a docker that is missing or silent is no
 # container); else the current directory when its role is home; else none.
 home_pick() {
-    local c role listing name
+    local c role listing name raw lslug lslug_name lslug_owner
     hm_mode="" hm_clone="" hm_err=""
     if [[ -n "${CODEO_HOME_CLONE:-}" ]]; then
         c=$CODEO_HOME_CLONE
@@ -7174,7 +7178,24 @@ home_pick() {
     fi
     if listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null); then
         name=$(container_name home 2>/dev/null) || name=""
-        if [[ -n "$name" ]] && grep -qxF -- "$name" <<<"$listing" || grep -qxF -- "$(legacy_name home)" <<<"$listing"; then
+        if [[ -n "$name" ]] && grep -qxF -- "$name" <<<"$listing"; then
+            hm_mode=container
+            return 0
+        fi
+        raw=$(owner_raw 2>/dev/null) || raw=""
+        lslug=""
+        [[ -z "$raw" ]] || lslug=$(legacy_owner_slug "$raw" 2>/dev/null) || lslug=""
+        if [[ -n "$lslug" ]]; then
+            lslug_name="$proj_codename-$lslug-home"
+            if [[ "$lslug_name" != "$name" ]] && grep -qxF -- "$lslug_name" <<<"$listing"; then
+                lslug_owner=$(container_label "$lslug_name" codeo.owner 2>/dev/null) || lslug_owner=""
+                if [[ -n "$lslug_owner" ]] && [[ "$(printf '%s' "$lslug_owner" | LC_ALL=C tr '[:upper:]' '[:lower:]')" == "$(printf '%s' "$raw" | LC_ALL=C tr '[:upper:]' '[:lower:]')" ]]; then
+                    hm_mode=container
+                    return 0
+                fi
+            fi
+        fi
+        if grep -qxF -- "$(legacy_name home)" <<<"$listing"; then
             hm_mode=container
             return 0
         fi
@@ -7304,6 +7325,8 @@ go_notices() {
 go_spin_label=""
 # go_cap_file: the capture file of the start in progress (or just finished); the traps of cmd_go remove it.
 go_cap_file=""
+# go_host_file: temporary file where fallback `codeo issue` records the pool host it started on; cmd_go's traps remove it.
+go_host_file=""
 
 # go_spin_resume: start the step-7 spinner again, continuing its elapsed time.
 go_spin_resume() {
@@ -7528,12 +7551,17 @@ go_start_container() {
         go_fail container "the login keychain is locked, and docker on this host reads it; unlock it with security -v unlock-keychain ~/Library/Keychains/login.keychain-db; the branch is pushed: then retry with codeo ${issue_args[*]}"
     errf=$(mktemp) || go_fail container "could not create a temporary file"
     go_cap_file=$errf
+    local hostf="" started_host=""
+    hostf=$(mktemp) || go_fail container "could not create a temporary file"
+    go_host_file=$hostf
     rc=0
     # Both streams are captured (stdout stays the three go lines); the capture is read for the lookup below. The child
     # alone gets CODEO_VERBOSE=1, so it streams its build output raw to go_capture_loop (the spinner's live label, one
     # redaction, one failure view) instead of keeping a private log; go's own verbose_on stays as the caller set it.
-    go_run_captured "$errf" env CODEO_VERBOSE=1 CODEO_ISSUE_QUIET_POOL_NOTE=1 "$BASH" "${BASH_SOURCE[0]}" ${child_proj[@]+"${child_proj[@]}"} "${issue_args[@]}" || rc=$?
+    go_run_captured "$errf" env CODEO_VERBOSE=1 CODEO_ISSUE_QUIET_POOL_NOTE=1 CODEO_ISSUE_HOST_FILE="$hostf" "$BASH" "${BASH_SOURCE[0]}" ${child_proj[@]+"${child_proj[@]}"} "${issue_args[@]}" || rc=$?
     if [[ $rc -ne 0 ]]; then
+        rm -f "$hostf"
+        go_host_file=""
         reason=$(grep -h -m1 'it may be on a host that did not answer:' "$errf") || reason=""
         if go_capture_tail "$errf"; then rm -f "$errf"; fi
         go_cap_file=""
@@ -7545,12 +7573,28 @@ go_start_container() {
         fi
         go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     fi
+    [[ ! -f "$hostf" ]] || started_host=$(<"$hostf")
+    rm -f "$hostf"
+    go_host_file=""
+    started_host=${started_host//$'\r'/}
+    started_host=${started_host//$'\n'/}
+    if [[ -n "$started_host" ]] && { [[ "$started_host" == local ]] || serve_valid_name "$started_host"; }; then
+        go_host=$started_host
+    fi
     if [[ "$kind" == container ]]; then
-        go_name=$(find_container "$n") || {
-            if go_capture_tail "$errf"; then rm -f "$errf"; fi
-            go_cap_file=""
-            go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n$go_engine_hint again"
-        }
+        if [[ "$go_host" != local ]]; then
+            go_name=$(container_name "$n") || {
+                if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                go_cap_file=""
+                exit 1
+            }
+        else
+            go_name=$(find_container "$n") || {
+                if go_capture_tail "$errf"; then rm -f "$errf"; fi
+                go_cap_file=""
+                go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n$go_engine_hint again"
+            }
+        fi
     else
         go_name=$proj_codename-$n
     fi
@@ -7601,9 +7645,9 @@ cmd_go() {
     [[ -n "$n" ]] && valid_number "$n" || short_usage
     need_not_worker go
     local go_t0=$SECONDS
-    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"' EXIT
-    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 130' INT
-    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file"; exit 143' TERM
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file" "$go_host_file"' EXIT
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file" "$go_host_file"; exit 130' INT
+    trap 'prog_spin_stop; rm -f "$prog_label_file" "$go_cap_file" "$go_host_file"; exit 143' TERM
     workspace_cfg_defaults
     kind=$kind_flag
     if [[ -z "$kind" ]]; then
@@ -9483,6 +9527,7 @@ or a git checkout.
 \fBcodeo\fR also sets these for the programs it runs; they are internal
 and not to be set by hand:
 .BR CODEO_CHECKOUT ,
+.BR CODEO_ISSUE_HOST_FILE ,
 .BR CODEO_ISSUE_QUIET_POOL_NOTE ,
 .BR CODEO_LAUNCH ,
 .B CODEO_POOL_HOLDER_KIND
