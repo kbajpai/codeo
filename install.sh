@@ -337,7 +337,7 @@ set -euo pipefail
 # say <text>: one line on stdout.
 say() {
     local resume_lbl="" resume_t0=0
-    if [[ -n "$inst_spin_pid" ]]; then
+    if [[ -n "$inst_spin_pid" && "${BASH_SUBSHELL:-0}" == "${inst_spin_owner:-0}" ]]; then
         resume_lbl=$inst_spin_label
         resume_t0=$inst_spin_t0
         inst_spin_stop
@@ -736,6 +736,7 @@ resolve_release() {
 
 raw_url="https://raw.githubusercontent.com/kbajpai/codeo"
 cli_stage_dir=""
+agy_clone_tmp=""
 cli_tmps=()
 cli_created_dirs=()
 cli_changed=0
@@ -754,6 +755,8 @@ cli_cleanup() {
     local f i
     inst_spin_stop
     [[ -z $cli_stage_dir ]] || rm -rf "$cli_stage_dir"
+    [[ -z ${agy_clone_tmp:-} ]] || rm -rf "$agy_clone_tmp"
+    agy_clone_tmp=""
     for f in "${cli_tmps[@]+"${cli_tmps[@]}"}"; do rm -f "$f"; done
     if [[ ${#cli_created_dirs[@]} -gt 0 ]]; then
         for ((i = ${#cli_created_dirs[@]} - 1; i >= 0; i--)); do
@@ -1287,7 +1290,7 @@ run_step() {
     so=$(mktemp) se=$(mktemp)
     "$@" >"$so" 2>"$se" || rc=$?
     if [[ $rc -eq 0 ]]; then
-        if [[ -s "$so" || -s "$se" ]] && [[ -n "$inst_spin_pid" ]]; then
+        if [[ -s "$so" || -s "$se" ]] && [[ -n "$inst_spin_pid" && "${BASH_SUBSHELL:-0}" == "${inst_spin_owner:-0}" ]]; then
             resume_lbl=$inst_spin_label
             resume_t0=$inst_spin_t0
             inst_spin_stop
@@ -1567,11 +1570,10 @@ agy_codeo_version() {
     jq -r '.version // empty' "$agy_plugins/codeo/plugin.json" 2>/dev/null || true
 }
 
-clone_and_install_agy_superpowers() (
-    what="superpowers is not installed in agy" rc=0
+clone_and_install_agy_superpowers() {
+    local what="superpowers is not installed in agy" rc=0 tmp="" t="" head="" commit=""
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-agy-sp.XXXXXX") || die "$what: could not create a temporary directory"
-    trap 'rm -rf "$tmp"' EXIT
-    t=""
+    agy_clone_tmp=$tmp
     if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
     GIT_TERMINAL_PROMPT=0 with_git_auth ${t:+"$t" 60} git clone -q --depth 1 --branch "$SUPERPOWERS_TAG" "https://github.com/obra/superpowers" "$tmp/superpowers" >/dev/null 2>&1 || rc=$?
     [[ $rc -eq 0 ]] || die "$what: could not fetch obra/superpowers@$SUPERPOWERS_TAG: check the network and try again"
@@ -1580,7 +1582,9 @@ clone_and_install_agy_superpowers() (
     [[ -n $commit && $head == "$commit" && $head == "$SUPERPOWERS_SHA" ]] \
         || die "$what: obra/superpowers@$SUPERPOWERS_TAG clone HEAD '${head:-unknown}' does not match $SUPERPOWERS_SHA"
     run_step "$what" agy agy_at plugin install "$tmp/superpowers"
-)
+    rm -rf "$tmp"
+    agy_clone_tmp=""
+}
 
 ensure_agy_superpowers() {
     if [[ -d $agy_plugins/superpowers ]]; then
@@ -1592,14 +1596,15 @@ ensure_agy_superpowers() {
     say "superpowers installed (agy)"
 }
 
-# clone_and_install_agy <what-failed>: in a subshell, so the temporary clone is removed however it ends. The
-# clone's HEAD must be the tag's own commit, because clone --branch takes a branch over a tag of the same name.
-# agy plugin install copies the folder over the installed codeo; nothing is uninstalled first.
-clone_and_install_agy() (
-    what=$1 rc=0
+# clone_and_install_agy <what-failed>: runs in the caller's shell so run_step pauses and resumes any
+# active spinner in its owning shell; tracks agy_clone_tmp so cli_cleanup (and the dual-engine subshell
+# EXIT trap) removes the temporary clone on error or signal exit. The clone's HEAD must be the tag's own
+# commit, because clone --branch takes a branch over a tag of the same name. agy plugin install copies
+# the folder over the installed codeo; nothing is uninstalled first.
+clone_and_install_agy() {
+    local what=$1 rc=0 tmp="" t="" head="" commit=""
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-agy.XXXXXX") || die "$what: could not create a temporary directory"
-    trap 'rm -rf "$tmp"' EXIT
-    t=""
+    agy_clone_tmp=$tmp
     if command -v timeout >/dev/null 2>&1; then t=timeout; elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout; fi
     GIT_TERMINAL_PROMPT=0 with_git_auth ${t:+"$t" 60} git clone -q --depth 1 --branch "$tag" "$repo_url" "$tmp/codeo" >/dev/null 2>&1 || rc=$?
     [[ $rc -eq 0 ]] || die "$what: could not fetch $tag: check the network and try again$(release_hint)"
@@ -1609,7 +1614,9 @@ clone_and_install_agy() (
     run_step "$what" agy agy_at plugin install "$tmp/codeo"
     # A .codeo-pin a container wrote no longer describes what is installed.
     rm -f "$agy_plugins/codeo/.codeo-pin"
-)
+    rm -rf "$tmp"
+    agy_clone_tmp=""
+}
 
 ensure_agy_codeo() {
     local have what
@@ -1662,8 +1669,9 @@ install_plugins() {
             set -euo pipefail
             trap - INT TERM
             inst_spin_pid=""
+            inst_spin_owner=""
             inst_step_tag=""
-            trap 'printf "%s\n" "$agy_changed" >"$st"' EXIT
+            trap '[[ -z ${agy_clone_tmp:-} ]] || rm -rf "$agy_clone_tmp"; printf "%s\n" "$agy_changed" >"$st"' EXIT
             ensure_agy_superpowers
             ensure_agy_codeo
         )
