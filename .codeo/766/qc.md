@@ -55,7 +55,7 @@ Graded base: 748d3e0cb70c519f8eb4259d6c1bced2bb68eb1f
 
 - **Sync & overlap:** `sync-main.sh` clean (`origin/main` at `748d3e0cb70c519f8eb4259d6c1bced2bb68eb1f`); `overlap.sh --outside 766` empty.
 - **Checks run (all exit 0):** `tests/script-help.test.sh`, `tests/meta.test.sh`, `tests/env-docs.test.sh`, `tools/shellcheck.sh scripts/meta.sh` (plus all 15 suites + `containers.sh --check` from Round 1).
-- **Independent review (`pro` subagent `QC review: #766` Round 2):** `clear` — Blocking #1 resolved, 0 blocking findings.
+- **Independent review (`pro` subagent `QC review: #766` Round 2):** `clear` — Round 1 finding resolved, 0 findings.
 
 | # | Criterion | Verdict | Evidence |
 |---|---|---|---|
