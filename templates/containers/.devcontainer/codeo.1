@@ -1,4 +1,4 @@
-.\" codeo-template: 160
+.\" codeo-template: 161
 .TH CODEO 1 "2027-01-02" "codeo 1.16.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container, an sbx sandbox
@@ -911,12 +911,10 @@ and an adopted project's controller after a plain update
 without \fBCODEO_RAW_URL\fR
 only name (not with \fB\-q\fR)
 the workers running another codeo version.
-That check reads a worker's \fBcodeo\fR
-from its login \fBPATH\fR and the install directories,
-without the \fBpath=\fR directories,
-so a worker that has one \fBcodeo\fR in a \fBpath=\fR directory
-and another outside them
-can be named after a pool update brought the first to the release.
+That check reads the worker's \fBserve.conf\fR
+and finds its \fBcodeo\fR in the same order:
+\fBpath=\fR directories, login \fBPATH\fR,
+then the install directories.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors,
 except that on a pool controller a worker's failed\-step \fBcodeo:\fR notes

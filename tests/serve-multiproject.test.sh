@@ -204,9 +204,11 @@ STUB
     grep -qxF 'backend acme/backend develop' "$chome/serve-projects.conf" || fail "not registered locally"
     grep -qF -- '-v backend-serve-tester-9bba5c53:/dst' "$cdir/calls" || fail "target volume not populated: $(cat "$cdir/calls")"
     grep -qF -- 'ubuntu:26.04@sha256:' "$cdir/calls" || fail "sync did not use digest-pinned utility image: $(cat "$cdir/calls")"
-    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- me@spark.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- me@spark.lan bash -lc '" "$cdir/calls" &&
+        grep -qF -- 'me@spark.lan' <(grep -F 'codeo serve register backend acme/backend develop' "$cdir/calls") ||
         fail "spark not registered: $(cat "$cdir/calls")"
-    grep -qF -- "-p 2222 -- me@studio.lan bash -lc 'codeo serve register backend acme/backend develop'" "$cdir/calls" ||
+    grep -qF -- "-p 2222 -- me@studio.lan bash -lc '" "$cdir/calls" &&
+        grep -qF -- 'me@studio.lan' <(grep -F 'codeo serve register backend acme/backend develop' "$cdir/calls") ||
         fail "studio not registered: $(cat "$cdir/calls")"
 
     # With custom XDG_DATA_HOME, target volume gets matching 8-hex suffix
@@ -402,7 +404,8 @@ STUB
     [[ $rc -eq 0 && "$out" == *"serve: uninstalled"* ]] || fail "uninstall failed: rc=$rc out='$out'"
     grep -qF -- 'docker volume rm backend-serve-tester-9bba5c53' "$cdir/calls" || fail "secondary backend volume not removed: $(cat "$cdir/calls")"
     grep -qF -- '-v frontend-serve-tester-9bba5c53:/d --entrypoint bash ubuntu:26.04@sha256:' "$cdir/calls" || fail "in-use frontend volume not wiped via util image: $(cat "$cdir/calls")"
-    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- me@10.0.0.2 bash -lc 'codeo serve deauthorize ssh-ed25519 AAAACTRLKEY'" "$cdir/calls" ||
+    grep -qF -- "ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- me@10.0.0.2 bash -lc '" "$cdir/calls" &&
+        grep -qF -- 'me@10.0.0.2' <(grep -F 'codeo serve deauthorize ssh-ed25519 AAAACTRLKEY' "$cdir/calls") ||
         fail "spark worker not deauthorized: $(cat "$cdir/calls")"
     [[ "$out" == *"deauthorized controller key on pool worker spark"* ]] || fail "missing spark deauth message: $out"
     [[ "$out" == *"warning: pool worker studio"* && "$out" == *"codeo serve deauthorize ssh-ed25519 AAAACTRLKEY"* ]] ||
@@ -477,7 +480,68 @@ STUB
     fi
 }
 
+t_serve_worker_calls_find_codeo_in_install_dir_outside_login_path() {
+    setup_case "$current"
+    local whome="$cdir/worker_home" cssh="$cdir/ssh" wsys
+    # shellcheck source=fixtures/system-mirror.sh
+    source "$repo/tests/fixtures/system-mirror.sh"
+    wsys="$cdir/wsys"; system_mirror "$wsys"
+    ln -sf "$(command -v bash)" "$wsys/bash"
+    mkdir -p "$whome/login" "$whome/.local/bin" "$cssh"
+    printf 'PATH="%s/login:%s"\n' "$whome" "$wsys" >"$whome/.profile"
+    cat >"$whome/.local/bin/codeo" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$cdir/worker_codeo_calls"
+STUB
+    chmod +x "$whome/.local/bin/codeo"
+    printf 'role=controller\nname=local\nowner=tester\nuser=me\nport=22\n' >"$chome/serve.conf"
+    printf 'host.docker.internal ssh-ed25519 LOCALKEY\n' >"$chome/serve.known_hosts"
+    printf 'spark me 10.0.0.2 22\n' >"$chome/pool.conf"
+    printf '10.0.0.2 ssh-ed25519 SPARKKEY\n' >"$chome/pool.known_hosts"
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAACTRLKEY codeo-serve\n' "$chome" "$serve" >"$cssh/authorized_keys"
+    printf 'ssh-ed25519 AAAACTRLKEY codeo-serve\n' >"$cdir/ctrl_pub"
+    cat >"$cbin/ssh" <<STUB
+#!/usr/bin/env bash
+args=("\$@")
+cmd="\${args[\${#args[@]}-1]}"
+unset CODEO_HOME CODEO_SERVE_HOME
+HOME="$whome" exec bash -c "\$cmd"
+STUB
+    chmod +x "$cbin/ssh"
+    cat >"$cbin/docker" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+    run)
+        if [[ "$*" == *"/d/id_ed25519.pub"* ]]; then
+            cat "$CDIR/ctrl_pub"
+            exit 0
+        fi
+        cat >/dev/null
+        exit 0
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$cbin/docker"
+
+    local rc=0 out=""
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" \
+        PATH="$cbin:$PATH" bash "$serve" sync backend acme/backend develop 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == "serve: synced backend" ]] || fail "sync: rc=$rc out='$out'"
+    grep -qxF 'serve register backend acme/backend develop' "$cdir/worker_codeo_calls" ||
+        fail "register did not reach ~/.local/bin/codeo: $(cat "$cdir/worker_codeo_calls" 2>&1 || true)"
+
+    : >"$cdir/worker_codeo_calls"
+    rc=0
+    out=$(CDIR="$cdir" STUB_LOGIN=tester HOME="$cdir/h" CODEO_SERVE_HOME="$chome" CODEO_SSH_DIR="$cssh" \
+        PATH="$cbin:$PATH" bash "$serve" uninstall 2>&1) || rc=$?
+    [[ $rc -eq 0 && "$out" == *"deauthorized controller key on pool worker spark"* ]] || fail "uninstall: rc=$rc out='$out'"
+    grep -qxF 'serve deauthorize ssh-ed25519 AAAACTRLKEY' "$cdir/worker_codeo_calls" ||
+        fail "deauthorize did not reach ~/.local/bin/codeo: $(cat "$cdir/worker_codeo_calls" 2>&1 || true)"
+}
+
 cases=(
+    t_serve_worker_calls_find_codeo_in_install_dir_outside_login_path
     t_serve_register_and_project_scoped_status
     t_serve_project_scoped_start_and_holds
     t_serve_sync_populates_volume_and_registers_workers

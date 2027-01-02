@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 87
+# codeo-template: 88
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -1607,6 +1607,17 @@ cmd_register() {
     echo "serve: registered $cn"
 }
 
+# worker_serve_cmd <words>: print the bash -lc command string that runs `codeo serve <words>` on a pool worker using
+# the unified lookup order (serve.conf path=, login PATH, then ~/.local/bin, /opt/homebrew/bin, /usr/local/bin). Keep
+# in step with worker_cmd in codeo-pool.sh. No single quote may appear in <words>.
+worker_serve_cmd() {
+    # shellcheck disable=SC2016 # variables expand in the worker's login shell
+    local p_snip='h=${CODEO_SERVE_HOME:-${CODEO_HOME:-}}; if [ -z "$h" ]; then h=${HOME:-}/@CODENAME@; if [ -z "${HOME:-}" ] || [ ! -d "$h" ] || [ -e "$h/.git" ]; then case ${XDG_DATA_HOME:-} in /*) h=$XDG_DATA_HOME ;; *) h=${HOME:-}/.local/share ;; esac; h=$h/@CODENAME@; fi; fi; p=; if [ -r "$h/serve.conf" ] && [ -f "$h/serve.conf" ]; then while IFS="=" read -r _k _v || [ -n "$_k" ]; do if [ "$_k" = path ]; then p=$_v; break; fi; done <"$h/serve.conf"; fi; case $p in /*) case $p in *[!A-Za-z0-9._/+:-]* | *::* | *:- | *:/ | *:-*) p= ;; esac ;; *) p= ;; esac'
+    # shellcheck disable=SC2016 # variables expand in the worker's login shell
+    printf 'bash -lc '\''d=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; %s; case $(type -t codeo 2>/dev/null || true) in function|alias) PATH=${p:+$p:}$PATH:$d; export PATH; codeo serve %s ;; *) c=$(PATH=${p:+$p:}$PATH:$d; type -P codeo || true); PATH=${p:+$p:}$d:$PATH; export PATH; "${c:-codeo}" serve %s ;; esac'\''' \
+        "$p_snip" "$1" "$1"
+}
+
 # cmd_sync <codename> <owner/repo> <baseBranch>: on a controller, register <codename> locally and on all enrolled pool
 # workers, and copy the controller's shared key/known_hosts/client.conf/pool.conf into <codename>-serve-<owner> with
 # a `project` marker so the project's home container reuses the single host service and pool.
@@ -1654,13 +1665,15 @@ cmd_sync() {
             [[ -n "$wname" && -n "$wuser" && -n "$waddr" ]] || continue
             wport=${wport:-22}
             [[ "$wuser" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ && "$waddr" =~ ^[A-Za-z0-9._:-]+$ && "$waddr" != -* && "$wport" =~ ^[1-9][0-9]{0,4}$ ]] || continue
+            local wrcmd
+            wrcmd=$(worker_serve_cmd "register $cn $repo $base")
             if [[ "$wport" == 22 ]]; then
-                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$wuser@$waddr" "$wrcmd" </dev/null >/dev/null || {
                     echo "serve: warning: could not register $cn on pool worker $wname" >&2
                     wrc=1
                 }
             else
-                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" "bash -lc 'codeo serve register $cn $repo $base'" </dev/null >/dev/null || {
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" "$wrcmd" </dev/null >/dev/null || {
                     echo "serve: warning: could not register $cn on pool worker $wname" >&2
                     wrc=1
                 }
@@ -1850,11 +1863,12 @@ cmd_uninstall() {
                 echo "serve: warning: could not read controller public key to deauthorize pool worker $wname ($wuser@$waddr:$wport); run 'codeo serve uninstall' on $wname if it is no longer needed" >&2
                 continue
             fi
-            local deauth_rc=0
+            local deauth_rc=0 wrcmd
+            wrcmd=$(worker_serve_cmd "deauthorize $pk_type $pk_blob")
             if [[ "$wport" == 22 ]]; then
-                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$wuser@$waddr" "bash -lc 'codeo serve deauthorize $pk_type $pk_blob'" </dev/null >/dev/null 2>&1 || deauth_rc=$?
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$wuser@$waddr" "$wrcmd" </dev/null >/dev/null 2>&1 || deauth_rc=$?
             else
-                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" "bash -lc 'codeo serve deauthorize $pk_type $pk_blob'" </dev/null >/dev/null 2>&1 || deauth_rc=$?
+                ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$wport" -- "$wuser@$waddr" "$wrcmd" </dev/null >/dev/null 2>&1 || deauth_rc=$?
             fi
             if ((deauth_rc == 0)); then
                 echo "serve: deauthorized controller key on pool worker $wname"

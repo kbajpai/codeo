@@ -171,7 +171,7 @@ t_add_runs_authorize_with_the_engineers_login() {
     [[ "$calls" == *'[ConnectTimeout=10]'* ]] || fail "no ConnectTimeout: $calls"
     [[ "$calls" == *'[-o] [ForwardAgent=no]'* ]] || fail "no ForwardAgent=no: $calls"
     [[ "$calls" == *'[-o] [ClearAllForwardings=yes]'* ]] || fail "no ClearAllForwardings=yes: $calls"
-    [[ "$calls" == *"[--] [eng@10.0.0.5] [bash -lc 'codeo serve authorize ssh-ed25519 $pubkey_blob b tester']" ]] ||
+    [[ "$calls" == *"[--] [eng@10.0.0.5] [bash -lc '"*"codeo serve authorize ssh-ed25519 $pubkey_blob b tester ;;"*'"${c:-codeo}"'" serve authorize ssh-ed25519 $pubkey_blob b tester ;;"* ]] ||
         fail "the remote command is not exactly the key words, the name and the login: $calls"
     [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 1 ]] || fail "more than one ssh call: $calls"
     [[ "$out" == "pool: added b (linux)" ]] || fail "out=$out"
@@ -286,7 +286,7 @@ t_remove_deauthorizes_and_drops() {
     rm -f "$POOL_CTL/runs"
     run_pool remove b
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$(ssh_calls)" == *"[--] [eng@10.0.0.5] [bash -lc 'codeo serve deauthorize ssh-ed25519 $pubkey_blob']" ]] || fail "ssh: $(ssh_calls)"
+    [[ "$(ssh_calls)" == *"[--] [eng@10.0.0.5] [bash -lc '"*"codeo serve deauthorize ssh-ed25519 $pubkey_blob ;;"* ]] || fail "ssh: $(ssh_calls)"
     [[ "$(<"$home/pool.conf")" == "c eng 10.0.0.6 22" ]] || fail "pool.conf: $(cat "$home/pool.conf")"
     [[ "$(<"$home/pool.known_hosts")" == "10.0.0.6 ssh-ed25519 $hostkey_blob" ]] || fail "pool.known_hosts: $(cat "$home/pool.known_hosts")"
     [[ -e "$POOL_CTL/runs" ]] || fail "the volume was not synced"
@@ -639,7 +639,7 @@ t_holder_from_the_tracking_comment_is_verified() {
     run_pool holder 5
     [[ "$rc" == 0 && "$out" == c ]] || fail "rc=$rc out=$out err=$err"
     [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 1 ]] || fail "more than the one confirming ssh: $(ssh_calls)"
-    [[ "$(ssh_calls)" == *"[-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo serve holds 5']" ]] || fail "ssh: $(ssh_calls)"
+    [[ "$(ssh_calls)" == *"[-p] [2222] [--] [eng@10.0.0.3] [bash -lc '"*"codeo serve holds 5 ;;"* ]] || fail "ssh: $(ssh_calls)"
     grep -qx 'track holder 5' "$POOL_CALLS" || fail "tracker not asked: $(cat "$POOL_CALLS")"
 }
 
@@ -781,15 +781,15 @@ t_run_builds_the_remote_command_from_fixed_words() {
     pool3
     run_pool run c shell 7
     [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
-    [[ "$(ssh_last)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-o] [ForwardAgent=no] [-o] [ClearAllForwardings=yes] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-o] [ForwardAgent=no] [-o] [ClearAllForwardings=yes] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc '"*"codeo shell 7 --container ;;"* ]] ||
         fail "shell: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7 --force
-    [[ "$(ssh_last)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-o] [ForwardAgent=no] [-o] [ClearAllForwardings=yes] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-o] [ForwardAgent=no] [-o] [ClearAllForwardings=yes] [--] [eng@10.0.0.2] [bash -lc '"*"codeo rm 7 --force --container ;;"* ]] ||
         fail "rm --force: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7
-    [[ "$(ssh_last)" == *"[bash -lc 'codeo rm 7 --container']" ]] || fail "rm: $(ssh_calls)"
+    [[ "$(ssh_last)" == *"[bash -lc '"*"codeo rm 7 --container ;;"* ]] || fail "rm: $(ssh_calls)"
     [[ "$(ssh_last)" != *StrictHostKeyChecking* ]] || fail "weakened host key checking"
     echo 42 >"$POOL_CTL/ssh_rc"
     run_pool run b rm 7
@@ -801,12 +801,12 @@ t_run_applies_the_hosts_docker_settings() {
     printf 'path=/opt/orbstack/bin\ndocker_host=\ndocker_config=\n' >"$POOL_CTL/ssh_env_out"
     run_pool run b rm 5
     [[ "$rc" == 0 ]] || fail "rm rc=$rc err=$err"
-    [[ "$(ssh_calls)" == *'[bash -lc '\''codeo serve env'\'']'* ]] || fail "env not asked: $(ssh_calls)"
-    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo rm 5 --container'\'']' ]] || fail "rm: $(ssh_last)"
+    [[ "$(ssh_calls)" == *'codeo serve env ;;'* ]] || fail "env not asked: $(ssh_calls)"
+    [[ "$(ssh_last)" == *'p=/opt/orbstack/bin;'*'codeo rm 5 --container ;;'* ]] || fail "rm: $(ssh_last)"
     [[ "$(ssh_last)" != *DOCKER_* ]] || fail "names another variable: $(ssh_last)"
     printf 'path=/a/bin:/b\ndocker_host=unix:///run/d.sock\ndocker_config=/cfg\n' >"$POOL_CTL/ssh_env_out"
     run_pool run b shell 5
-    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/a/bin:/b:$PATH DOCKER_HOST=unix:///run/d.sock DOCKER_CONFIG=/cfg codeo shell 5 --container'\'']' ]] ||
+    [[ "$(ssh_last)" == *'p=/a/bin:/b;'*'export DOCKER_HOST=unix:///run/d.sock; export DOCKER_CONFIG=/cfg; codeo shell 5 --container ;;'* ]] ||
         fail "shell: $(ssh_last)"
     local bad
     for bad in "path=/a'b" 'docker_host=a b' 'docker_config=$(id)'; do
@@ -823,10 +823,10 @@ t_remote_run_ignores_banner_lines_in_serve_env() {
     printf 'Welcome to host\nmotd: x=y\nnew_key=1\npath=/opt/orbstack/bin\ndocker_host=\n' >"$POOL_CTL/ssh_env_out"
     run_pool run b rm 5
     [[ "$rc" == 0 ]] || fail "rm rc=$rc err=$err"
-    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo rm 5 --container'\'']' ]] || fail "rm: $(ssh_last)"
+    [[ "$(ssh_last)" == *'p=/opt/orbstack/bin;'*'codeo rm 5 --container ;;'* ]] || fail "rm: $(ssh_last)"
     run_pool run b shell 5
     [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
-    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo shell 5 --container'\'']' ]] || fail "shell: $(ssh_last)"
+    [[ "$(ssh_last)" == *'p=/opt/orbstack/bin;'*'codeo shell 5 --container ;;'* ]] || fail "shell: $(ssh_last)"
 }
 
 t_run_rejects_other_verbs_and_flags() {
@@ -873,13 +873,13 @@ t_start_forwards_engine_rebuild_allow_privileged_and_verbose() {
     : >"$POOL_CALLS"
     run_pool start --engine agy --rebuild --allow-privileged --verbose b 42 feat/42-flags
     [[ "$rc" == 0 ]] || fail "all flags: rc=$rc err=$err"
-    [[ "$(ssh_last)" == *"[bash -lc 'codeo issue 42 feat/42-flags --container --yes --engine agy --rebuild --allow-privileged --verbose']" ]] ||
+    [[ "$(ssh_last)" == *"[bash -lc '"*"codeo issue 42 feat/42-flags --container --yes --engine agy --rebuild --allow-privileged --verbose ;;"* ]] ||
         fail "all flags cmd: $(ssh_last)"
 
     : >"$POOL_CALLS"
     run_pool start --project backend --runtime worktree --engine claude --verbose b 7 feat/7-wt
     [[ "$rc" == 0 ]] || fail "worktree flags: rc=$rc err=$err"
-    [[ "$(ssh_last)" == *"[bash -lc 'codeo --project backend issue 7 feat/7-wt --worktree --yes --engine claude --verbose']" ]] ||
+    [[ "$(ssh_last)" == *"[bash -lc '"*"codeo --project backend issue 7 feat/7-wt --worktree --yes --engine claude --verbose ;;"* ]] ||
         fail "worktree flags cmd: $(ssh_last)"
 }
 
@@ -1015,7 +1015,198 @@ STUB
         fail "foreign legacy hosts not refused: rc=$lrc err=$lerr out=$lout"
 }
 
+# real_worker_env <dir> <log_file>: build a bin dir with an ssh stub that executes the sent remote command in a real
+# login shell (HOME=$dir/worker) and mirrors system tools without leaking any real host codeo.
+real_worker_ssh_install() {
+    local rdir=$1 rbin="$1/bin" whome="$1/worker" wsys worker_dirs
+    worker_dirs=/opt/homebrew/bin:/usr/local/bin
+    # shellcheck source=fixtures/system-mirror.sh
+    source "$repo/tests/fixtures/system-mirror.sh"
+    wsys="$rdir/wsys"; system_mirror "$wsys"
+    ln -sf "$bash_abs" "$wsys/bash"
+    mkdir -p "$rbin" "$whome/login" "$whome/.local/bin" "$rdir/empty1" "$rdir/empty2"
+    printf 'PATH="%s/login:%s"\n' "$whome" "$wsys" >"$whome/.profile"
+    cat >"$rbin/ssh" <<STUB
+#!/usr/bin/env bash
+args=("\$@")
+cmd="\${args[\${#args[@]}-1]}"
+cmd=\${cmd//"$worker_dirs"/"$rdir/empty1:$rdir/empty2"}
+unset CODEO_HOME CODEO_SERVE_HOME
+HOME="$whome" exec "$bash_abs" -c "\$cmd"
+STUB
+    chmod +x "$rbin/ssh"
+}
+
+# make_fake_worker_codeo <path> <tag> <log_file>: executable codeo script using #!/usr/bin/env bash that records
+# "<tag>|<args>" and answers serve env / serve holds / list --pool-rows / open --print-path / authorize / deauthorize.
+make_fake_worker_codeo() {
+    local target=$1 tag=$2 logf=$3
+    mkdir -p "$(dirname "$target")"
+    cat >"$target" <<FAKE
+#!/usr/bin/env bash
+printf '%s|%s\n' "$tag" "\$*" >>"$logf"
+case "\$*" in
+    "serve env")
+        [[ ! -f "$target.env" ]] || cat "$target.env"
+        ;;
+    "serve holds 5"*)
+        echo "serve: holds codeo-tester-5 worktree"
+        ;;
+    "serve authorize "*)
+        echo "serve: platform linux"
+        echo "serve: hostkey ssh-ed25519 $hostkey_blob"
+        echo "serve: authorized b"
+        ;;
+    "serve deauthorize "*)
+        ;;
+    "list --pool-rows"*)
+        printf '1\t5\t#5\tcontainer\tcodeo-tester-5\tcodeo-tester-5\trunning\t1 hour\tclean\tfix/5\n'
+        ;;
+    "open 5 --worktree --print-path")
+        echo "/tmp/wt/codeo-tester-5"
+        ;;
+    "issue "* | "shell "* | "rm "*)
+        ;;
+esac
+FAKE
+    chmod +x "$target"
+}
+
+t_pool_commands_find_codeo_in_install_dir_outside_login_path() {
+    reset
+    local rdir="$scratch/real-install-dir" logf="$scratch/real-install-dir/worker.log"
+    rm -rf "$rdir"
+    real_worker_ssh_install "$rdir"
+    # Only codeo on the worker lives in ~/.local/bin (outside login PATH). A failing bash in login/ and a working
+    # bash in ~/.local/bin/ prove codeo also runs with a new enough bash on macOS workers.
+    printf '#!/bin/sh\necho OLD_BASH >&2; exit 2\n' >"$rdir/worker/login/bash"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$bash_abs" >"$rdir/worker/.local/bin/bash"
+    chmod +x "$rdir/worker/login/bash" "$rdir/worker/.local/bin/bash"
+    make_fake_worker_codeo "$rdir/worker/.local/bin/codeo" "local-bin" "$logf"
+    printf 'b eng 10.0.0.2 22\n' >"$home/pool.conf"
+
+    local prc=0 pout="" perr=""
+    run_real_pool() {
+        prc=0
+        pout=$(CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" "$@" 2>"$rdir/err") || prc=$?
+        perr=$(<"$rdir/err")
+    }
+
+    # list
+    run_real_pool list
+    [[ "$prc" == 0 && "$pout" == $'b\t1\t5\t#5\tcontainer\tcodeo-tester-5'* ]] || fail "list: rc=$prc out='$pout' err='$perr'"
+    grep -qxF 'local-bin|list --pool-rows' "$logf" || fail "list did not run ~/.local/bin/codeo: $(cat "$logf")"
+
+    # issue (start)
+    run_real_pool start b 5 fix/5
+    [[ "$prc" == 0 ]] || fail "start: rc=$prc out='$pout' err='$perr'"
+    grep -qxF 'local-bin|issue 5 fix/5 --container --yes' "$logf" || fail "start did not run ~/.local/bin/codeo: $(cat "$logf")"
+
+    # holder (used by shell, open, rm)
+    run_real_pool holder --kind 5
+    [[ "$prc" == 0 && "$pout" == "b worktree" ]] || fail "holder: rc=$prc out='$pout' err='$perr'"
+    grep -qxF 'local-bin|serve holds 5' "$logf" || fail "holder did not run ~/.local/bin/codeo: $(cat "$logf")"
+
+    # shell
+    run_real_pool run b shell 5
+    [[ "$prc" == 0 ]] || fail "shell: rc=$prc out='$pout' err='$perr'"
+    grep -qxF 'local-bin|shell 5 --container' "$logf" || fail "shell did not run ~/.local/bin/codeo: $(cat "$logf")"
+
+    # open (open-path)
+    run_real_pool run --runtime worktree b open-path 5
+    [[ "$prc" == 0 && "$pout" == $'eng@10.0.0.2\t22\t/tmp/wt/codeo-tester-5' ]] || fail "open-path: rc=$prc out='$pout' err='$perr'"
+    grep -qxF 'local-bin|open 5 --worktree --print-path' "$logf" || fail "open-path did not run ~/.local/bin/codeo: $(cat "$logf")"
+
+    # rm
+    run_real_pool run b rm 5
+    [[ "$prc" == 0 ]] || fail "rm: rc=$prc out='$pout' err='$perr'"
+    grep -qxF 'local-bin|rm 5 --container' "$logf" || fail "rm did not run ~/.local/bin/codeo: $(cat "$logf")"
+
+    # remove + add (authorize / deauthorize)
+    run_real_pool remove b
+    [[ "$prc" == 0 ]] || fail "remove: rc=$prc out='$pout' err='$perr'"
+    grep -q '^local-bin|serve deauthorize ' "$logf" || fail "remove did not run ~/.local/bin/codeo: $(cat "$logf")"
+    run_real_pool add b eng@10.0.0.2
+    [[ "$prc" == 0 ]] || fail "add: rc=$prc out='$pout' err='$perr'"
+    grep -q '^local-bin|serve authorize ' "$logf" || fail "add did not run ~/.local/bin/codeo: $(cat "$logf")"
+}
+
+t_pool_commands_follow_serve_conf_path_then_login_path_then_install_dirs() {
+    local prc=0 pout="" perr=""
+
+    # 1. Worker whose ONLY codeo is in serve.conf path= works for holder, list, start, shell, open-path, rm.
+    reset
+    local rdir="$scratch/real-path-only" logf="$scratch/real-path-only/worker.log"
+    rm -rf "$rdir"
+    real_worker_ssh_install "$rdir"
+    mkdir -p "$rdir/worker/.local/share/codeo" "$rdir/worker/tools"
+    printf 'role=worker\npath=%s/worker/tools\n' "$rdir" >"$rdir/worker/.local/share/codeo/serve.conf"
+    make_fake_worker_codeo "$rdir/worker/tools/codeo" "path-dir" "$logf"
+    printf 'path=%s/worker/tools\n' "$rdir" >"$rdir/worker/tools/codeo.env"
+    printf 'b eng 10.0.0.2 22\n' >"$home/pool.conf"
+
+    prc=0
+    pout=$(CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" list 2>"$rdir/err") || prc=$?
+    [[ "$prc" == 0 && "$pout" == $'b\t1\t5\t#5'* ]] || fail "path-only list: rc=$prc out='$pout' err='$(cat "$rdir/err")'"
+    prc=0
+    pout=$(CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" holder 5 2>"$rdir/err") || prc=$?
+    [[ "$prc" == 0 && "$pout" == "b" ]] || fail "path-only holder: rc=$prc out='$pout' err='$(cat "$rdir/err")'"
+    prc=0
+    CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" run b rm 5 >"$rdir/out" 2>"$rdir/err" || prc=$?
+    [[ "$prc" == 0 ]] || fail "path-only rm: rc=$prc err='$(cat "$rdir/err")'"
+    grep -qxF 'path-dir|rm 5 --container' "$logf" || fail "path-only rm log: $(cat "$logf")"
+
+    # 2. Precedence: serve.conf path= beats login PATH and ~/.local/bin.
+    make_fake_worker_codeo "$rdir/worker/login/codeo" "login-dir" "$logf"
+    make_fake_worker_codeo "$rdir/worker/.local/bin/codeo" "local-dir" "$logf"
+    : >"$logf"
+    prc=0
+    CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" run b rm 5 >"$rdir/out" 2>"$rdir/err" || prc=$?
+    [[ "$prc" == 0 ]] || fail "precedence path= rm: rc=$prc err='$(cat "$rdir/err")'"
+    grep -qxF 'path-dir|rm 5 --container' "$logf" || fail "path= did not beat login PATH: $(cat "$logf")"
+    ! grep -q '^login-dir|\|^local-dir|' "$logf" || fail "lower-priority install ran: $(cat "$logf")"
+
+    # 3. Precedence without path=: login PATH beats ~/.local/bin.
+    rm -f "$rdir/worker/.local/share/codeo/serve.conf"
+    : >"$logf"
+    prc=0
+    CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" run b rm 5 >"$rdir/out" 2>"$rdir/err" || prc=$?
+    [[ "$prc" == 0 ]] || fail "precedence login rm: rc=$prc err='$(cat "$rdir/err")'"
+    grep -qxF 'login-dir|rm 5 --container' "$logf" || fail "login PATH did not beat ~/.local/bin: $(cat "$logf")"
+    ! grep -q '^local-dir|' "$logf" || fail "~/.local/bin beat login PATH: $(cat "$logf")"
+
+    # 4. Out-of-scope invariant: profile function or alias named codeo still wins for codeo-pool.sh.
+    local kind
+    for kind in function alias; do
+        : >"$logf"
+        cp "$rdir/worker/.profile" "$rdir/worker/.profile.bak"
+        if [[ "$kind" == function ]]; then
+            printf 'codeo() { printf "func|%%s\\n" "$*" >>"%s"; }\n' "$logf" >>"$rdir/worker/.profile"
+        else
+            printf 'shopt -s expand_aliases\nalias codeo="printf \\"alias|%%s\\\\n\\" >>\\"%s\\" --"\n' "$logf" >>"$rdir/worker/.profile"
+        fi
+        prc=0
+        CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" run b rm 5 >"$rdir/out" 2>"$rdir/err" || prc=$?
+        mv "$rdir/worker/.profile.bak" "$rdir/worker/.profile"
+        [[ "$prc" == 0 ]] || fail "$kind rm: rc=$prc err='$(cat "$rdir/err")'"
+        if [[ "$kind" == function ]]; then
+            grep -qxF 'func|rm 5 --container' "$logf" || fail "function did not win: $(cat "$logf")"
+        else
+            grep -qF 'alias|' "$logf" || fail "alias did not win: $(cat "$logf")"
+        fi
+    done
+
+    # 5. Missing codeo under set -e in .profile exits 127 cleanly.
+    rm -f "$rdir/worker/login/codeo" "$rdir/worker/.local/bin/codeo" "$rdir/worker/tools/codeo"
+    echo 'set -e' >>"$rdir/worker/.profile"
+    prc=0
+    CODEO_SERVE_HOME="$home" PATH="$rdir/bin:$scratch/bin:$PATH" "$bash_abs" "$pool" run b rm 5 >"$rdir/out" 2>"$rdir/err" || prc=$?
+    [[ "$prc" == 127 ]] || fail "missing codeo under set -e: rc=$prc err='$(cat "$rdir/err")'"
+}
+
 cases=(
+    t_pool_commands_find_codeo_in_install_dir_outside_login_path
+    t_pool_commands_follow_serve_conf_path_then_login_path_then_install_dirs
     t_start_forwards_engine_rebuild_allow_privileged_and_verbose
     t_start_rejects_bad_flags_and_worktree_container_only_flags
     t_start_older_host_exit_2_fails_clearly_naming_host

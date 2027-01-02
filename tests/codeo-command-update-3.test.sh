@@ -1653,7 +1653,88 @@ STUB
     cm_tmp=""
 }
 
+t_behind_hint_checks_worker_with_codeo_only_in_serve_conf_path() {
+    pool_setup "$current"
+    real_shell_worker
+    mkdir -p "$cm_dir/empty1" "$cm_dir/empty2"
+    printf '%s' "$worker_dirs" >"$cm_dir/install_dirs"
+    local w1="$cm_dir/w_10.0.0.2" w2="$cm_dir/w_10.0.0.3"
+    mkdir -p "$w1/tools" "$w1/.local/share/codeo" "$w2/tools" "$w2/.local/share/codeo"
+    worker_codeo "$w1/tools/codeo" 1.0.10
+    worker_codeo "$w2/tools/codeo" 1.0.14
+    printf 'role=worker\npath=%s/tools\n' "$w1" >"$w1/.local/share/codeo/serve.conf"
+    printf 'role=worker\npath=%s/tools\n' "$w2" >"$w2/.local/share/codeo/serve.conf"
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    ! grep -qF 'could not check pool worker' <<<"$cm_err" || fail "unexpected could-not-check note: $cm_err"
+    grep -qxF 'codeo: pool worker(s) on another version than v1.0.14: w1 (v1.0.10); run codeo update --host <name> to update one' <<<"$cm_out" ||
+        fail "hint: $cm_out"
+    ! grep -qF 'serve env' "$cm_dir/ssh_calls" || fail "behind hint ran serve env instead of reading serve.conf: $(cat "$cm_dir/ssh_calls")"
+}
+
+t_behind_hint_reports_version_of_codeo_that_pool_update_updates() {
+    local a w
+
+    # 1. path= vs login PATH vs ~/.local/bin: behind hint reports the path= install's version.
+    pool_setup "$current-path"
+    real_shell_worker
+    local w1="$cm_dir/w_10.0.0.2" w2="$cm_dir/w_10.0.0.3"
+    mkdir -p "$w1/tools" "$w1/.local/share/codeo" "$w2/tools" "$w2/.local/share/codeo"
+    worker_codeo "$w1/tools/codeo" 1.0.14
+    worker_codeo "$w1/login/codeo" 1.0.10
+    worker_codeo "$w1/.local/bin/codeo" 1.0.9
+    printf 'role=worker\npath=%s/tools\n' "$w1" >"$w1/.local/share/codeo/serve.conf"
+    worker_codeo "$w2/tools/codeo" 1.0.11
+    worker_codeo "$w2/login/codeo" 1.0.14
+    worker_codeo "$w2/.local/bin/codeo" 1.0.14
+    printf 'role=worker\npath=%s/tools\n' "$w2" >"$w2/.local/share/codeo/serve.conf"
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "path=: exit $cm_status: $cm_err"
+    ! grep -qF 'could not check pool worker' <<<"$cm_err" || fail "path=: unexpected note: $cm_err"
+    grep -qxF 'codeo: pool worker(s) on another version than v1.0.14: w2 (v1.0.11); run codeo update --host <name> to update one' <<<"$cm_out" ||
+        fail "path=: hint: $cm_out"
+
+    # 2. Without path=: login PATH beats ~/.local/bin, matching pool update.
+    pool_setup "$current-login"
+    real_shell_worker
+    w1="$cm_dir/w_10.0.0.2" w2="$cm_dir/w_10.0.0.3"
+    worker_codeo "$w1/login/codeo" 1.0.14
+    worker_codeo "$w1/.local/bin/codeo" 1.0.10
+    worker_codeo "$w2/login/codeo" 1.0.12
+    worker_codeo "$w2/.local/bin/codeo" 1.0.14
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "login: exit $cm_status: $cm_err"
+    grep -qxF 'codeo: pool worker(s) on another version than v1.0.14: w2 (v1.0.12); run codeo update --host <name> to update one' <<<"$cm_out" ||
+        fail "login: hint: $cm_out"
+
+    # 3. End-to-end: after a plain pool update brings the path= install to v1.0.14 (leaving login PATH at v1.0.10),
+    # a follow-up --host local behind hint reports no worker behind.
+    pool_setup "$current-e2e"
+    real_shell_worker
+    for a in 10.0.0.2 10.0.0.3; do
+        w="$cm_dir/w_$a"
+        mkdir -p "$w/tools" "$w/.local/share/codeo"
+        worker_codeo "$w/tools/codeo" 1.0.10
+        worker_codeo "$w/login/codeo" 1.0.10
+        echo "path=$w/tools" >"$w/login/codeo.env"
+        printf 'role=worker\npath=%s/tools\n' "$w" >"$w/.local/share/codeo/serve.conf"
+    done
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "e2e update: exit $cm_status: $cm_err"
+    # Keep the real controller script (update replaced inst/codeo with the stub body_codeo) for the follow-up check.
+    cp "$script" "$cm_dir/inst/codeo"
+    cp "$script" "$cm_dir/body_codeo"
+    sed 's/^CODEO_VERSION=.*/CODEO_VERSION=1.0.14/' "$script" >"$cm_dir/body_codeo"
+    cp "$cm_dir/body_codeo" "$cm_dir/inst/codeo"
+    cm_run update --host local
+    [[ "$cm_status" -eq 0 ]] || fail "e2e --host local: exit $cm_status: $cm_err"
+    ! grep -qF 'another version' <<<"$cm_out" || fail "e2e: worker still named behind after pool update: $cm_out"
+    ! grep -qF 'could not check pool worker' <<<"$cm_err" || fail "e2e: unexpected note: $cm_err"
+}
+
 cases=(
+    t_behind_hint_checks_worker_with_codeo_only_in_serve_conf_path
+    t_behind_hint_reports_version_of_codeo_that_pool_update_updates
     t_stalled_worker_times_out_and_the_next_one_is_updated
     t_watchdog_leaves_nothing_after_a_normal_run
     t_interrupt_stops_the_worker_call_and_its_watchdog

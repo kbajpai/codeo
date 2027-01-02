@@ -2274,7 +2274,10 @@ STUB
     chmod +x "$cm_dir/bin/ssh"
     cm_run shell 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "ssh -t -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- eng@10.0.0.2 bash -lc 'codeo shell 5 --container'"
+    grep -qF -- "ssh -t -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- eng@10.0.0.2 bash -lc '" "$cm_dir/calls" &&
+        grep -qF -- 'codeo shell 5 --container ;;' <(grep '^ssh -t ' "$cm_dir/calls") ||
+        fail "calls lack ssh -t shell 5: $(cat "$cm_dir/calls")"
+
     expect_no_script
 }
 

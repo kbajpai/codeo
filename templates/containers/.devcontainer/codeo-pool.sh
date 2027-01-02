@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 57
+# codeo-template: 58
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -736,13 +736,74 @@ public_key() {
     [[ "$pk_type" =~ ^[a-z0-9@.-]+$ && "$pk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the volume's key is not a public key"
 }
 
-# remote <user> <address> <port> <words>: run `bash -lc 'codeo serve <words>'` on the host with the engineer's own
-# login, no prompt, no agent/port forwarding, and a ten second limit. The words are validated by the caller.
-remote() {
-    if [[ "$3" == 22 ]]; then
-        ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
+# worker_conf_path_snippet: bash 3.2 snippet (no single quotes) that reads the first path= line from the worker's
+# serve.conf (found as serve_home finds it for @CODENAME@) into $p, clearing $p unless it passes the valid_conf_path
+# rules. Keep in step with serve_home, valid_conf_path and upd_conf_read in codeo.
+# shellcheck disable=SC2016 # variables expand in the worker's login shell
+worker_conf_path_snippet='h=${CODEO_SERVE_HOME:-${CODEO_HOME:-}}; if [ -z "$h" ]; then h=${HOME:-}/@CODENAME@; if [ -z "${HOME:-}" ] || [ ! -d "$h" ] || [ -e "$h/.git" ]; then case ${XDG_DATA_HOME:-} in /*) h=$XDG_DATA_HOME ;; *) h=${HOME:-}/.local/share ;; esac; h=$h/@CODENAME@; fi; fi; p=; if [ -r "$h/serve.conf" ] && [ -f "$h/serve.conf" ]; then while IFS="=" read -r _k _v || [ -n "$_k" ]; do if [ "$_k" = path ]; then p=$_v; break; fi; done <"$h/serve.conf"; fi; case $p in /*) case $p in *[!A-Za-z0-9._/+:-]* | *::* | *:- | *:/ | *:-*) p= ;; esac ;; *) p= ;; esac'
+
+# worker_cmd <path_or_empty> <extra_exports> <codeo_args>: print the bash -lc command string that runs `codeo <args>`
+# on a pool worker using the unified lookup order: serve.conf path=, login PATH, then the install directories
+# ($HOME/.local/bin, /opt/homebrew/bin, /usr/local/bin). When <path_or_empty> is empty, reads path= from the worker's
+# serve.conf directly. A shell function or alias named codeo in the worker's login profile still wins; otherwise the
+# resolved file runs with path= and the install directories ahead of login PATH so #!/usr/bin/env bash finds a new
+# enough bash. No single quote may appear in any argument.
+worker_cmd() {
+    local wpath=$1 extra=$2 args=$3 prefix
+    if [[ -n "$wpath" ]]; then
+        prefix="p=$wpath"
     else
-        ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
+        prefix=$worker_conf_path_snippet
+    fi
+    # shellcheck disable=SC2016 # variables expand in the worker's login shell
+    printf 'bash -lc '\''d=$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin; %s; case $(type -t codeo 2>/dev/null || true) in function|alias) PATH=${p:+$p:}$PATH:$d; export PATH; %scodeo %s ;; *) c=$(PATH=${p:+$p:}$PATH:$d; type -P codeo || true); PATH=${p:+$p:}$d:$PATH; export PATH; %s"${c:-codeo}" %s ;; esac'\''' \
+        "$prefix" "$extra" "$args" "$extra" "$args"
+}
+
+# parse_worker_env <envout>: parse `codeo serve env` output into wenv_path and wenv_extra (`export ...; `), ignoring
+# unknown or banner lines; return 1 when a path, docker_host or docker_config value fails validation.
+wenv_path=""
+wenv_extra=""
+parse_worker_env() {
+    local k v p="" dh="" dc=""
+    wenv_path=""
+    wenv_extra=""
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+        v=${v//$'\r'/}
+        [[ -n "$k" ]] || continue
+        case "$k" in
+            path)
+                if [[ -z "$v" ]]; then p=""; continue; fi
+                valid_conf_path "$v" || return 1
+                p=$v
+                ;;
+            docker_host)
+                if [[ -z "$v" ]]; then dh=""; continue; fi
+                valid_conf_setting "$v" || return 1
+                dh=$v
+                ;;
+            docker_config)
+                if [[ -z "$v" ]]; then dc=""; continue; fi
+                valid_conf_setting "$v" || return 1
+                dc=$v
+                ;;
+        esac
+    done <<<"$1"
+    wenv_path=$p
+    [[ -z "$dh" ]] || wenv_extra="${wenv_extra}export DOCKER_HOST=$dh; "
+    [[ -z "$dc" ]] || wenv_extra="${wenv_extra}export DOCKER_CONFIG=$dc; "
+    return 0
+}
+
+# remote <user> <address> <port> <words>: run `codeo serve <words>` on the host with the engineer's own login, no
+# prompt, no agent/port forwarding, and a ten second limit. The words are validated by the caller.
+remote() {
+    local rcmd
+    rcmd=$(worker_cmd "" "" "serve $4")
+    if [[ "$3" == 22 ]]; then
+        ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$1@$2" "$rcmd" </dev/null
+    else
+        ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" "$rcmd" </dev/null
     fi
 }
 
@@ -1662,15 +1723,16 @@ pool_connect_timeout() {
 # (setting holds_kind to worktree or container); 2 when it did not answer, 6 when timed out.
 holds_kind=container
 holds_on() {
-    local ans brc=0 hcmd="codeo serve holds $4"
+    local ans brc=0 hargs="serve holds $4" rcmd
     holds_kind=container
-    [[ -z "${5:-}" ]] || hcmd="codeo serve holds $4 $5"
+    [[ -z "${5:-}" ]] || hargs="serve holds $4 $5"
+    rcmd=$(worker_cmd "" "" "$hargs")
     # ssh itself is the backgrounded command (not the remote function around it), so the bound kills it and nothing keeps
     # the output open; no pkill is needed.
     if [[ "$3" == 22 ]]; then
-        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$1@$2" "$rcmd" </dev/null 2>/dev/null) || brc=$?
     else
-        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" "bash -lc '$hcmd'" </dev/null 2>/dev/null) || brc=$?
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$3" -- "$1@$2" "$rcmd" </dev/null 2>/dev/null) || brc=$?
     fi
     if [[ "$brc" == 124 ]]; then return 6; fi
     if [[ "$brc" != 0 ]]; then return 2; fi
@@ -1829,35 +1891,26 @@ cmd_run() {
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$host is not in the pool"
     # The host's own docker settings (what its login shell may lack), read once with `codeo serve env` and checked again here; any other line (a login banner, a key a later version adds) is ignored.
-    local envout="" k v exports=""
+    local envout="" rcmd
     envout=$(remote "$user" "$address" "$port" env 2>/dev/null) || envout=""
-    while IFS='=' read -r k v || [[ -n "$k" ]]; do
-        v=${v//$'\r'/}
-        [[ -n "$k" ]] || continue
-        case "$k" in
-            path | docker_host | docker_config) [[ -n "$v" ]] || continue ;;
-            *) continue ;;
-        esac
-        case "$k" in
-            path) valid_conf_path "$v" || die "the host's docker setting is not valid"; exports="${exports}PATH=$v:\$PATH " ;;
-            docker_host) valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_HOST=$v " ;;
-            docker_config) valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_CONFIG=$v " ;;
-        esac
-    done <<<"$envout"
+    parse_worker_env "$envout" || die "the host's docker setting is not valid"
     # Positional parameters hold the ssh options (bash 3.2 has no portable array append): -t for shell, -p unless 22.
     set -- -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     if [[ "$verb" == shell ]]; then
-        ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}shell $n $rflag'"
+        rcmd=$(worker_cmd "$wenv_path" "$wenv_extra" "${pflag}shell $n $rflag")
+        ssh -t "$@" -- "$user@$address" "$rcmd"
     elif [[ "$verb" == open-path ]]; then
         local rpath
-        rpath=$(ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}open $n --worktree --print-path'" </dev/null) || return $?
+        rcmd=$(worker_cmd "$wenv_path" "$wenv_extra" "${pflag}open $n --worktree --print-path")
+        rpath=$(ssh "$@" -- "$user@$address" "$rcmd" </dev/null) || return $?
         rpath=${rpath%%$'\n'*}
         rpath=${rpath//$'\r'/}
         [[ "$rpath" == /* && "$rpath" != *[[:cntrl:]]* ]] || die "$host did not return a valid worktree path"
         printf '%s@%s\t%s\t%s\n' "$user" "$address" "$port" "$rpath"
     else
-        ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}rm $n$flag $rflag'" </dev/null
+        rcmd=$(worker_cmd "$wenv_path" "$wenv_extra" "${pflag}rm $n$flag $rflag")
+        ssh "$@" -- "$user@$address" "$rcmd" </dev/null
     fi
 }
 
@@ -2203,17 +2256,9 @@ cmd_start() {
         [[ "$name" == "$host" ]] && { found=1; break; }
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$host is not in the pool"
-    local envout="" k v exports=""
+    local envout="" rcmd
     envout=$(remote "$user" "$address" "$port" env 2>/dev/null) || envout=""
-    while IFS='=' read -r k v || [[ -n "$k" ]]; do
-        v=${v//$'\r'/}
-        [[ -n "$k" ]] || continue
-        case "$k" in
-            path) [[ -z "$v" ]] || { valid_conf_path "$v" || die "the host's docker setting is not valid"; exports="${exports}PATH=$v:\$PATH "; } ;;
-            docker_host) [[ -z "$v" ]] || { valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_HOST=$v "; } ;;
-            docker_config) [[ -z "$v" ]] || { valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_CONFIG=$v "; } ;;
-        esac
-    done <<<"$envout"
+    parse_worker_env "$envout" || die "the host's docker setting is not valid"
     local extra_flags="" forwarded=""
     if [[ -n "$engine_val" ]]; then
         extra_flags="${extra_flags} --engine $engine_val"
@@ -2238,7 +2283,8 @@ cmd_start() {
     set -- -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     local rc=0
-    ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}issue $n $branch --$runtime --yes${extra_flags}'" </dev/null || rc=$?
+    rcmd=$(worker_cmd "$wenv_path" "$wenv_extra" "${pflag}issue $n $branch --$runtime --yes${extra_flags}")
+    ssh "$@" -- "$user@$address" "$rcmd" </dev/null || rc=$?
     if ((rc == 2)); then
         if [[ -n "$forwarded" ]]; then
             die "$host rejected the start command ($forwarded); $host may be running an older codeo — run codeo update on $host"
@@ -2254,7 +2300,7 @@ cmd_start() {
 # that does not answer or times out is reported on stderr and causes exit 1 while still printing rows from responding hosts.
 cmd_list() {
     local entries name user address port tmo failed=0 vflag="" pflag="" proj=""
-    local envout erc k v exports bad_env lrc out errf first line row_re
+    local envout erc env_rcmd list_rcmd lrc out errf first line row_re
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --verbose) vflag=" --verbose"; shift ;;
@@ -2272,14 +2318,14 @@ cmd_list() {
     [[ -n "$entries" ]] || return 0
     tmo=$(pool_timeout)
     row_re=$'^[124]\t[0-9]+\t'
+    env_rcmd=$(worker_cmd "" "" "serve env")
     while read -r name user address port _caps; do
         [[ -n "$name" ]] || continue
-        exports=""
         erc=0
         if [[ "$port" == 22 ]]; then
-            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
+            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$user@$address" "$env_rcmd" </dev/null 2>/dev/null) || erc=$?
         else
-            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$port" -- "$user@$address" "bash -lc 'codeo serve env'" </dev/null 2>/dev/null) || erc=$?
+            envout=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$port" -- "$user@$address" "$env_rcmd" </dev/null 2>/dev/null) || erc=$?
         fi
         if [[ "$erc" == 124 ]]; then
             echo "codeo: skipped $name: docker did not answer" >&2
@@ -2292,39 +2338,18 @@ cmd_list() {
         elif [[ "$erc" != 0 ]]; then
             envout=""
         fi
-        bad_env=0
-        while IFS='=' read -r k v || [[ -n "$k" ]]; do
-            v=${v//$'\r'/}
-            [[ -n "$k" ]] || continue
-            case "$k" in
-                path)
-                    [[ -z "$v" ]] && continue
-                    valid_conf_path "$v" || { bad_env=1; break; }
-                    exports="${exports}PATH=$v:\$PATH "
-                    ;;
-                docker_host)
-                    [[ -z "$v" ]] && continue
-                    valid_conf_setting "$v" || { bad_env=1; break; }
-                    exports="${exports}DOCKER_HOST=$v "
-                    ;;
-                docker_config)
-                    [[ -z "$v" ]] && continue
-                    valid_conf_setting "$v" || { bad_env=1; break; }
-                    exports="${exports}DOCKER_CONFIG=$v "
-                    ;;
-            esac
-        done <<<"$envout"
-        if [[ "$bad_env" == 1 ]]; then
+        if ! parse_worker_env "$envout"; then
             echo "codeo: skipped $name: the host's docker setting is not valid" >&2
             failed=1
             continue
         fi
+        list_rcmd=$(worker_cmd "$wenv_path" "$wenv_extra" "${pflag}list --pool-rows${vflag}")
         errf=$(mktemp) || die "could not create a temporary file"
         lrc=0
         if [[ "$port" == 22 ]]; then
-            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -- "$user@$address" "$list_rcmd" </dev/null 2>"$errf") || lrc=$?
         else
-            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$port" -- "$user@$address" "bash -lc '${exports}codeo ${pflag}list --pool-rows${vflag}'" </dev/null 2>"$errf") || lrc=$?
+            out=$(bounded "$tmo" ssh -o BatchMode=yes -o ConnectTimeout=10 -o ForwardAgent=no -o ClearAllForwardings=yes -p "$port" -- "$user@$address" "$list_rcmd" </dev/null 2>"$errf") || lrc=$?
         fi
         if [[ "$lrc" == 124 ]]; then
             rm -f "$errf"

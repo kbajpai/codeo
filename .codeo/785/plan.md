@@ -33,7 +33,7 @@ Plan file: `docs/plans/2027-01-02-785-pool-worker-codeo-lookup.md`.
 
 ### Footprint
 
-files: templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-pool.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo.1, .devcontainer/README.md, docs/updating.md, tests/codeo-command-update-3.test.sh, tests/codeo-pool.test.sh, tests/serve-multiproject.test.sh, tests/worktree-pool.test.sh, docs/plans/2027-01-02-785-pool-worker-codeo-lookup.md, changelog.d/785.md
+files: templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-pool.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo.1, .devcontainer/README.md, docs/updating.md, tests/codeo-command.test.sh, tests/codeo-command-update-3.test.sh, tests/codeo-pool.test.sh, tests/serve-multiproject.test.sh, tests/worktree-pool.test.sh, docs/plans/2027-01-02-785-pool-worker-codeo-lookup.md, changelog.d/785.md
 wiki: none
 exclusive: none
 sequenced: none

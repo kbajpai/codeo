@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 346
+# codeo-template: 348
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/codeo, or legacy ~/codeo when it already exists and is
@@ -2363,9 +2363,8 @@ DESCRIPTION
   before you run it again.
   A host that has a pool.conf but no role, a controller under --host local, and an adopted project's controller
   after a plain update without CODEO_RAW_URL only name (not with -q) the workers running another codeo version. That
-  check reads a worker's codeo from its login PATH and the install directories, without the path= directories, so a
-  worker that has one codeo in a path= directory and another outside them can be named after a pool update brought the
-  first to the release.
+  check reads the worker's serve.conf and finds its codeo in the same order: path= directories, login PATH, then the
+  install directories.
   --check also reports a missing or differing completion (when the eight files are identical), a host
   plugin or home checkout that would update, and any drift hints, without writing anything to disk; on a
   controller it checks each worker too (a failed worker gives 1, else a worker that would change gives 100);
@@ -6270,9 +6269,8 @@ upd_remote_stop() {
 # engineer's own ssh login, with no man page written by a codeo command there and no optional git lock taken, and return
 # ssh's status, or 124 past the limit. There "$c" is the first codeo file on upd_path (the path= of serve.conf, as
 # upd_worker_env read it), the login PATH and codeo's usual install directories; a function or alias of that name is
-# passed over. A codeo on path= or the login PATH is the one codeo-pool.sh runs for list, issue, shell, open and rm,
-# unless the worker's profile has a shell function or alias of that name: codeo-pool.sh sends a bare codeo, so that wins
-# there. Its serve calls use the login PATH alone. The behind-hint probe reads no serve.conf, so it can find another.
+# passed over. codeo-pool.sh, codeo-serve.sh and the behind-hint probe use the same lookup order (a shell function or
+# alias named codeo in the worker's profile still wins for codeo-pool.sh and codeo-serve.sh).
 # With no codeo file anywhere, a command naming "$c" exits 127 without running a function, alias or ~/.bash_logout.
 # <command> runs with the install directories first on PATH, so that codeo finds a new enough bash. <command> must hold
 # no single quote. The keepalives end a connection that has gone silent. The limit is kept by timeout or gtimeout, with
@@ -6333,31 +6331,33 @@ upd_conf_read() {
     local c='h=${CODEO_SERVE_HOME:-${CODEO_HOME:-}}; if [ -z "$h" ]; then h=${HOME:-}/@CN@; '
     c+='if [ -z "${HOME:-}" ] || [ ! -d "$h" ] || [ -e "$h/.git" ]; then '
     c+='case ${XDG_DATA_HOME:-} in /*) h=$XDG_DATA_HOME ;; *) h=${HOME:-}/.local/share ;; esac; h=$h/@CN@; fi; fi; '
-    c+='[ ! -f "$h/serve.conf" ] || cat "$h/serve.conf"'
+    c+='[ ! -r "$h/serve.conf" ] || [ ! -f "$h/serve.conf" ] || cat "$h/serve.conf"'
     printf '%s' "${c//@CN@/$proj_builtin_codename}"
 }
 
-# upd_worker_env <user> <address> <port>: set upd_env to the PATH=, DOCKER_HOST= and DOCKER_CONFIG= assignments (each
-# with a trailing space) that the worker's codeo serve env asks for, or its serve.conf under --check or when no codeo
-# is found outside path=. Set upd_path to the path= value alone, empty when there is none (see upd_remote).
+# upd_worker_env <user> <address> <port> [<limit> [<read-only>]]: set upd_env to the PATH=, DOCKER_HOST= and
+# DOCKER_CONFIG= assignments (each with a trailing space) that the worker's codeo serve env asks for, or its serve.conf
+# under --check, when <read-only> is non-empty, or when no codeo is found outside path=. Set upd_path to the path=
+# value alone, empty when there is none (see upd_remote). Returns non-zero only when the ssh call itself fails.
 # Values are checked as valid_conf_path and valid_conf_setting in codeo-pool.sh do (keep in step); any other line (a
 # login banner, another key) is ignored. In serve env's output the last line of a key wins, past any banner, and a bad
 # value is left out. In serve.conf the first line wins and one bad value means no settings, as codeo serve env reads
 # the file and fails on it.
 upd_worker_env() {
     local out k v seen=" " path="" host="" config="" rc=0 parse_conf=""
+    local secs=${4:-$UPD_WORKER_LIMIT} read_only=${5:-}
     upd_env=""
     upd_path=""
-    if [[ -n "$upd_check" ]]; then
+    if [[ -n "$upd_check" || -n "$read_only" ]]; then
         parse_conf=1
-        upd_remote "$1" "$2" "$3" "$(upd_conf_read)" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
+        upd_remote "$1" "$2" "$3" "$(upd_conf_read)" "$secs" >"$upd_tmp/worker.out" 2>/dev/null || return $?
     else
-        upd_remote "$1" "$2" "$3" '"$c" serve env' "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || rc=$?
+        upd_remote "$1" "$2" "$3" '"$c" serve env' "$secs" >"$upd_tmp/worker.out" 2>/dev/null || rc=$?
         if [[ "$rc" -eq 127 ]]; then
             parse_conf=1
-            upd_remote "$1" "$2" "$3" "$(upd_conf_read)" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>/dev/null || return 0
+            upd_remote "$1" "$2" "$3" "$(upd_conf_read)" "$secs" >"$upd_tmp/worker.out" 2>/dev/null || return $?
         elif [[ "$rc" -ne 0 ]]; then
-            return 0
+            return "$rc"
         fi
     fi
     out=$(<"$upd_tmp/worker.out")
@@ -6419,7 +6419,7 @@ upd_worker() {
     local name=$1 tag=$5 env out old="" new="" rc=0 cmd reason="" errf="$upd_tmp/worker.err" step="codeo --version" cli='"$c"'
     upd_worker_state=failed
     : >"$errf"
-    upd_worker_env "$2" "$3" "$4"
+    upd_worker_env "$2" "$3" "$4" || true
     env=$upd_env
     upd_remote "$2" "$3" "$4" "${env}\"\$c\" --version" "$UPD_WORKER_LIMIT" >"$upd_tmp/worker.out" 2>"$errf" || rc=$?
     if [[ "$rc" -eq 0 ]]; then
@@ -6612,7 +6612,8 @@ upd_drift_summary() {
         while read -r wname wuser waddr wport; do
             if [[ "$wname" == '!' ]]; then
                 upd_note "$(upd_bad_pool "$wuser" "$waddr")"
-            elif upd_remote "$wuser" "$waddr" "$wport" '"$c" --version' "$UPD_PROBE_LIMIT" >"$upd_tmp/probe.out" 2>/dev/null; then
+            elif upd_worker_env "$wuser" "$waddr" "$wport" "$UPD_PROBE_LIMIT" 1 \
+                && upd_remote "$wuser" "$waddr" "$wport" "${upd_env}\"\$c\" --version" "$UPD_PROBE_LIMIT" >"$upd_tmp/probe.out" 2>/dev/null; then
                 wout=$(<"$upd_tmp/probe.out")
                 wver=$(upd_version_of "$wout")
                 if [[ -n "$wver" && "$wver" != "$want" ]]; then
@@ -8986,12 +8987,10 @@ and an adopted project's controller after a plain update
 without \fBCODEO_RAW_URL\fR
 only name (not with \fB\-q\fR)
 the workers running another codeo version.
-That check reads a worker's \fBcodeo\fR
-from its login \fBPATH\fR and the install directories,
-without the \fBpath=\fR directories,
-so a worker that has one \fBcodeo\fR in a \fBpath=\fR directory
-and another outside them
-can be named after a pool update brought the first to the release.
+That check reads the worker's \fBserve.conf\fR
+and finds its \fBcodeo\fR in the same order:
+\fBpath=\fR directories, login \fBPATH\fR,
+then the install directories.
 .IP
 \fB\-q\fR, \fB\-\-quiet\fR print only errors,
 except that on a pool controller a worker's failed\-step \fBcodeo:\fR notes
