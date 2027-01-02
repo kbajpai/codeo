@@ -1592,8 +1592,8 @@ item_claude() {
 }
 
 # The unattended items in the issue's priority order, then one summary line per item. The interactive
-# transcript item needs the engineer's terminal and is never run from here. An item that failed, or that
-# wrote no result newer than this run, is never summarised as recorded.
+# transcript item needs the engineer's terminal and is never run from here. An item that failed, wrote no
+# file, or left a result older than the start marker is never summarised as recorded.
 run_all() {
   local run rc res line mark
   mark="$work/all-start"
@@ -1606,7 +1606,7 @@ run_all() {
     res="$dir/spike-$run-result.txt"
     if [ "$rc" -ne 0 ]; then
       echo "$run: not-recorded — the item exited $rc and wrote no result"
-    elif [ ! -f "$res" ] || [ ! "$res" -nt "$mark" ]; then
+    elif [ ! -f "$res" ] || [ "$mark" -nt "$res" ]; then
       echo "$run: not-recorded — the item wrote no result"
     elif grep -q '^status: recorded$' "$res"; then
       echo "$run: recorded"

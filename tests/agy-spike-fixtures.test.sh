@@ -1198,7 +1198,15 @@ all_run() { # all_run <name> <mode>: runs run_all with stub items in a scratch d
         echo $i >>\"\$dir/order\"
         case \"\$mode:$i\" in
           fail:env) return 3 ;;
-          stale:env) return 0 ;;
+          stale:env | missing:env) return 0 ;;
+          sametime:plugins)
+            printf \"status: recorded\nx: recorded — fine\n\" >\"\$dir/spike-plugins-result.txt\"
+            touch -r \"\$work/all-start\" \"\$dir/spike-plugins-result.txt\" || return 1
+            ;;
+          sametime-part:env)
+            printf \"status: not-recorded — every key is not recorded\nx: not-recorded — no sign-in carried\n\" >\"\$dir/spike-env-result.txt\"
+            touch -r \"\$work/all-start\" \"\$dir/spike-env-result.txt\" || return 1
+            ;;
           part:env) printf \"status: not-recorded — every key is not recorded\nx: not-recorded — no sign-in carried\n\" >\"\$dir/spike-env-result.txt\" ;;
           *) printf \"status: recorded\nx: recorded — fine\n\" >\"\$dir/spike-$i-result.txt\" ;;
         esac
@@ -1231,9 +1239,27 @@ check "all never turns a failed item into 'recorded'; later items still run" all
 all_stale() {
   local o
   o=$(all_run stale stale) || return 1
-  grep -q '^env: not-recorded — the item wrote no result$' <<<"$o"
+  grep -q '^env: not-recorded — the item wrote no result$' <<<"$o" && [ "$(grep -c '^[a-z]*: recorded$' <<<"$o")" -eq 5 ]
 }
 check "all does not read a stale result file from an earlier run as this run's verdict" all_stale
+all_same_time() {
+  local o
+  o=$(all_run sametime sametime) || return 1
+  grep -qx 'plugins: recorded' <<<"$o" && [ "$(grep -c '^[a-z]*: recorded$' <<<"$o")" -eq 6 ] && ! grep -q 'not-recorded' <<<"$o"
+}
+check "all accepts a result file written in the same timestamp tick as the run start marker" all_same_time
+all_same_time_partial() {
+  local o
+  o=$(all_run stpart sametime-part) || return 1
+  grep -qx 'env: not-recorded — no sign-in carried' <<<"$o" && [ "$(grep -c '^[a-z]*: recorded$' <<<"$o")" -eq 5 ]
+}
+check "all reads a same-timestamp not-recorded result file and prints its real reason" all_same_time_partial
+all_missing() {
+  local o
+  o=$(all_run missing missing) || return 1
+  [ ! -e "$tmp/allrun-missing/spike-env-result.txt" ] && grep -qx 'env: not-recorded — the item wrote no result' <<<"$o" && [ "$(grep -c '^[a-z]*: recorded$' <<<"$o")" -eq 5 ]
+}
+check "all reports a missing result file after exit 0 as wrote no result and runs later items" all_missing
 
 # item_transcripts_interactive against a stub agy (AGY): no real agy, no terminal. STUB_MODE picks what the
 # interactive session leaves in brain/<id>/; the result file is a temp copy of the committed one.
