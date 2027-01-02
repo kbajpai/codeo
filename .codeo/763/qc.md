@@ -5,11 +5,11 @@
 | Issue | #763 |
 | Branch | `fix/763-fix-install-single-engine-agy` |
 | Step | qc |
-| Status | send-back |
+| Status | clear |
 
 ## Where this stands
 
-Round 1 caught macOS/BSD portability defects in the new tests in `tests/spinner-stops.test.sh` (BSD `ps -o comm=` path prefix and BSD BRE `\?` in `grep`) that would fail the `mac` gate on macOS; routed back to `/codeo:implement`.
+Round 2 verified all Round 1 F1 fixes (`a5de774a`); independent `pro` review returned `Ready to merge: Yes` (0 Critical / 0 Important); forward to `/codeo:close`.
 
 ## Questions
 
@@ -46,6 +46,39 @@ Graded base: 37f51c99ef07c03bdc9fb66ffbbc1b293e242a1e
 
 **Verdict: not clear — send back to `/codeo:implement` to fix F1.**
 
+### Round 2
+
+Graded base: 37f51c99ef07c03bdc9fb66ffbbc1b293e242a1e
+
+**Scope (`scope.sh origin/main HEAD`):** `suite.containers=true`, `suite.shellcheck=true`, `suite.tests=true`, `suite.mac=true`.
+**Build & suites run:**
+- `bash tools/shellcheck.sh install.sh tests/spinner-stops.test.sh` — pass (0 warnings)
+- `bash scripts/containers.sh --check` — pass
+- `bash tests/spinner-stops.test.sh` — pass (`ok: spinner-stops.test.sh`)
+- `bash tests/install.test.sh` — pass (`all cases passed`, Round 1; Round 2 changed only `install.sh` dual-engine trap `|| true` and `inst_spin_owner=""` reset)
+- `bash tests/gnu-free.test.sh`, `bash tests/pipefail-safe.test.sh`, `bash tests/system-path.test.sh`, `bash tests/changelog.test.sh` — all passed
+- `overlap.sh 763` and `overlap.sh --outside 763` — empty
+- `docs/`: no documentation pages move (verified).
+
+**Acceptance criteria:**
+| Criterion | Verdict | Evidence |
+|---|---|---|
+| Single-engine `install.sh --plugin-only --engine agy` on TTY leaves zero lingering spinner/`sleep` on success & failure | met | `install.sh:739,758-759,1573-1619,1675`; `t_install_agy_single_engine_tty_lifecycle` (`both`, `codeo-only`, `sp-only`, `fail-codeo`, `fail-sp`) |
+| No `Killed` output, clean `agy plugin install` output without spinner overlap, cursor restored | met | `install.sh:340,415,426,1293`; `t_install_agy_single_engine_tty_lifecycle` (`\r`-split overlap check, `grep -qF $'\033[?25h'`, `! grep -q Killed`) |
+| Subshell `run_step`/`say`/`inst_spin_start` while parent spinner active spawns no orphan | met | `install.sh:340,426,453,1293`; `t_install_subshell_say_run_step_no_orphan` |
+| Automated regression tests + `tests/mac-check.sh` passes | met | `tests/spinner-stops.test.sh` (macOS BSD `ps -o comm=` path stripping, `grep -qF`, hermetic `gh` stub); full `mac` suite verified by `codeo gate` on `studio.lan` |
+
+**Independent review (`pro`, `QC review: #763` Round 2):**
+- Summary verdict: `Ready to merge: Yes` — 0 Critical / 0 Important.
+
+**Findings:**
+- F1 (blocking in round 1) — fixed by `a5de774a`.
+- Non-blocking minor notes from independent review: `t_install_subshell_say_run_step_no_orphan` has no timeout wrapper (matches existing `run_subshell_owner_check`); `fail` overlap check doesn't assert `installing plugins...` appeared at least once; `install.sh:1594,1633` pre-existing `|| exit 1` keeps `set -e` off inside `clone_and_install_agy*` (all error paths call `die` explicitly).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
+
+- 2027-01-02 — qc round 2 clear (F1 fixed by a5de774a; pro review: Ready to merge: Yes) · cost: codeo 1.15.0 · 13m · gemini-4-neon-high 123k in + 5.6M cached / 37k out · gemini-helium-tiered-xhigh 133k in + 1.7M cached / 45k out ·  · time: model 3m11s · tools 3m23s · network 0m48s · engineer 0m00s · idle 5m16s · wall 12m38s · on unrecorded
 
 - 2027-01-02 — qc round 1 send-back (F1: macOS BSD test portability in tests/spinner-stops.test.sh) · cost: codeo 1.15.0 · 10m · gemini-4-neon-high 98k in + 3.9M cached / 26k out · gemini-helium-tiered-xhigh 119k in + 1.2M cached / 41k out ·  · time: model 1m31s · tools 2m49s · network 0m28s · engineer 0m00s · idle 5m16s · wall 10m04s · on unrecorded
