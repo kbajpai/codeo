@@ -72,10 +72,25 @@ if [[ -n "${STUB_LATE:-}" && "$*" == "update --host $STUB_LATE "* ]]; then
     : >"$STUB_DIR/busy.$3"
     (sleep 1; echo "${v#v}" >"$STUB_DIR/state/$3"; rm "$STUB_DIR/busy.$3") >/dev/null 2>&1 &
 fi
+if [[ -n "${STUB_NOCONNECT:-}" && "$*" == "update --host $STUB_NOCONNECT "* ]]; then
+    echo "$3: failed: could not connect" >&2
+    exit 1
+fi
+if [[ -n "${STUB_NOTE:-}" && ("$*" == update || "$*" == "update --host $STUB_NOTE") ]]; then
+    echo "  $STUB_NOTE: codeo: note: could not update host plugin to v$new: boom" >&2
+fi
+if [[ -n "${STUB_SIGNAL_AFTER:-}" && "$*" == $STUB_SIGNAL_AFTER ]]; then
+    : >"$STUB_DIR/signal_after_ok"
+fi
 if [[ -n "${STUB_FAIL:-}" && "$*" == $STUB_FAIL ]]; then exit 1; fi
-if [[ -n "${STUB_SIGNAL:-}" && "$*" == $STUB_SIGNAL_AT && ! -e "$STUB_DIR/signalled" ]]; then
+if [[ -n "${STUB_SIGNAL:-}" && "$*" == $STUB_SIGNAL_AT && ! -e "$STUB_DIR/signalled" ]] &&
+    [[ -z "${STUB_SIGNAL_AFTER:-}" || -e "$STUB_DIR/signal_after_ok" ]]; then
     : >"$STUB_DIR/signalled"
-    kill -"$STUB_SIGNAL" "$(<"$STUB_DIR/pid")"
+    if [[ -n "${STUB_SIGNAL_GROUP:-}" ]]; then
+        kill -"$STUB_SIGNAL" -- "-$(<"$STUB_DIR/pid")"
+    else
+        kill -"$STUB_SIGNAL" "$(<"$STUB_DIR/pid")"
+    fi
 fi
 # Signals to the run's whole process group during the restore, as a second Ctrl-C or a hangup sends them.
 if [[ -n "${STUB_AGAIN:-}" && "$*" == update ]]; then
@@ -93,10 +108,21 @@ if [[ -n "${STUB_BREAK_AT:-}" && "$*" == $STUB_BREAK_AT && ! -e "$STUB_DIR/broke
     sleep 0.5
 fi
 case "$*" in
-    "update --host "*) v=$5; [[ -n "$late" || "$3" == "${STUB_NOSTEP:-}" ]] || echo "${v#v}" >"$STUB_DIR/state/$3" ;;
+    "update --host "*)
+        if [[ $# -ge 5 ]]; then
+            v=$5
+            [[ -n "$late" || "$3" == "${STUB_NOSTEP:-}" ]] || echo "${v#v}" >"$STUB_DIR/state/$3"
+        else
+            [[ "$3" == "${STUB_STUCK:-}" ]] || echo "$new" >"$STUB_DIR/state/$3"
+        fi
+        ;;
     "update --check")
         [[ -z "${STUB_CHECK_RC:-}" ]] || exit "$STUB_CHECK_RC"
         for f in "$STUB_DIR"/state/*; do [[ "$(<"$f")" == "$new" ]] || exit 100; done
+        ;;
+    "update --check --host "*)
+        [[ -z "${STUB_CHECK_RC:-}" ]] || exit "$STUB_CHECK_RC"
+        [[ "$(<"$STUB_DIR/state/$4")" == "$new" ]] || exit 100
         ;;
     update)
         for f in "$STUB_DIR"/state/*; do
@@ -119,6 +145,11 @@ case $last in
     *pgrep*)
         # STUB_REAL_PROBE runs the probe here, against the processes of this machine.
         [[ -z "${STUB_REAL_PROBE:-}" ]] || exec bash -c "$last"
+        if [[ "$w" == "${STUB_SIGNAL_ON_PROBE:-}" && ! -e "$STUB_DIR/probe_signalled" ]]; then
+            : >"$STUB_DIR/probe_signalled"
+            kill -TERM "$(<"$STUB_DIR/pid")"
+        fi
+        [[ "$w" != "${STUB_HANG_PROBE:-}" ]] || exec sleep 30
         if [[ "$w" == "${STUB_NOPGREP:-}" ]]; then echo update-live-probe=127
         elif [[ -e "$STUB_DIR/busy.$w" ]]; then echo update-live-probe=0
         else echo update-live-probe=1
@@ -260,7 +291,7 @@ t_failing_worker_does_not_stop_the_others() {
     quick_limits
     live STUB_DOWN=studio 'STUB_FAIL=update --host studio *' -- --from v1.14.1
     want_rc 1
-    want_calls "$(step spark)" "$(step studio)" "$(step ubuntu)" 'codeo update --check' 'codeo update' 'codeo update --check'
+    want_calls "$(step spark)" "$(step studio)" "$(step ubuntu)" 'codeo update --check' 'codeo update --host spark' 'codeo update --host ubuntu' 'codeo update --check'
     has 'FAIL worker studio before'
     has 'refused'
     has 'FAIL update --host studio'
@@ -285,8 +316,8 @@ t_interrupted_run_restores() {
         setup "sig$sig" spark ubuntu
         live "STUB_SIGNAL=$sig" "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
         want_rc "$want"
-        want_calls "$(step spark)" 'codeo update'
-        has 'restored'
+        want_calls "$(step spark)" 'codeo update' 'codeo update --check'
+        has 'restored: codeo update succeeded'
         [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail "$sig: spark not restored"
     done
 }
@@ -323,8 +354,8 @@ t_broken_stdout_pipe_still_restores() {
         --from v1.14.1 >"$dir/fifo" 2>&1) || rc=$?
     log=$(<"$dir/run/update-live.log")
     [[ "$rc" -eq 143 ]] || fail "exit $rc, expected 143"
-    want_calls "$(step spark)" 'codeo update'
-    has 'restored'
+    want_calls "$(step spark)" 'codeo update' 'codeo update --check'
+    has 'restored: codeo update succeeded'
     has 'summary:'
     [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail 'spark not restored'
 }
@@ -510,8 +541,8 @@ t_out_names_the_log_and_no_environment_is_logged() {
     lacks sekret-token
 }
 
-# pool_live [VAR=value ...] -- [<args>...]: live with two --pool workers and a private TMPDIR; the pool.conf of
-# the real serve home lists another worker, which must not be used.
+# pool_setup <name>: set up a fresh scratch directory with two --pool workers (spark and mac) and a private
+# TMPDIR; the pool.conf of the real serve home lists another worker, which must not be used.
 pool_setup() {
     setup "$1"
     mkdir -p "$dir/tmp"
@@ -544,8 +575,8 @@ t_pool_home_is_removed_after_the_restore() {
     pool_setup poolint
     live "TMPDIR=$dir/tmp" STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- "${pool_args[@]}"
     want_rc 143
-    want_calls "$(step spark)" 'codeo update'
-    has 'restored'
+    want_calls "$(step spark)" 'codeo update' 'codeo update --check'
+    has 'restored: codeo update succeeded'
     [[ "$(tail -n1 "$dir/homes")" == "$dir/tmp/"* ]] || fail "restore home: $(<"$dir/homes")"
     [[ "$(<"$dir/seen.pool.conf")" == *'mac me mac.lan 2222'* ]] || fail 'the restore saw no pool.conf'
     want_tmp_empty
@@ -674,6 +705,7 @@ t_worker_still_busy_or_unprobeable_is_not_restored() {
     local how
     for how in busy nopgrep; do
         setup "$how" spark ubuntu
+        echo 1.14.1 >"$dir/state/ubuntu"
         quick_limits
         [[ "$how" != busy ]] || : >"$dir/busy.spark"
         live "STUB_NOPGREP=$([[ "$how" != nopgrep ]] || echo spark)" STUB_SIGNAL=TERM \
@@ -683,14 +715,20 @@ t_worker_still_busy_or_unprobeable_is_not_restored() {
         has 'FAIL restore: '
         grep -q '^FAIL restore: .*not restored: spark;.*; run: .* update$' <<<"$log" || fail "$how: $log"
         lacks 'restored: codeo update succeeded'
+        # F16: busy/unprobeable worker gets NO codeo update, while ubuntu IS restored via --host.
+        want_calls "$(step spark)" 'codeo update --host ubuntu' 'codeo update --check --host ubuntu'
+        [[ "$(<"$dir/state/ubuntu")" == 1.15.0 ]] || fail "$how: ubuntu was not restored"
     done
-    # The same in a run that is not interrupted, where the plain update succeeds.
-    setup busyfail spark
+    # The same in a run that is not interrupted: busy spark gets no codeo update while ubuntu is updated via --host.
+    setup busyfail spark ubuntu
     quick_limits
     : >"$dir/busy.spark"
     live 'STUB_FAIL=update --host spark *' -- --from v1.14.1
     want_rc 1
     grep -q '^FAIL restore: .*not restored: spark;.*; run: .* update$' <<<"$log" || fail "normal path: $log"
+    ! grep -qxF 'codeo update' "$dir/calls" || fail "normal path sent pool-wide codeo update: $(<"$dir/calls")"
+    ! grep -qxF 'codeo update --host spark' "$dir/calls" || fail "normal path sent update --host spark: $(<"$dir/calls")"
+    grep -qxF 'codeo update --host ubuntu' "$dir/calls" || fail "normal path did not restore ubuntu: $(<"$dir/calls")"
 }
 
 t_restore_reads_every_version_again() {
@@ -698,8 +736,9 @@ t_restore_reads_every_version_again() {
     echo 1.14.1 >"$dir/state/ubuntu"
     live STUB_STUCK=ubuntu STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
     want_rc 143
-    has 'ok worker spark restored: 1.15.0'
-    has 'FAIL worker ubuntu restored: codeo 1.14.1, expected 1.15.0'
+    has 'ok worker spark after restore: 1.15.0'
+    has 'FAIL worker ubuntu after restore: codeo 1.14.1, expected 1.15.0'
+    lacks 'worker ubuntu restored:'
     grep -q '^FAIL restore: .*not restored: ubuntu;.*; run: .* update$' <<<"$log" || fail "$log"
     lacks 'restored: codeo update succeeded'
 }
@@ -707,6 +746,10 @@ t_restore_reads_every_version_again() {
 # The probe runs for real here: it finds a process such as a worker's update, through bash, and not itself. The
 # release is one no other run on this machine names.
 t_probe_finds_a_running_step_back_and_not_itself() {
+    if ! command -v pgrep >/dev/null 2>&1; then
+        echo "skip $current: pgrep is not installed"
+        return 0
+    fi
     setup probe spark
     quick_limits
     local v="v9.$$.$RANDOM" decoy
@@ -724,6 +767,139 @@ t_probe_finds_a_running_step_back_and_not_itself() {
     lacks 'still runs update'
     lacks 'cannot be probed'
     lacks 'FAIL restore'
+}
+
+# F13: a failed host plugin update on a worker (either via codeo: note stderr or --check exit 100) is not restored.
+t_restore_fails_on_failed_host_plugin_update() {
+    setup plugnote spark
+    live STUB_NOTE=spark STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+    want_rc 143
+    has 'FAIL worker spark restore: worker reported a failed update step'
+    has 'FAIL restore: restore failed; not restored: spark'
+    lacks 'restored: codeo update succeeded'
+
+    setup plugcheck spark
+    live STUB_CHECK_RC=100 STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+    want_rc 143
+    has 'FAIL restore check: codeo update --check exited 100 after restore'
+    has 'FAIL restore: '
+    lacks 'restored: codeo update succeeded'
+}
+
+# F15: restore_command keeps XDG_DATA_HOME when active, and keeps CODEO_HOME alongside CODEO_SERVE_HOME and --pool.
+t_restore_command_keeps_xdg_and_codeo_home() {
+    local cmd
+    setup xdg spark
+    mkdir -p "$dir/xdg/codeo"
+    mv "$dir/serve/pool.conf" "$dir/serve/serve.conf" "$dir/xdg/codeo/"
+    live CODEO_SERVE_HOME= "XDG_DATA_HOME=$dir/xdg" STUB_FAIL=update -- --from v1.14.1
+    want_rc 1
+    cmd=$(sed -n 's/^FAIL restore: .*; run: //p' <<<"$log")
+    grep -qF "XDG_DATA_HOME=$dir/xdg " <<<"$cmd" || fail "XDG_DATA_HOME missing from restore command: $cmd"
+
+    setup bothhomes spark
+    mkdir -p "$dir/codeo-home-dir"
+    live "CODEO_HOME=$dir/codeo-home-dir" "CODEO_SERVE_HOME=$dir/serve" STUB_FAIL=update -- --from v1.14.1
+    want_rc 1
+    cmd=$(sed -n 's/^FAIL restore: .*; run: //p' <<<"$log")
+    grep -qF "CODEO_HOME=$dir/codeo-home-dir " <<<"$cmd" || fail "CODEO_HOME missing alongside CODEO_SERVE_HOME: $cmd"
+    grep -qF "CODEO_SERVE_HOME=$dir/serve " <<<"$cmd" || fail "CODEO_SERVE_HOME missing: $cmd"
+
+    pool_setup poolhome
+    mkdir -p "$dir/codeo-home-dir"
+    live "TMPDIR=$dir/tmp" "CODEO_HOME=$dir/codeo-home-dir" STUB_FAIL=update -- "${pool_args[@]}"
+    want_rc 1
+    cmd=$(sed -n 's/^FAIL restore: .*; run: //p' <<<"$log")
+    grep -qF "CODEO_HOME=$dir/codeo-home-dir " <<<"$cmd" || fail "CODEO_HOME missing with --pool: $cmd"
+}
+
+# F18: a log write failure during restore (such as /dev/full) does not abort restore, summary or tmp cleanup.
+t_restore_survives_log_write_failure() {
+    [[ -w /dev/full ]] || { echo "skip $current: /dev/full unavailable"; return 0; }
+    pool_setup devfull
+    live "TMPDIR=$dir/tmp" STUB_SIGNAL=TERM "STUB_SIGNAL_AT=update --host spark *" -- "${pool_args[@]}" --out /dev/full
+    want_rc 143
+    grep -qF 'restored: codeo update succeeded' <<<"$out" || fail "missing restored verdict on stdout: $out"
+    grep -qF 'summary: ' <<<"$out" || fail "missing summary on stdout: $out"
+    want_tmp_empty
+}
+
+# F19: an interrupt after settled workers were updated (restore_needed=0) still logs not restored via conclude().
+t_interrupt_after_update_still_logs_unsettled() {
+    setup lateint spark ubuntu
+    quick_limits
+    : >"$dir/busy.spark"
+    live 'STUB_FAIL=update --host spark *' 'STUB_SIGNAL_AFTER=update --host ubuntu' \
+        STUB_SIGNAL=TERM 'STUB_SIGNAL_AT=update --check' -- --from v1.14.1
+    want_rc 143
+    ! grep -qF 'restoring the workers' <<<"$log" || fail "restore ran even though restore_needed was 0: $log"
+    grep -q '^FAIL restore: .*not restored: spark;' <<<"$log" || fail "missing not restored line after interrupt: $log"
+}
+
+# F20: settle respects drain_limit across multiple workers when the first hangs instead of overrunning per worker.
+t_settle_respects_drain_limit_with_hanging_workers() {
+    setup hangsettle spark ubuntu
+    script="$dir/update-live.sh"
+    sed -e 's/^drain_limit=.*/drain_limit=2/' -e 's/^drain_step=.*/drain_step=0.2/' -e 's/^read_limit=.*/read_limit=10/' \
+        "$repo/tests/update-live.sh" >"$script"
+    local began=$SECONDS
+    live STUB_HANG_PROBE=spark 'STUB_FAIL=update --host *' -- --from v1.14.1
+    local elapsed=$((SECONDS - began))
+    ((elapsed < 10)) || fail "settle overran drain_limit=2 (took ${elapsed}s)"
+    has 'FAIL worker spark'
+    has 'FAIL worker ubuntu: still not probed within 2s'
+}
+
+# Interrupting during normal-path settle keeps maybe_busy intact so restore's settle still skips the busy worker.
+t_interrupt_during_settle_still_skips_busy_worker() {
+    setup midsettle spark ubuntu
+    quick_limits
+    : >"$dir/busy.spark"
+    live 'STUB_FAIL=update --host spark *' STUB_SIGNAL_ON_PROBE=spark -- --from v1.14.1
+    want_rc 143
+    ! grep -qxF 'codeo update' "$dir/calls" || fail "sent pool-wide update to busy spark: $(<"$dir/calls")"
+    ! grep -qxF 'codeo update --host spark' "$dir/calls" || fail "sent update --host spark to busy spark: $(<"$dir/calls")"
+    grep -qxF 'codeo update --host ubuntu' "$dir/calls" || fail "did not restore settled ubuntu: $(<"$dir/calls")"
+    grep -q '^FAIL restore: .*not restored: spark;' <<<"$log" || fail "missing not restored line: $log"
+}
+
+# F21: first signal sent to the script's process group (as Ctrl-C does) still restores cleanly.
+t_process_group_first_signal_restores() {
+    local sig want sigs="TERM:143"
+    ((int_probe != 42)) || sigs="INT:130 $sigs"
+    for sig in $sigs; do
+        want=${sig#*:}
+        sig=${sig%:*}
+        setup "pgrp$sig" spark ubuntu
+        group=1
+        live "STUB_SIGNAL=$sig" STUB_SIGNAL_GROUP=1 "STUB_SIGNAL_AT=update --host spark *" -- --from v1.14.1
+        group=""
+        want_rc "$want"
+        has 'restored: codeo update succeeded'
+        [[ "$(<"$dir/state/spark")" == 1.15.0 ]] || fail "$sig: spark not restored"
+    done
+}
+
+# F22: an --out filename starting with '-' is not parsed as an option by tee.
+t_out_starting_with_dash_writes_log_and_stdout() {
+    setup dashout spark
+    live -- --from v1.14.1 --out -dash.log
+    want_rc 0
+    [[ -f "$dir/run/-dash.log" ]] || fail '-dash.log was not created'
+    log=$(<"$dir/run/-dash.log")
+    has 'out: update --check'
+    grep -qF 'out: update --check' <<<"$out" || fail "stdout missing codeo output: $out"
+}
+
+# F24: a step back that never connected does not trigger settle wait or a bogus not-restored line.
+t_unreachable_step_back_skips_settle() {
+    setup noconn spark studio
+    quick_limits
+    live STUB_NOCONNECT=studio -- --from v1.14.1
+    want_rc 1
+    lacks 'waiting until no worker still runs'
+    lacks 'not restored: studio'
+    grep -qxF 'codeo update' "$dir/calls" || fail "expected normal pool update when no worker was unsettled: $(<"$dir/calls")"
 }
 
 cases=(
@@ -767,6 +943,15 @@ cases=(
     t_worker_still_busy_or_unprobeable_is_not_restored
     t_restore_reads_every_version_again
     t_probe_finds_a_running_step_back_and_not_itself
+    t_restore_fails_on_failed_host_plugin_update
+    t_restore_command_keeps_xdg_and_codeo_home
+    t_restore_survives_log_write_failure
+    t_interrupt_after_update_still_logs_unsettled
+    t_settle_respects_drain_limit_with_hanging_workers
+    t_interrupt_during_settle_still_skips_busy_worker
+    t_process_group_first_signal_restores
+    t_out_starting_with_dash_writes_log_and_stdout
+    t_unreachable_step_back_skips_settle
 )
 
 for current in "${cases[@]}"; do
