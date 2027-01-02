@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-All tasks in `docs/plans/2027-01-02-763-install-agy-spinner-leak.md` are implemented, verified, and pushed; ready for `/codeo:qc`.
+All tasks in `docs/plans/2027-01-02-763-install-agy-spinner-leak.md` and QC Round 1 F1 fixes are implemented, verified, and pushed; ready for `/codeo:qc` Round 2.
 
 ## Questions
 
@@ -29,6 +29,15 @@ None.
   - Added `changelog.d/763.md`.
 - **Verification:** `tools/shellcheck.sh --check-host`, `tools/shellcheck.sh install.sh tests/spinner-stops.test.sh`, `tests/spinner-stops.test.sh`, `tests/install.test.sh`, `tests/gnu-free.test.sh`, `tests/pipefail-safe.test.sh`, `tests/system-path.test.sh`, `tests/changelog.test.sh`, and `scripts/containers.sh --check` all passed.
 
+### Round 2
+
+- **Addresses QC Round 1 F1:**
+  - `tests/spinner-stops.test.sh`: stripped path prefixes from `ps -Ao ... comm=` in `awk` for macOS BSD compatibility; failed explicitly if `ps -o pgid=` is empty; switched cursor-restore checks to `LC_ALL=C grep -qF $'\033[?25h'`; added hermetic `$d/bin/gh` stub; replaced `sed | head -n 1` with `awk`; waited on `kill -0 "$runner"` with survivor cleanup; asserted failure output on `fail-codeo`/`fail-sp`.
+  - `install.sh`: added `|| true` after `rm -rf "$agy_clone_tmp"` in the dual-engine `agy` subshell `EXIT` trap and cleared `inst_spin_owner=""` in the dual-engine `claude` subshell for symmetry.
+- **Verification:** `tools/shellcheck.sh install.sh tests/spinner-stops.test.sh`, `tests/spinner-stops.test.sh`, `tests/gnu-free.test.sh`, `tests/pipefail-safe.test.sh`, `tests/system-path.test.sh`, `tests/changelog.test.sh`, and `scripts/containers.sh --check` all passed.
+
 ## Log
+
+- 2027-01-02 — implement round 2 complete (F1 fixed) · cost: codeo 1.15.0 · 12m · gemini-4-neon-high 118k in + 5M cached / 33k out · gemini-helium-tiered-xhigh 119k in + 1.2M cached / 41k out ·  · time: model 2m33s · tools 3m12s · network 0m33s · engineer 0m00s · idle 5m16s · wall 11m34s · on unrecorded
 
 - 2027-01-02 — implement round 1 complete (Tasks 1–2) · cost: codeo 1.15.0 · 6m · gemini-4-neon-high 79k in + 2.6M cached / 21k out ·  · time: model 0m58s · tools 2m23s · network 0m20s · engineer 0m00s · idle 2m04s · wall 5m45s · on unrecorded
