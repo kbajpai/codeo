@@ -1755,6 +1755,8 @@ if [[ $config_ok -eq 1 ]]; then
                             in_env = 0
                             in_command = 0
                             depth = 0
+                            in_bt = 0
+                            bt_expect = 0
                             while (i <= len) {
                                 c = substr(line, i, 1)
                                 if (c == " " || c == "\t") { i++; continue }
@@ -1770,7 +1772,7 @@ if [[ $config_ok -eq 1 ]]; then
                                         i++
                                         if (i <= len && substr(line, i, 1) == op) {
                                             i++
-                                            if (op == "<" && i <= len && substr(line, i, 1) == "-") i++
+                                            if (op == "<" && i <= len && (substr(line, i, 1) == "-" || substr(line, i, 1) == "<")) i++
                                         } else if (i <= len && (substr(line, i, 1) == "&" || substr(line, i, 1) == ">" || substr(line, i, 1) == "|")) {
                                             i++
                                         }
@@ -1801,12 +1803,18 @@ if [[ $config_ok -eq 1 ]]; then
                                     continue
                                 }
                                 # Unquoted command separators reset command position.
-                                if (c == ";" || c == "|" || c == "&" || c == "`") {
-                                    if ((c == "|" || c == "&" || c == ";") && substr(line, i + 1, 1) == c) i += 2
+                                if (c == ";" || c == "|" || c == "&") {
+                                    if (substr(line, i + 1, 1) == c) i += 2
                                     else if (c == "|" && substr(line, i + 1, 1) == "&") i += 2
                                     else i++
                                     expect_cmd = 1; skip_next = 0; in_env = 0; in_command = 0
                                     continue
+                                }
+                                if (c == "`") {
+                                    if (!in_bt) { bt_expect = expect_cmd; in_bt = 1; expect_cmd = 1 }
+                                    else { in_bt = 0; expect_cmd = bt_expect }
+                                    skip_next = 0; in_env = 0; in_command = 0
+                                    i++; continue
                                 }
                                 if (c == "(") {
                                     sub_expect[++depth] = 0

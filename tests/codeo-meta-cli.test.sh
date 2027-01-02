@@ -100,8 +100,9 @@ for c in "help meta" "meta --help" "completion bash" "completion zsh"; do
 done
 
 # 6. Relative CODEO_ROOT resolves against the invocation directory even when -p switches to another checkout.
+ln -s "$fake_plugin" "$outside/rel-plugin"
 rc=0
-out=$(cd "$outside" && env -i HOME="$home_dir" PATH="$test_path" CODEO_HOME="$codeo_home" CODEO_ROOT="../fake-plugin" \
+out=$(cd "$outside" && env -i HOME="$home_dir" PATH="$test_path" CODEO_HOME="$codeo_home" CODEO_ROOT="./rel-plugin" \
     bash "$codeo_bin" -p myproj meta --verbose 2>&1) || rc=$?
 [[ $rc -eq 0 ]] || fail "case 6 (relative CODEO_ROOT): expected exit 0, got $rc: $out"
 grep -qxF "cwd=$(cd "$proj" && pwd -P)" <<<"$out" || fail "case 6 (relative CODEO_ROOT): wrong cwd: $out"

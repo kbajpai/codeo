@@ -43,6 +43,15 @@ None.
   - `bash tests/mac-check.sh` (33/33 files passed)
   - `bash tests/run.sh doctor doctor-2 doctor-3 doctor-cases meta codeo-doctor-cli codeo-meta-cli release-runner codeo-command template-manifest gnu-free pipefail-safe system-path changelog script-help env-docs` (all cases passed)
 
+### Round 2 — 2027-01-02
+
+(send-back from QC round 1 blocking findings)
+
+- **Blocking #1 (`tests/meta.test.sh`):** unset `CODEO_HOST_MODE` and all exported `ANTIGRAVITY_*` variables via `compgen -e` at the top of `tests/meta.test.sh` (matching `tests/fixtures/doctor-lib.sh`), so `host_checkout_antigravity_sandbox_note_matches_engine_vars` is isolated when run inside Antigravity. Verified with `ANTIGRAVITY_AMBIENT_TEST=1 bash tests/meta.test.sh`.
+- **Blocking #2 (`tests/codeo-doctor-cli.test.sh`, `tests/codeo-meta-cli.test.sh`):** symlinked `$outside/rel-plugin -> $fake_plugin` and passed `CODEO_ROOT="./rel-plugin"` (matching `tests/release-runner.test.sh`) so both cases genuinely fail without `abs_path_env CODEO_ROOT always` instead of resolving a sibling `../fake-plugin` from `$proj`.
+- **Non-blocking tokenizer polish (`scripts/doctor.sh`):** handled here-string `<<<` redirections and balanced closing backtick `` ` `` transitions in the `tools` command-position `awk` scanner.
+- **Verification (all exit 0):** `scripts/overlap.sh --outside 787` (empty), `scripts/containers.sh --check`, `tools/shellcheck.sh`, `ANTIGRAVITY_AMBIENT_TEST=1 bash tests/meta.test.sh`, and `tests/run.sh doctor-3 doctor-cases codeo-doctor-cli codeo-meta-cli release-runner gnu-free pipefail-safe system-path changelog script-help env-docs`.
+
 ## Notes
 
 None.
@@ -50,3 +59,4 @@ None.
 ## Log
 
 - 2027-01-02 — implemented all 4 tasks and passed verification suites · cost: codeo 1.16.0 · 18m · time: model 4m15s · tools 12m30s · network 0m45s · engineer 0m00s · idle 0m00s · wall 17m30s · on linux-x86_64
+- 2027-01-02 — round 2: fixed QC blocking findings (meta.test.sh ANTIGRAVITY_* isolation, falsifiable relative CODEO_ROOT CLI tests) and tokenizer polish · cost: codeo 1.16.0 · 6m · time: model 1m00s · tools 4m30s · network 0m20s · engineer 0m00s · idle 0m00s · wall 5m50s · on linux-x86_64

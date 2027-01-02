@@ -23,7 +23,11 @@ system_mirror "$mirror"
 mkdir -p "$scratch/home" "$scratch/work"
 export HOME="$scratch/home"
 unset CODEO_HOST_RECORD CODEO_SERVE_HOME CODEO_HOME CODEO_OS_RELEASE \
-    CODEO_IMAGE_DOCKERFILE_SHA256 CODEO_IMAGE_REF CLAUDE_CONFIG_DIR GH_CONFIG_DIR
+    CODEO_IMAGE_DOCKERFILE_SHA256 CODEO_IMAGE_REF CLAUDE_CONFIG_DIR GH_CONFIG_DIR CODEO_HOST_MODE
+for _mt_v in $(compgen -e); do
+    case $_mt_v in ANTIGRAVITY_*) unset "$_mt_v" ;; esac
+done
+unset _mt_v
 # No case reads the real cgroup or OS release of the machine running it.
 mkdir -p "$scratch/cg-empty"
 export CODEO_CGROUP="$scratch/cg-empty"
