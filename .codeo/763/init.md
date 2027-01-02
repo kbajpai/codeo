@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Issue | #763 |
-| Branch | fix/763-fix-install-single-engine-agy |
+| Branch | `fix/763-fix-install-single-engine-agy` |
 | Owner | kbajpai |
 | Step | init |
 | Status | complete |
