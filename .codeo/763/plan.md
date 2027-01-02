@@ -1,6 +1,6 @@
-# Issue #763 — Plan
+# Issue #763 — plan
 
-| Field | Value |
+| | |
 |---|---|
 | Issue | #763 |
 | Branch | `fix/763-fix-install-single-engine-agy` |

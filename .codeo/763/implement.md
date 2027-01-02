@@ -1,6 +1,6 @@
-# Issue #763 — Implement
+# Issue #763 — implement
 
-| Field | Value |
+| | |
 |---|---|
 | Issue | #763 |
 | Branch | `fix/763-fix-install-single-engine-agy` |
@@ -30,6 +30,7 @@ None.
 - **Verification:** `tools/shellcheck.sh --check-host`, `tools/shellcheck.sh install.sh tests/spinner-stops.test.sh`, `tests/spinner-stops.test.sh`, `tests/install.test.sh`, `tests/gnu-free.test.sh`, `tests/pipefail-safe.test.sh`, `tests/system-path.test.sh`, `tests/changelog.test.sh`, and `scripts/containers.sh --check` all passed.
 
 ### Round 2
+(send-back from qc.md round 1)
 
 - **Addresses QC Round 1 F1:**
   - `tests/spinner-stops.test.sh`: stripped path prefixes from `ps -Ao ... comm=` in `awk` for macOS BSD compatibility; failed explicitly if `ps -o pgid=` is empty; switched cursor-restore checks to `LC_ALL=C grep -qF $'\033[?25h'`; added hermetic `$d/bin/gh` stub; replaced `sed | head -n 1` with `awk`; waited on `kill -0 "$runner"` with survivor cleanup; asserted failure output on `fail-codeo`/`fail-sp`.

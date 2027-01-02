@@ -1,6 +1,6 @@
-# Issue #763 — Init
+# Issue #763 — init
 
-| Field | Value |
+| | |
 |---|---|
 | Issue | #763 |
 | Branch | `fix/763-fix-install-single-engine-agy` |
