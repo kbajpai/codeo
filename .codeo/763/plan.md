@@ -28,10 +28,12 @@ None.
 
 ### Footprint
 
-- files: `install.sh`, `tests/spinner-stops.test.sh`, `changelog.d/763.md`, `docs/plans/2027-01-02-763-install-agy-spinner-leak.md`
-- wiki: none
-- exclusive: none
-- sequenced: none
+```
+files:      install.sh, tests/spinner-stops.test.sh, changelog.d/763.md, docs/plans/2027-01-02-763-install-agy-spinner-leak.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Log
 
