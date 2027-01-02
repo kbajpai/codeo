@@ -39,13 +39,16 @@ rel_pub_wt=""
 rel_pin_wt=""
 rel_repo_root=""
 _rel_watch_pid=""
+_rel_watch_owner=""
 _rel_step_t=0
 rel_dry_test_watch_stop() {
     if [[ -n $_rel_watch_pid ]]; then
+        [[ "${BASH_SUBSHELL:-0}" == "${_rel_watch_owner:-0}" ]] || return 0
         kill -STOP "$_rel_watch_pid" 2>/dev/null || true
         _codeo_kill_tree KILL "$_rel_watch_pid"
         wait "$_rel_watch_pid" >/dev/null 2>&1 || true
         _rel_watch_pid=""
+        _rel_watch_owner=""
         if ui_is_tty; then
             if ui_use_color; then
                 ui_cursor_show
@@ -136,6 +139,9 @@ rel_parse_test_progress() {
 # file counts and elapsed time while dry-run tests run. Only runs when stderr is a progress-enabled TTY.
 rel_dry_test_watch_start() {
     local tlog=$1 tag=$2 offset=${3:-0}
+    if [[ -n $_rel_watch_pid && "${BASH_SUBSHELL:-0}" != "${_rel_watch_owner:-0}" ]]; then
+        return 0
+    fi
     rel_dry_test_watch_stop
     ui_is_tty || return 0
     local tick use_utf8=0 use_color=0
@@ -197,6 +203,7 @@ rel_dry_test_watch_start() {
         done
     ) </dev/null &
     _rel_watch_pid=$!
+    _rel_watch_owner=${BASH_SUBSHELL:-0}
 }
 
 # rel_parse_gate_progress <log>: prints the latest non-empty status line from a gate log (stripping a
@@ -224,6 +231,9 @@ rel_parse_gate_progress() {
 # capture. Only runs when stderr is a progress-enabled TTY.
 rel_gate_watch_start() {
     local glog=$1 tag=$2 base_msg=$3 offset=${4:-0}
+    if [[ -n $_rel_watch_pid && "${BASH_SUBSHELL:-0}" != "${_rel_watch_owner:-0}" ]]; then
+        return 0
+    fi
     rel_dry_test_watch_stop
     ui_is_tty || return 0
     local tick use_utf8=0 use_color=0
@@ -275,6 +285,7 @@ rel_gate_watch_start() {
         done
     ) </dev/null &
     _rel_watch_pid=$!
+    _rel_watch_owner=${BASH_SUBSHELL:-0}
 }
 
 # rel_run_gate_cmd <dir> <log_file> <tag> <base_msg> <cmd...>: runs a gate command capturing clean output
