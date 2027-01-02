@@ -1914,11 +1914,11 @@ t_go_quiet_prompt_shows_the_duplicate_list_first() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
     [[ "$(cat "$cm_dir/answer" 2>/dev/null)" == "answer=y" ]] || fail "no answer: $(cat -v "$cm_dir/tty")"
     local tty_lines p h r a
-    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
-    p=$(grep -n 'Create another? \[y/N\]' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
-    h=$(grep -n 'Issue #5 already has containers on record:' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
-    r=$(grep -n '  - codeo-5b on hostB' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
-    a=$(grep -n 'A row on another host is not proof' <<<"$tty_lines" | head -n 1 | cut -d: -f1) || true
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty" | sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g')
+    p=$(awk '!f && /^Create another\? \[y\/N\]/ { print NR; f = 1 }' <<<"$tty_lines")
+    h=$(awk '!f && /^Issue #5 already has containers on record:$/ { print NR; f = 1 }' <<<"$tty_lines")
+    r=$(awk '!f && /^  - codeo-5b on hostB$/ { print NR; f = 1 }' <<<"$tty_lines")
+    a=$(awk '!f && /^A row on another host is not proof/ { print NR; f = 1 }' <<<"$tty_lines")
     [[ -n "$p" && -n "$h" && -n "$r" && -n "$a" ]] || fail "list or prompt missing: $(cat -v "$cm_dir/tty")"
     [[ "$h" -lt "$r" && "$r" -lt "$a" && "$a" -le "$p" ]] || fail "list not before the prompt: $(cat -v "$cm_dir/tty")"
     ! grep -qx '#6 CACHED' <<<"$tty_lines" || fail "unrelated capture shown: $(cat -v "$cm_dir/tty")"
@@ -1935,10 +1935,10 @@ t_go_verbose_prompt_shows_the_duplicate_list_once() {
     cm_tmp=""
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err; tty: $(cat -v "$cm_dir/tty")"
     local tty_lines n
-    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty")
-    n=$(grep -c 'Issue #5 already has containers on record:' <<<"$tty_lines" || true)
+    tty_lines=$(tr '\r' '\n' <"$cm_dir/tty" | sed -E $'s/\033\\[[0-9;?]*[A-Za-z]//g')
+    n=$(grep -c '^Issue #5 already has containers on record:$' <<<"$tty_lines" || true)
     [[ "$n" -eq 1 ]] || fail "header shown $n times: $(cat -v "$cm_dir/tty")"
-    n=$(grep -c '  - codeo-5b on hostB' <<<"$tty_lines" || true)
+    n=$(grep -c '^  - codeo-5b on hostB$' <<<"$tty_lines" || true)
     [[ "$n" -eq 1 ]] || fail "row shown $n times: $(cat -v "$cm_dir/tty")"
 }
 

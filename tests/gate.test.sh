@@ -9,6 +9,7 @@
 set -euo pipefail
 # shellcheck source=git-env.sh
 source "$(dirname "${BASH_SOURCE[0]}")/git-env.sh"
+unset CODEO_TEST_TIMES CODEO_TEST_PROGRESS CODEO_TEST_TIMEOUT
 
 scratch=$(mktemp -d)
 holder_fifo=

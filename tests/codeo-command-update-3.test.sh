@@ -1167,7 +1167,7 @@ t_a_missed_signal_still_stops_the_run() {
                     cp "$cm_dir/missing" "$cm_dir/inst/codeo"
                     [[ "$(grep -cE '^    (kill -TERM \$\$|sleep 0\.2$|trap : TERM; )' "$cm_dir/inst/codeo")" == 3 ]] || fail "$miss: not injected"
                     ;;
-                once) sed 's/^    exec sleep 60$/    trap "trap - TERM" TERM; for ((i = 0; i < 600; i++)); do sleep 0.1; done/' "$cm_dir/bin/ssh" >"$cm_dir/ssh" ;;
+                once) sed 's#^    exec sleep 60$#    trap : TERM; sleep 60 \& sp=$!; wait "$sp" || true; kill "$sp" 2>/dev/null || true; wait "$sp" 2>/dev/null || true; trap - TERM; exec sleep 60#' "$cm_dir/bin/ssh" >"$cm_dir/ssh" ;;
                 deaf) sed 's/^    exec sleep 60$/    trap "" TERM; exec sleep 60/' "$cm_dir/bin/ssh" >"$cm_dir/ssh" ;;
                 sleep)
                     printf '#!/bin/bash\nif [[ "$1" == %s ]]; then trap : TERM; "%s" 3; trap - TERM; fi\nexec "%s" "$@"\n' \
@@ -1192,6 +1192,16 @@ t_a_missed_signal_still_stops_the_run() {
             wait_group 15
             [[ "$cm_status" == 143 ]] || fail "$limiter $miss: exit $cm_status, want 143: $cm_err"
             left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+            # Under watchdog+deaf, outer and inner upd_stop_job both hit 5 s SIGKILL together; a transient
+            # 0.2 s poll sleep forked between ps and SIGKILL exits on its own in <= 0.2 s. Any other leftover
+            # process fails immediately.
+            i=0
+            while [[ "$limiter $miss" == "watchdog deaf" && -n "$left" ]] &&
+                ! grep -qvE "^ *$run_pid +([^ ]*/)?sleep 0\.2$" <<<"$left" && ((i < 10)); do
+                sleep 0.1
+                i=$((i + 1))
+                left=$(ps -A -ww -o pgid=,args= | grep -E "^ *$run_pid " || true)
+            done
             [[ -z "$left" ]] || fail "$limiter $miss: left behind: $left"
             kill -KILL -- "-$run_pid" 2>/dev/null || true
         done

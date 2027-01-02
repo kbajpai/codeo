@@ -55,8 +55,8 @@ cleanup() {
   local kind name
   if [ -n "$work" ] && [ -f "$work/brain-before" ]; then
     for kind in brain conversations; do
-      { ls "$state/$kind" 2>/dev/null || true; } | sort >"$work/$kind-after" || true
-      { comm -13 "$work/$kind-before" "$work/$kind-after" || true; } >"$work/$kind-new"
+      { ls "$state/$kind" 2>/dev/null || true; } | LC_ALL=C sort >"$work/$kind-after" || true
+      { LC_ALL=C comm -13 "$work/$kind-before" "$work/$kind-after" || true; } >"$work/$kind-new"
       while IFS= read -r name; do
         [ -n "$name" ] && [ ! -L "$state/$kind/$name" ] || continue
         printf '%s\n' "${name%.db}" | sed -E 's/\.db-(wal|shm)$//' | grep -Eq "$uuid" || continue
@@ -73,7 +73,7 @@ mk_work() {
   work=$(mktemp -d "${TMPDIR:-/tmp}/agy-spike.XXXXXX")
   trap cleanup EXIT
   for kind in brain conversations; do
-    { ls "$state/$kind" 2>/dev/null || true; } | sort >"$work/$kind-before.part"
+    { ls "$state/$kind" 2>/dev/null || true; } | LC_ALL=C sort >"$work/$kind-before.part"
     mv "$work/$kind-before.part" "$work/$kind-before"
   done
   : >"$work/pending"
@@ -601,7 +601,7 @@ ENV_RE='PLUGIN|CLAUDE|AGY|ANTIGRAVITY|GEMINI'
 ENV_ROOT_RE='PLUGIN.*ROOT|ROOT.*PLUGIN|PLUGIN_(DIR|PATH|HOME)'
 ENV_RC=0
 env_names() { # env_names <file>: the sorted variable names in a listing file (one name per line, markers dropped)
-  { grep -E "$ENV_RE" "$1" 2>/dev/null || true; } | { grep -E '^[A-Za-z_][A-Za-z0-9_]*$' || true; } | sort -u
+  { grep -E "$ENV_RE" "$1" 2>/dev/null || true; } | { grep -E '^[A-Za-z_][A-Za-z0-9_]*$' || true; } | LC_ALL=C sort -u
 }
 env_compact() { # env_compact <comma list>: the names, with the ANTIGRAVITY_ prefix factored out (the value is capped at 300 characters)
   local l=$1 a o
@@ -632,19 +632,19 @@ item_env() {
   iso_home
   if [ "$ISO_SIGNIN" = yes ]; then emit home-isolation yes; else mode=workspace; emit home-isolation "no — agy usage under the temporary HOME did not exit 0"; fi
   pdir="$ISO_HOME/.gemini/config/plugins/spike-probe"
-  env | cut -d= -f1 | { grep -E "$ENV_RE" || true; } | sort -u >"$work/env-inherited.txt"
+  env | cut -d= -f1 | { grep -E "$ENV_RE" || true; } | LC_ALL=C sort -u >"$work/env-inherited.txt"
 
   # the hook: PreInvocation writes the names (never the values) of the matching variables, then whether PLUGIN_ROOT
   # is the install directory; the skill's command (run by the agent through run_command) writes its own names file
   IFS= read -r -d '' hcmd <<'HOOKCMD' || true
-env | cut -d= -f1 | grep -E '@RE@' | sort >'@W@/hook-env.tmp'; for n in $(env | cut -d= -f1 | grep -E '@RR@'); do eval "v=\${$n}"; if [ "$v" = '@PD@' ]; then echo "$n same"; else echo "$n different"; fi; done >'@W@/hook-root.txt'; mv '@W@/hook-env.tmp' '@W@/hook-env.txt'; echo done >>'@W@/hook-env.txt'
+env | cut -d= -f1 | grep -E '@RE@' | LC_ALL=C sort >'@W@/hook-env.tmp'; for n in $(env | cut -d= -f1 | grep -E '@RR@'); do eval "v=\${$n}"; if [ "$v" = '@PD@' ]; then echo "$n same"; else echo "$n different"; fi; done >'@W@/hook-root.txt'; mv '@W@/hook-env.tmp' '@W@/hook-env.txt'; echo done >>'@W@/hook-env.txt'
 HOOKCMD
   hcmd=${hcmd%$'\n'}
   hcmd=${hcmd//@RE@/$ENV_RE}
   hcmd=${hcmd//@RR@/$ENV_ROOT_RE}
   hcmd=${hcmd//@W@/$work}
   hcmd=${hcmd//@PD@/$pdir}
-  printf '%s\n' "env | cut -d= -f1 | grep -E '$ENV_RE' | sort >'$work/skill-env.txt'; echo ran >>'$work/skill-env.txt'" >"$work/skill-cmd.sh"
+  printf '%s\n' "env | cut -d= -f1 | grep -E '$ENV_RE' | LC_ALL=C sort >'$work/skill-env.txt'; echo ran >>'$work/skill-env.txt'" >"$work/skill-cmd.sh"
   # headless run_command is auto-denied unless allowed; the rule names the one fixed script (verified by experiment:
   # another script is still denied), so the one-fixed-command property is enforced, not only prompt-held
   settings=$(jq -cn --arg r "command(bash $work/skill-cmd.sh)" '{permissions: {allow: [$r]}}')
@@ -687,8 +687,8 @@ SKILL
   if [ "$ENV_RC" -eq 0 ] && [ "$(tail -n1 "$work/skill-env.txt" 2>/dev/null)" = ran ]; then skill_ok=1; fi
   env_names "$work/hook-env.txt" >"$work/hook-names.txt"
   env_names "$work/skill-env.txt" >"$work/skill-names.txt"
-  hadd=$(comm -13 "$work/env-inherited.txt" "$work/hook-names.txt" | paste -sd, -)
-  sadd=$(comm -13 "$work/env-inherited.txt" "$work/skill-names.txt" | paste -sd, -)
+  hadd=$(LC_ALL=C comm -13 "$work/env-inherited.txt" "$work/hook-names.txt" | paste -sd, -)
+  sadd=$(LC_ALL=C comm -13 "$work/env-inherited.txt" "$work/skill-names.txt" | paste -sd, -)
   inh=$(grep -c . "$work/env-inherited.txt" || true)
 
   if [ "$hook_ok" -eq 1 ]; then
@@ -1283,8 +1283,8 @@ item_transcripts() {
 
   if [ -s "$work/shape.part" ]; then mv "$work/shape.part" "$shape"; else rm -f "$shape"; fi
   local newb newc
-  newb=$({ ls "$state/brain" 2>/dev/null || true; } | sort | comm -13 "$work/brain-before" - | grep -Ec "$uuid" || true)
-  newc=$({ ls "$state/conversations" 2>/dev/null || true; } | sort | comm -13 "$work/conversations-before" - | grep -Ec "$uuid_any" || true)
+  newb=$({ ls "$state/brain" 2>/dev/null || true; } | LC_ALL=C sort | LC_ALL=C comm -13 "$work/brain-before" - | grep -Ec "$uuid" || true)
+  newc=$({ ls "$state/conversations" 2>/dev/null || true; } | LC_ALL=C sort | LC_ALL=C comm -13 "$work/conversations-before" - | grep -Ec "$uuid_any" || true)
   emit cleanup "transcripts were read from copies in the work directory; $newb new brain entries and $newc new conversation files from this run are removed by the exit trap, the work directory and the hook logs with it"
   finish transcripts
 }
@@ -1337,7 +1337,7 @@ item_transcripts_interactive() { # item_transcripts_interactive [--skip]
   cd "$work"
   "${AGY:-agy}" -i "$TI_P1" || rc=$?
   # read the new conversation entry before the exit trap removes it
-  { ls "$state/brain" 2>/dev/null || true; } | sort | comm -13 "$work/brain-before" - >"$work/brain-new"
+  { ls "$state/brain" 2>/dev/null || true; } | LC_ALL=C sort | LC_ALL=C comm -13 "$work/brain-before" - >"$work/brain-new"
   while IFS= read -r id; do
     printf '%s\n' "$id" | grep -Eq "$uuid" && [ ! -L "$state/brain/$id" ] || continue
     f="$state/brain/$id/.system_generated/logs/transcript_full.jsonl"
