@@ -768,11 +768,11 @@ case "\$remote_cmd" in
         exit 0
         ;;
     *'codeo rm 42'*)
-        inner=\${remote_cmd#bash -lc \'}
+        inner=\${remote_cmd#*export PATH; codeo }
+        inner=\${inner%% ;; *}
         inner=\${inner%\'}
         # shellcheck disable=SC2086
         set -- \$inner
-        shift # drop 'codeo'
         PATH="$wbin:\$PATH" STUB_GH_LOGIN=alice CODEO_HOME="$whome" CODEO_SERVE_HOME="$whome" \
             CODEO_WORKTREE_ROOT="$wt_root" CODEO_REPO_URL="$d/origin.git" CODEO_TRACK="$trk" \
             CODEO_NO_GH_AUTH=1 CODEO_NO_MAN_PAGE=1 bash "$repo/.devcontainer/codeo" "\$@"
