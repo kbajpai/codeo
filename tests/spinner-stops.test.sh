@@ -70,9 +70,17 @@ prepare_libs() {
         printf 'source "%s/lib/env.sh"\n' "$repo"
         printf 'source "%s/lib/ui.sh"\n' "$repo"
         printf '_rel_watch_pid=""\n'
+        printf '_rel_watch_owner=""\n'
         extract_funcs "$repo/scripts/release.sh" '^rel_dry_test_watch_stop\(\)' '^rel_cleanup\(\)'
         extract_funcs "$repo/scripts/release.sh" '^rel_parse_test_progress\(\)' '^# rel_run_gate_cmd '
     } >"$scratch/libs/release.sh"
+
+    {
+        printf 'source "%s/lib/env.sh"\n' "$repo"
+        printf 'source "%s/lib/ui.sh"\n' "$repo"
+        extract_funcs "$repo/scripts/release.sh" '^rel_tmp=""' '^rel_progress_enabled\(\)'
+        extract_funcs "$repo/scripts/release.sh" '^rel_parse_test_progress\(\)' '^# rel_run_gate_cmd '
+    } >"$scratch/libs/release-traps.sh"
 
     {
         printf 'source "%s/lib/ui.sh"\n' "$repo"
@@ -369,14 +377,172 @@ DRV
 }
 
 t_subshell_does_not_kill_parent_spinner() {
-    local capf="$scratch/cap-subshell.log"
+    local capf="$scratch/cap-subshell.log" relf="$scratch/rel-subshell.log"
     : >"$capf"
+    : >"$relf"
     run_subshell_owner_check prog "$scratch/libs/codeo.sh" prog_spin_pid 'prog_spin_start "parent..."' prog_spin_stop ""
     run_subshell_owner_check ui "$repo/lib/ui.sh" _ui_spin_pid 'ui_spin_start "parent..."' ui_spin_stop ""
     run_subshell_owner_check inst "$scratch/libs/install.sh" inst_spin_pid 'inst_spin_start "parent..."' inst_spin_stop ""
     run_subshell_owner_check gate "$scratch/libs/gate.sh" gate_prog_spin_pid 'gate_prog_spin_start "tests" "parent..."' gate_prog_spin_stop ""
     run_subshell_owner_check pool "$scratch/libs/pool.sh" pool_spin_pid 'pool_spin_start "parent..."' pool_spin_stop ""
     run_subshell_owner_check cap "$scratch/libs/container.sh" cap_spin_pid 'cap_spin_start "parent..."' cap_spin_stop "cap_file='$capf'"
+    run_subshell_owner_check rel-dry "$scratch/libs/release.sh" _rel_watch_pid "rel_dry_test_watch_start '$relf' '[1/1] dry' 0" rel_dry_test_watch_stop ""
+    run_subshell_owner_check rel-gate "$scratch/libs/release.sh" _rel_watch_pid "rel_gate_watch_start '$relf' '[1/1] gate' 'parent...' 0" rel_dry_test_watch_stop ""
+}
+
+# Regression test for #788: calling rel_dry_test_watch_stop from a subshell leaves the parent's
+# progress watcher running (and does not restore the cursor early), while the parent still stops
+# its watcher and restores the cursor via rel_cleanup on both normal exit (EXIT) and interrupt (INT).
+t_release_watch_owner_exit_and_interrupt() {
+    local relf="$scratch/rel-watch-owner.log"
+    : >"$relf"
+    local shells=("$bash_abs")
+    [[ /bin/bash -ef "$bash_abs" ]] || shells+=(/bin/bash)
+
+    local sh kind mode n=0 d start_call expect_rc runner i dpid wpid rc st
+    for sh in "${shells[@]}"; do
+        for kind in dry gate; do
+            if [[ $kind == dry ]]; then
+                start_call="rel_dry_test_watch_start '$relf' '[1/1] dry' 0"
+            else
+                start_call="rel_gate_watch_start '$relf' '[1/1] gate' 'watching...' 0"
+            fi
+            for mode in exit interrupt; do
+                n=$((n + 1))
+                d="$scratch/rel-watch-$kind-$mode-$n"
+                mkdir -p "$d"
+                if [[ $mode == exit ]]; then
+                    expect_rc=0
+                else
+                    expect_rc=130
+                fi
+
+                cat >"$d/driver.sh" <<DRV
+set -euo pipefail
+source "$scratch/libs/release-traps.sh"
+$start_call
+parent_pid=\$_rel_watch_pid
+[[ -n "\$parent_pid" ]] || { echo "no watcher started" >&2; exit 2; }
+printf '%s\n' "\$parent_pid" >"$d/watch.pid"
+kill -0 "\$parent_pid" 2>/dev/null || { echo "watcher not alive after start" >&2; exit 3; }
+
+# Subshell, command substitution, and nested subshell stop/start calls must leave parent watcher running.
+(
+    rel_dry_test_watch_stop
+    $start_call
+    [[ "\$_rel_watch_pid" == "\$parent_pid" ]] || exit 11
+    rel_dry_test_watch_stop
+)
+kill -0 "\$parent_pid" 2>/dev/null || { echo "watcher died after subshell" >&2; exit 4; }
+
+out=\$(rel_dry_test_watch_stop; $start_call; rel_dry_test_watch_stop; printf 'sub-ok')
+[[ "\$out" == "sub-ok" ]] || { echo "unexpected cmdsub output: \$out" >&2; exit 5; }
+kill -0 "\$parent_pid" 2>/dev/null || { echo "watcher died after cmdsub" >&2; exit 6; }
+
+( ( rel_dry_test_watch_stop ) )
+kill -0 "\$parent_pid" 2>/dev/null || { echo "watcher died after nested subshell" >&2; exit 7; }
+
+printf '\nAFTER_SUBSHELL\n' >&2
+if [[ "$mode" == interrupt ]]; then
+    sleep 15 </dev/null >/dev/null 2>&1 &
+    wait_pid=\$!
+    printf '%s\n' "\$wait_pid" >"$d/wait.pid"
+    printf '%s\n' "\$\$" >"$d/driver.pid"
+    wait "\$wait_pid" || true
+    exit 99
+fi
+exit 0
+DRV
+
+                cat >"$d/wrapper.sh" <<WRAP
+set -u
+rc=0
+"$sh" "$d/driver.sh" || rc=\$?
+wp=\$(cat "$d/wait.pid" 2>/dev/null || true)
+[[ -z "\$wp" ]] || kill -KILL "\$wp" 2>/dev/null || true
+printf '%s\n' "\$rc" >"$d/rc"
+exit 0
+WRAP
+                chmod +x "$d/driver.sh" "$d/wrapper.sh"
+
+                (
+                    unset NO_COLOR CODEO_PROGRESS
+                    export TERM=xterm-256color
+                    perl -e '$SIG{INT} = $SIG{QUIT} = "DEFAULT"; exec @ARGV or die "exec: $!\n"' \
+                        "$pty_run" "$d/tty" "$sh $d/wrapper.sh" </dev/null >/dev/null 2>&1
+                ) &
+                runner=$!
+
+                if [[ $mode == interrupt ]]; then
+                    for ((i = 0; i < 100; i++)); do
+                        [[ -s "$d/driver.pid" ]] && break
+                        kill -0 "$runner" 2>/dev/null || break
+                        sleep 0.05
+                    done
+                    dpid=$(cat "$d/driver.pid" 2>/dev/null || true)
+                    if [[ -n "$dpid" ]]; then
+                        sleep 0.1
+                        kill -INT "$dpid" 2>/dev/null || true
+                    else
+                        fail "rel-watch ($kind/$mode/$sh): driver never recorded pid"
+                    fi
+                fi
+
+                for ((i = 0; i < 100; i++)); do
+                    kill -0 "$runner" 2>/dev/null || break
+                    sleep 0.1
+                done
+                if kill -0 "$runner" 2>/dev/null; then
+                    fail "rel-watch ($kind/$mode/$sh): PTY runner hung"
+                    kill -KILL "$runner" 2>/dev/null || true
+                fi
+                wait "$runner" 2>/dev/null || true
+
+                rc=$(cat "$d/rc" 2>/dev/null || echo missing)
+                [[ "$rc" == "$expect_rc" ]] || fail "rel-watch ($kind/$mode/$sh): expected exit $expect_rc, got $rc; tty=$(cat "$d/tty" 2>/dev/null || true)"
+
+                wpid=$(cat "$d/watch.pid" 2>/dev/null || true)
+                [[ -n "$wpid" ]] || fail "rel-watch ($kind/$mode/$sh): missing watcher pid"
+                if [[ -n "$wpid" ]]; then
+                    st=""
+                    for ((i = 0; i < 20; i++)); do
+                        st=$(ps -o stat= -p "$wpid" 2>/dev/null || true)
+                        [[ -n "$st" && "$st" != Z* ]] || break
+                        sleep 0.05
+                    done
+                    if [[ -n "$st" && "$st" != Z* ]]; then
+                        fail "rel-watch ($kind/$mode/$sh): watcher pid $wpid survived parent $mode"
+                        kill -KILL "$wpid" 2>/dev/null || true
+                    fi
+                fi
+
+                : >"$d/tty.before"
+                : >"$d/tty.after"
+                awk -v before="$d/tty.before" -v after="$d/tty.after" '
+                    {
+                        if (!seen) {
+                            idx = index($0, "AFTER_SUBSHELL")
+                            if (idx > 0) {
+                                print substr($0, 1, idx - 1) > before
+                                print substr($0, idx + length("AFTER_SUBSHELL")) > after
+                                seen = 1
+                            } else {
+                                print > before
+                            }
+                        } else {
+                            print > after
+                        }
+                    }
+                ' "$d/tty"
+
+                grep -qF 'AFTER_SUBSHELL' "$d/tty" || fail "rel-watch ($kind/$mode/$sh): missing AFTER_SUBSHELL marker"
+                LC_ALL=C grep -qF $'\033[?25l' "$d/tty.before" || fail "rel-watch ($kind/$mode/$sh): cursor was not hidden on start"
+                ! LC_ALL=C grep -qF $'\033[?25h' "$d/tty.before" || fail "rel-watch ($kind/$mode/$sh): subshell restored cursor prematurely"
+                LC_ALL=C grep -qF $'\033[?25h' "$d/tty.after" || fail "rel-watch ($kind/$mode/$sh): parent did not restore cursor on $mode"
+                ! grep -q 'Killed' "$d/tty" || fail "rel-watch ($kind/$mode/$sh): emitted 'Killed' on terminal: $(cat "$d/tty")"
+            done
+        done
+    done
 }
 
 # Reproduce codeo go [2/7] branch / [6/7] verify: prog_step_start followed by a command substitution calling
@@ -655,6 +821,7 @@ for fn in \
     t_all_read_tick_sites_silence_refused_open_and_check_status \
     t_lib_ui_comment_not_limited_to_bash_5_2 \
     t_subshell_does_not_kill_parent_spinner \
+    t_release_watch_owner_exit_and_interrupt \
     t_codeo_go_subshell_transient_settles_cleanly \
     t_install_subshell_say_run_step_no_orphan \
     t_install_agy_single_engine_tty_lifecycle; do
