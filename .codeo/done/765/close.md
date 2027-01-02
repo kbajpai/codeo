@@ -20,7 +20,7 @@ None.
 
 ### Round 1 — pull request opened (2027-01-02)
 
-- **Pull request:** #781 (`https://github.com/kbajpai/codeo/pull/781`)
+- **Pull request:** #781 https://github.com/kbajpai/codeo/pull/781
 - **Base branch:** `main`
 - **QC verdict:** Round 1 clear (`qc-verdict: .codeo/done/765/qc.md: round 1 clear`)
 - **Note:** `github.sh pr list-for-branch` returns only the newest pull request for the branch; no earlier PR existed for `feat/765-feat-doctor-add-host-readiness`.
