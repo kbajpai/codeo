@@ -37,6 +37,17 @@ None.
   - `tests/agy-host-mode.test.sh`, `tests/init.test.sh`, `tests/man-embed.test.sh`, `tests/env-docs.test.sh`, `tests/template-manifest.test.sh`, `tests/gnu-free.test.sh`, `tests/pipefail-safe.test.sh`, `tests/system-path.test.sh`, `tests/changelog.test.sh`
   - `tools/shellcheck.sh` and `scripts/containers.sh --check`
 
+### Round 2 — 2027-01-02
+
+(send-back from close.md round 2)
+
+- Fixed all `tests/manpage.test.sh` gate failures:
+  - Added `doctor` to `commands` and `case_commands_are_grouped` in `tests/manpage.test.sh` (and added `tests/manpage.test.sh` to `.codeo/765/plan.md`'s `### Footprint`).
+  - Added `-p` to the `--project` tag line and added `--markdown`, `--run-probes`, and `--team` entries to `.SH OPTIONS` in `templates/containers/.devcontainer/codeo.1`.
+  - Wrapped line 1304 (`CLAUDE_CONFIG_DIR`) in `templates/containers/.devcontainer/codeo.1` to <= 80 bytes.
+  - Re-ran `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force && bash scripts/containers.sh --check` (zero drift).
+- Verification (all exit 0): `tests/manpage.test.sh`, `tests/man-embed.test.sh`, `tests/codeo-help.test.sh`, `tests/codeo-doctor-cli.test.sh`, `tools/shellcheck.sh`, `scripts/containers.sh --check`, `overlap.sh --outside 765`.
+
 ## Notes
 
 None.
@@ -44,3 +55,4 @@ None.
 ## Log
 
 - 2027-01-02 — implemented all 3 plan tasks and passed verification suites · cost: codeo 1.15.0 · 9m · gemini-4-neon-high 19k in + 500k cached / 997 out · time: model 0m01s · tools 0m17s · network 0m00s · engineer 0m00s · idle 9m10s · wall 9m28s · on unrecorded
+- 2027-01-02 — round 2: fixed codeo.1 options/line-length and tests/manpage.test.sh · cost: codeo 1.15.0 · 34m · gemini-4-neon-high 140k in + 6.8M cached / 19k out · gemini-helium-tiered-xhigh 136k in + 1.6M cached / 19k out · time: model 4m15s · tools 1m27s · network 1m09s · engineer 0m00s · idle 27m36s · wall 34m27s · on unrecorded

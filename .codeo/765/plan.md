@@ -27,7 +27,7 @@ Plan: `docs/plans/2027-01-02-765-doctor-host-readiness-and-cli.md` (three tasks:
 ### Footprint
 
 ```
-files:      scripts/doctor.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, docs/skills.md, docs/troubleshooting.md, tests/fixtures/doctor-lib.sh, tests/doctor.test.sh, tests/doctor-3.test.sh, tests/codeo-doctor-cli.test.sh, tests/codeo-help.test.sh, tests/readme.test.sh, changelog.d/765.md, docs/plans/2027-01-02-765-doctor-host-readiness-and-cli.md
+files:      scripts/doctor.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, docs/skills.md, docs/troubleshooting.md, tests/fixtures/doctor-lib.sh, tests/doctor.test.sh, tests/doctor-3.test.sh, tests/codeo-doctor-cli.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/readme.test.sh, changelog.d/765.md, docs/plans/2027-01-02-765-doctor-host-readiness-and-cli.md
 wiki:       none
 exclusive:  none
 sequenced:  none

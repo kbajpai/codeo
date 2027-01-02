@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 343
+# codeo-template: 344
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ${XDG_DATA_HOME:-~/.local/share}/@CODENAME@, or legacy ~/@CODENAME@ when it already exists and is
@@ -9011,7 +9011,7 @@ With a command name, print that command's help,
 the same text \fBcodeo \fIcommand\fB \-\-help\fR prints.
 .SH OPTIONS
 .TP
-\fB\-\-project\fR \fIcodename\fR
+\fB\-p\fR, \fB\-\-project\fR \fIcodename\fR
 Target a registered project instead of auto\-detecting from the current
 directory or the saved default.
 \fBcompletion\fR and \fBhelp\fR ignore it before the command
@@ -9115,6 +9115,9 @@ Start on that pool host (\fBlocal\fR is this machine); not for a sandbox
 With \fBgate watch\fR: seconds to pause after an idle or errored cycle
 (default 60).
 .TP
+\fB\-\-markdown\fR
+With \fBdoctor\fR: format the readiness checks as a Markdown table.
+.TP
 \fB\-\-max\-containers\fR \fIN\fR
 Maximum running issue containers before spillover (positive integer,
 or \fB0\fR/\fBnone\fR to clear) (\fBserve add\fR, \fBserve set\fR).
@@ -9169,6 +9172,10 @@ a container only.
 \fB\-\-repo\fR \fIowner/name\fR
 Supply or override the GitHub repository slug (\fBproject add\fR).
 .TP
+\fB\-\-run\-probes\fR
+With \fBdoctor\fR: run working\-tree probes even when they differ from the
+base branch.
+.TP
 \fB\-\-runtime\fR \fBcontainer\fR|\fBworktree\fR
 The same choice as \fB\-\-container\fR or \fB\-\-worktree\fR (\fBissue\fR,
 \fBgo\fR, \fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
@@ -9187,6 +9194,9 @@ before prepare.
 .TP
 \fB\-\-sources\fR
 With \fBgate settings\fR: end each line with where its value comes from.
+.TP
+\fB\-\-team\fR
+With \fBdoctor\fR: include live GitHub Organization team and permission checks.
 .TP
 \fB\-\-unset\fR
 Clear the saved default project (\fBproject use\fR).
@@ -9308,8 +9318,8 @@ agy's installed plugins directory (default \fB$HOME/.gemini/config/plugins\fR).
 .TP
 .B CLAUDE_CONFIG_DIR
 Claude Code's configuration directory (default \fB$HOME/.claude\fR),
-where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR and \fBcodeo update\fR
-look up the installed plugin.
+where \fBcodeo gate\fR, \fBcodeo release\fR, \fBcodeo doctor\fR
+and \fBcodeo update\fR look up the installed plugin.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts for a container or sandbox,
