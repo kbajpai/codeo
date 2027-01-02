@@ -433,13 +433,23 @@ inst_spin_stop
 command sleep 0.2
 my_pgid=\$(ps -o pgid= -p \$\$ 2>/dev/null | tr -d ' ')
 [[ -n "\$my_pgid" ]] || { echo "could not read pgid" >&2; exit 6; }
-ps -Ao pid=,pgid=,stat=,comm= >"$d/ps.out" 2>/dev/null || true
+ps -Ao pid=,ppid=,pgid=,stat=,comm= >"$d/ps.out" 2>/dev/null || true
 awk -v pg="\$my_pgid" -v me="\$\$" '
     {
-        c = \$4
-        sub(/^.*\//, "", c)
-        if (\$2 == pg && \$1 != me && substr(\$3, 1, 1) != "Z" && c != "ps" && c != "script") {
-            print \$1 ":" c
+        pid[NR] = \$1; ppid[\$1] = \$2; pgid[NR] = \$3; stat[NR] = \$4; comm[NR] = \$5
+    }
+    END {
+        a = me
+        while (a != "" && a != "0" && !(a in anc)) {
+            anc[a] = 1
+            a = ppid[a]
+        }
+        for (i = 1; i <= NR; i++) {
+            c = comm[i]
+            sub(/^.*\//, "", c)
+            if (pgid[i] == pg && !(pid[i] in anc) && substr(stat[i], 1, 1) != "Z" && c != "ps") {
+                print pid[i] ":" c
+            }
         }
     }
 ' "$d/ps.out" >"$d/survivors" || true
@@ -552,13 +562,23 @@ my_pgid=\$(ps -o pgid= -p \$\$ 2>/dev/null | tr -d ' ')
 if [[ -z "\$my_pgid" ]]; then
     printf 'missing-pgid\n' >"$d/survivors"
 else
-    ps -Ao pid=,pgid=,stat=,comm= >"$d/ps.out" 2>/dev/null || true
+    ps -Ao pid=,ppid=,pgid=,stat=,comm= >"$d/ps.out" 2>/dev/null || true
     awk -v pg="\$my_pgid" -v me="\$\$" '
         {
-            c = \$4
-            sub(/^.*\//, "", c)
-            if (\$2 == pg && \$1 != me && substr(\$3, 1, 1) != "Z" && c != "ps" && c != "script") {
-                print \$1 ":" c
+            pid[NR] = \$1; ppid[\$1] = \$2; pgid[NR] = \$3; stat[NR] = \$4; comm[NR] = \$5
+        }
+        END {
+            a = me
+            while (a != "" && a != "0" && !(a in anc)) {
+                anc[a] = 1
+                a = ppid[a]
+            }
+            for (i = 1; i <= NR; i++) {
+                c = comm[i]
+                sub(/^.*\//, "", c)
+                if (pgid[i] == pg && !(pid[i] in anc) && substr(stat[i], 1, 1) != "Z" && c != "ps") {
+                    print pid[i] ":" c
+                }
             }
         }
     ' "$d/ps.out" >"$d/survivors" || true
