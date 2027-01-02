@@ -1091,7 +1091,7 @@ t_closed_stderr_does_not_stop_the_run() {
         cm_run $args
         [[ "$cm_status" == 0 ]] || fail "'$args': exit $cm_status: $cm_out"
         want="1.0.14 1.0.14"
-        [[ "$args" == update ]] || want="1.15.0 1.0.10"
+        [[ "$args" == update ]] || want="$installed 1.0.10"
         [[ "$(worker_versions)" == "$want" ]] || fail "'$args': versions: $(worker_versions)"
     done
 }
